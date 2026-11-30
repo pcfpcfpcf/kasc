@@ -1,0 +1,15 @@
+[package]
+name = "kasc_run"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-Python hot path for .kasc artifacts: Stage 2 OOD gate + generic clipped-ReLU dense loop"
+
+[dependencies]
+safetensors = "0.8"
+half = "2"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
