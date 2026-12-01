@@ -22,15 +22,9 @@ Everything else streams to the upstream untouched and is traced, so recurring tr
 | **MISS**    | No module applies                        | yes, traced   |
 | **ABSTAIN** | A module looked and declined             | yes, traced   |
 
-```
-client ──► kascd ──► Stage 0  route_key fast lane ─┐
-                     Stage 1  centroid recall      ├─► HIT ──► local reply
-                     Stage 2  gated verdict       ─┘
-                        │
-                        └─► MISS / ABSTAIN ──► upstream LLM ──► traces.jsonl
-                                                                    │
-                       modules/*.kasc  ◄── hot reload ◄── kasc_build.py
-```
+<p align="center">
+  <img src="docs/SYSTEM_DIAGRAM.png" alt="kascd system diagram: router, reflex backend, async compiler and upstream LLM" width="100%">
+</p>
 
 **More:** [why](docs/GENERAL_DIRECTION.md) · [artifact contract](docs/KASC_FORMAT.md) · [decisions](docs/LOG.md) · [research](research/RESEARCH_LOG.md)
 
