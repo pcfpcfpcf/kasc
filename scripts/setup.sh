@@ -19,8 +19,14 @@ need cargo "Install Rust: https://rustup.rs"
 need python3 "Install Python 3."
 need curl "Install curl."
 need unzip "Install unzip."
-python3 -c "import $(echo "$PYTHON_PACKAGES" | tr ' ' ',')" 2>/dev/null ||
-    { echo "setup: missing Python packages. Install: pip install $PYTHON_PACKAGES" >&2; exit 1; }
+
+step "Python packages"
+if python3 -c "import $(echo "$PYTHON_PACKAGES" | tr ' ' ',')" 2>/dev/null; then
+    echo "present: $PYTHON_PACKAGES"
+else
+    python3 -m pip --version >/dev/null 2>&1 || { echo "setup: pip not found. Install python3-pip." >&2; exit 1; }
+    python3 -m pip install $PYTHON_PACKAGES
+fi
 
 step "ONNX Runtime"
 if [ -e "$ORT_LIB" ]; then echo "present: $ORT_LIB"; else scripts/fetch_onnxruntime.sh; fi

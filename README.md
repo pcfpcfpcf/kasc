@@ -31,17 +31,19 @@ Everything else streams to the upstream untouched and is traced, so recurring tr
 ## Setup
 
 ```sh
-pip install numpy safetensors onnxruntime tokenizers huggingface_hub   # compiler + embedder fetch
 scripts/setup.sh
 ```
 
 `scripts/setup.sh` is idempotent and does, in order:
 
-1. checks `cargo`, `python3`, `curl`, `unzip` and the Python packages above;
-2. fetches the pinned ONNX Runtime 1.23.2 into `vendor/onnxruntime/`;
-3. downloads the `BAAI/bge-base-en-v1.5` embedder (`tokenizer.json`, `onnx/model.onnx`) into the Hugging Face cache;
-4. runs `cargo build --release`;
-5. compiles `research/*.kasc` and `eval_inputs.bin` (~70 s, first run only).
+1. checks `cargo`, `python3`, `curl` and `unzip`;
+2. pip-installs `numpy safetensors onnxruntime tokenizers huggingface_hub` if any is missing;
+3. fetches the pinned ONNX Runtime 1.23.2 into `vendor/onnxruntime/`;
+4. downloads the `BAAI/bge-base-en-v1.5` embedder (`tokenizer.json`, `onnx/model.onnx`) into the Hugging Face cache;
+5. runs `cargo build --release`;
+6. compiles `research/*.kasc` and `eval_inputs.bin` (~70 s, first run only).
+
+Use a virtualenv if you don't want the packages installed system-wide.
 
 It ends by printing the exports and `serve` command for your machine, including the `$BGE` snapshot path.
 
