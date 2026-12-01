@@ -22,6 +22,19 @@ Everything else streams to the upstream untouched and is traced, so recurring tr
 | **MISS**    | No module applies                        | yes, traced   |
 | **ABSTAIN** | A module looked and declined             | yes, traced   |
 
+### What it saves
+
+A HIT makes **no upstream call**: zero tokens billed, and the reply usage reports 0. So the saving on a route is its **HIT rate × its upstream spend**. Compiling a module costs no API tokens either, because the V0 compiler uses no LLM.
+
+| Measured on                                   | Answered locally | Accuracy / agreement | Latency                     |
+|-----------------------------------------------|:----------------:|:--------------------:|-----------------------------|
+| Ticket triage, 500 held-out tickets           | **85%** (15% abstain) | 93.4%           | reflex p50 8.6 µs, embedder p50 ~24 ms |
+| V0 acceptance run ¹                           | 6 / 6 ridge held-out | 100%             | cold-start route: HIT ~20 ms vs MISS 407 ms |
+
+On a recurring classification or triage route at that coverage, roughly **85% of the route's API spend** goes away. Open-ended traffic never HITs and costs exactly what it did before. These are research and acceptance-test numbers, not a production bill. Sources: [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), [`docs/LOG.md`](docs/LOG.md).
+
+<sub>¹ Mock upstream with 200 ms think time; the ridge held-out set is 6 requests, so treat it as thin evidence.</sub>
+
 <p align="center">
   <img src="docs/SYSTEM_DIAGRAM.png" alt="kascd system diagram: router, reflex backend, async compiler and upstream LLM" width="100%">
 </p>
