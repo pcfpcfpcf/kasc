@@ -526,7 +526,8 @@ def start_kascd(env):
     process = subprocess.Popen(
         [str(KASCD), "serve", "--home", str(env["work"]), "--listen", f"127.0.0.1:{env['port']}",
          "--upstream", env["upstream_url"], "--embedder-dir", str(env["embedder"]),
-         "--canary-rate", "0"],  # no canaries: the scenarios count upstream calls
+         "--canary-rate", "0",  # no canaries: the scenarios count upstream calls
+         "--no-compile"],  # kasc_build.py is the compiler under test here
         env={**os.environ, "ORT_DYLIB_PATH": str(ORT_LIBRARY)}, stdout=log, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while time.monotonic() < deadline:

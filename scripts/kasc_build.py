@@ -16,6 +16,10 @@ module reads only the user text (pure-text input_schema), so plain /v1/messages 
 
 Nothing is written unless the artifact, read back from disk, passes its Reality Gate.
 
+This file is also the shared library of scripts/kasc_compile_worker.py (kascd's background
+compiler): embedding, the two embed_head builders, the INT8 writer and reader, and the reference
+runner that mirrors src/kasc.rs. Its own command line keeps the V0 gates below.
+
 Usage:
   python3 scripts/kasc_build.py --traces ./traces.jsonl --route-key auto --out-dir ./modules \\
       --embedder-dir <bge-base-en-v1.5 snapshot> [--reload-url http://127.0.0.1:8080/v1/reload]
@@ -23,8 +27,10 @@ Exit: 0 built (and mounted, with --reload-url); 1 refused by a gate or reload fa
 """
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -246,12 +252,12 @@ def head(weights, bias, centroid, u, tau):
     }
 
 
-def build_cold(embeddings):
+def build_cold(embeddings, min_cosine=COLD_MIN_COSINE):
     """Column p = cosine to traced request p; the gate passes anything near some prototype. The
-    columns' COLD_MIN_COSINE is the real guard here, so the gate stays a plain centroid."""
+    columns' `min_cosine` is the real guard here, so the gate stays a plain centroid."""
     centroid = unit(embeddings.mean(axis=0))
-    tau = float((embeddings @ centroid).min()) - (1.0 - COLD_MIN_COSINE)
-    return head(embeddings.T, np.zeros(len(embeddings)), centroid, centroid, tau), COLD_MIN_COSINE
+    tau = float((embeddings @ centroid).min()) - (1.0 - min_cosine)
+    return head(embeddings.T, np.zeros(len(embeddings)), centroid, centroid, tau), min_cosine
 
 
 def solve_ridge(x, targets, penalty):
@@ -269,8 +275,8 @@ def solve_ridge(x, targets, penalty):
     return weights, mean_y - mean_x @ weights, (fitted - leverage * targets) / (1.0 - leverage)
 
 
-def build_ridge(embeddings, labels, class_count, background_mean):
-    targets = np.eye(class_count)[labels]
+def loo_penalty(embeddings, targets, labels):
+    """Lambda by exact leave-one-out (V0)."""
     best = None
     for penalty in RIDGE_LAMBDAS:
         _, _, loo = solve_ridge(embeddings, targets, penalty)
@@ -278,18 +284,33 @@ def build_ridge(embeddings, labels, class_count, background_mean):
         if best is None or error < best[1]:
             best = (penalty, error, float(np.mean(loo.argmax(axis=1) == labels)))
     penalty, loo_mse, loo_accuracy = best
-    weights, bias, _ = solve_ridge(embeddings, targets, penalty)
+    return penalty, {"ridge_lambda": float(penalty), "loo_mse": loo_mse, "loo_accuracy": loo_accuracy}
 
-    # Stage 2: score along the route-minus-background direction; tau from each training trace's
-    # score against a direction fitted without it (leave-one-out), so no trace grades itself.
+
+def ridge_readout(embeddings, labels, class_count, select_penalty=loo_penalty):
+    """Closed-form ridge from embeddings to one-hot labels; `select_penalty` picks lambda."""
+    targets = np.eye(class_count)[labels]
+    penalty, fit = select_penalty(embeddings, targets, labels)
+    weights, bias, _ = solve_ridge(embeddings, targets, penalty)
+    return weights, bias, fit
+
+
+def background_gate(embeddings, background_mean):
+    """Stage 2 along the route-minus-background direction; tau from each training trace's score
+    against a direction fitted without it (leave-one-out), so no trace grades itself."""
     n = len(embeddings)
     loo_directions = (embeddings.sum(axis=0) - embeddings) / (n - 1) - background_mean
     loo_scores = np.einsum("ij,ij->i", embeddings, loo_directions / np.linalg.norm(loo_directions, axis=1, keepdims=True))
     tau = float(np.percentile(loo_scores, GATE_QUANTILE_PCT))
     u = unit(embeddings.mean(axis=0) - background_mean)
-    fit = {"ridge_lambda": float(penalty), "loo_mse": loo_mse, "loo_accuracy": loo_accuracy,
-           "gate_tau": tau, "gate_loo_score_min": float(loo_scores.min())}
-    return head(weights, bias, unit(embeddings.mean(axis=0)), u, tau), fit
+    return u, tau, {"gate_tau": tau, "gate_loo_score_min": float(loo_scores.min())}
+
+
+def build_ridge(embeddings, labels, class_count, background_mean, select_penalty=loo_penalty):
+    weights, bias, fit = ridge_readout(embeddings, labels, class_count, select_penalty)
+
+    u, tau, gate_fit = background_gate(embeddings, background_mean)
+    return head(weights, bias, unit(embeddings.mean(axis=0)), u, tau), fit | gate_fit
 
 
 def stratified_split(labels, class_count):
@@ -304,11 +325,14 @@ def stratified_split(labels, class_count):
 # --- Artifact I/O and the reference runner (mirrors src/kasc.rs) ------------------------------
 
 
+LAYER_WEIGHT = re.compile(r"w\d+")
+
+
 def quantize_int8(tensors):
-    """Symmetric per-output-column INT8 for w0 with FP16 scales; everything else FP16."""
+    """Symmetric per-output-column INT8 for every w{i} with FP16 scales; everything else FP16."""
     stored = {}
     for name, tensor in tensors.items():
-        if name == "w0":
+        if LAYER_WEIGHT.fullmatch(name):
             peak = np.abs(tensor).max(axis=0)
             scale = np.where(peak > 0, peak / INT8_LEVELS, 1.0).astype(np.float16)
             stored[name] = np.clip(np.round(tensor / scale.astype(np.float64)), -INT8_LEVELS, INT8_LEVELS).astype(np.int8)
@@ -318,12 +342,28 @@ def quantize_int8(tensors):
     return stored
 
 
+def payload_sha256(stored):
+    """Hash of the stored tensors (names, dtypes, shapes, bytes) and nothing else: two builds of
+    the same hypothesis share it even though their receipts differ."""
+    digest = hashlib.sha256()
+    for name in sorted(stored):
+        tensor = np.ascontiguousarray(stored[name])
+        digest.update(f"{name}|{tensor.dtype.str}|{tensor.shape}|".encode())
+        digest.update(tensor.tobytes())
+    return digest.hexdigest()
+
+
 def write_kasc(path, tensors, abi, router, receipt):
-    """Written beside the target and renamed, so a concurrent reload never sees half a file."""
+    """Written beside the target and renamed, so a concurrent reload never sees half a file.
+    Returns the payload hash, which is also recorded in the receipt."""
     partial = path.with_name(path.name + ".partial")
+    stored = quantize_int8(tensors)
+    payload = payload_sha256(stored)
+    receipt = receipt | {"payload_sha256": payload}
     metadata = {"kasc.abi": json.dumps(abi), "kasc.router": json.dumps(router), "kasc.receipt": json.dumps(receipt)}
-    save_file(quantize_int8(tensors), str(partial), metadata=metadata)
+    save_file(stored, str(partial), metadata=metadata)
     os.replace(partial, path)
+    return payload
 
 
 def read_kasc(path):
@@ -331,12 +371,20 @@ def read_kasc(path):
     with safe_open(str(path), "numpy") as artifact:
         raw = {name: artifact.get_tensor(name) for name in artifact.keys()}
     tensors = {name: t.astype(np.float32) for name, t in raw.items() if not name.endswith(".scale")}
-    tensors["w0"] = tensors["w0"] * raw["w0.scale"].astype(np.float32)
+    for name in tensors:
+        if LAYER_WEIGHT.fullmatch(name) and f"{name}.scale" in raw:
+            tensors[name] = tensors[name] * raw[f"{name}.scale"].astype(np.float32)
     return tensors
 
 
 def run_head(x, tensors):
-    return np.clip((x * tensors["input_scale"] + tensors["input_shift"]) @ tensors["w0"] + tensors["b0"], 0, 1)
+    """Every clipped-ReLU layer in order: h = clip(h W_i + b_i, 0, 1)."""
+    h = x * tensors["input_scale"] + tensors["input_shift"]
+    layer = 0
+    while f"w{layer}" in tensors:
+        h = np.clip(h @ tensors[f"w{layer}"] + tensors[f"b{layer}"], 0, 1)
+        layer += 1
+    return h
 
 
 def decide(x, tensors, decide_min):

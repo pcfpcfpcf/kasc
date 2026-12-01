@@ -10,6 +10,8 @@ use crate::home::Home;
 /// Overrides the ONNX Runtime search when set (the variable `ort` itself reads).
 pub const RUNTIME_LIB_ENV: &str = "ORT_DYLIB_PATH";
 pub const EMBEDDER_DIR_ENV: &str = "KASC_EMBEDDER_DIR";
+pub const COMPILE_WORKER_ENV: &str = "KASC_COMPILE_WORKER";
+const COMPILE_WORKER: &str = "scripts/kasc_compile_worker.py";
 const RUNTIME_LIB_NAMES: [&str; 3] = ["libonnxruntime.so", "libonnxruntime.so.1", "libonnxruntime.dylib"];
 const VENDOR_DIR: &str = "vendor/onnxruntime";
 /// How far above the executable to look for `vendor/` (a `target/release/kascd` build is two
@@ -82,6 +84,28 @@ pub fn embedder_dir(configured: &str) -> Result<PathBuf, String> {
             embed::TOKENIZER_FILE,
             embed::MODEL_FILE,
             snapshots.display()
+        )
+    })
+}
+
+/// `$KASC_COMPILE_WORKER`, `./scripts/kasc_compile_worker.py`, then `scripts/` above the
+/// executable (a `target/release/kascd` build is two levels below the repository root).
+pub fn compile_worker() -> Result<PathBuf, String> {
+    if let Some(explicit) = std::env::var_os(COMPILE_WORKER_ENV).filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(explicit);
+        return match path.is_file() {
+            true => Ok(absolute(&path)),
+            false => Err(format!("{COMPILE_WORKER_ENV} is {} but no file is there", path.display())),
+        };
+    }
+    let mut candidates = vec![PathBuf::from(COMPILE_WORKER)];
+    if let Ok(exe) = std::env::current_exe() {
+        candidates.extend(exe.ancestors().skip(1).take(EXE_ANCESTOR_LEVELS).map(|dir| dir.join(COMPILE_WORKER)));
+    }
+    candidates.iter().find(|path| path.is_file()).map(|path| absolute(path)).ok_or_else(|| {
+        format!(
+            "cannot find {COMPILE_WORKER} (looked in: {}); set {COMPILE_WORKER_ENV}",
+            candidates.iter().map(|c| c.display().to_string()).collect::<Vec<_>>().join(", ")
         )
     })
 }

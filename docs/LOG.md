@@ -2,6 +2,49 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-01: v1 Wave 2, background compiler and sandboxed synthesis
+
+docs/V1_DESIGN.md section 6: kascd compiles its own modules from live traffic. Approved with three guardrails, all met: new modules are written in shadow (sidecar plus atomic reload; the `.kasc` is never rewritten); a refusal or an archive leaves a negative receipt and backs the route off until its traces double; a test proves the sandbox fails closed.
+
+**Verified**
+- `tests/e2e_compile.rs`, a live kascd with a mock oracle upstream and `tests/fixtures/mock_compiler_llm.py` as a `command` backend, with the canary rate at 1. Four routes:
+  - *refunds* (40 tickets, JSON `{"ticket", "amount"}`): full path; the mock LLM returns an `exact_wsp` spec. The WSP script runs in the sandbox, the gates pass at 100%, the module mounts in shadow, gets 25/25 shadow agreement and is promoted. HITs give the right answer on both sides of the threshold.
+  - *policy* (one question asked 3 times): cold path, no LLM call. Shadow, then promoted. The oracle then changes its answer and the module is archived at `canary agreement 1/20`. The route backs off ("next try once the route has 56 traces").
+  - *coin tosses* (40 traces, replies unrelated to the text): refused with `Reality Gate failed: heldout_agreement`. The negative receipt carries the gates and `try: 1`. Ten more traces (short of double) start no new attempt.
+  - *poetry* (every reply different): never compiled.
+  - The LLM was asked twice (both full-path routes). Its environment had no variable naming kascd's address, although kascd ran with `ANTHROPIC_BASE_URL` pointing at itself.
+- HIT latency in the E2E, as seen by kascd: release medians of 18.3, 18.3 and 21.7 ms over 9 HITs in three runs on a shared host (load average 3.4 to 3.9). One earlier release run, right after a release build, had a 33.8 ms median. Debug medians run 17 to 24 ms. The test asserts 30 ms on release builds and 100 ms on debug builds.
+- `scripts/test_kasc_sandbox.py` (run by `tests/sandbox.rs`), 9 tests:
+  - network access, a write outside the temp dir, and a read of a file outside the Python installation are each blocked and rejected;
+  - a script that swallows those errors still escapes nowhere and sees none of the parent's environment;
+  - a runaway script is killed at the wall clock and rejected;
+  - output that is not one JSON object is rejected;
+  - no `unshare`, or no Landlock, means no run.
+- Standalone worker runs: cold, analytic full, `exact_wsp` and `hybrid` jobs compile; kascd loads the WSP module (`kascd inspect`). A rebuilt identical candidate is refused as `identical to a hypothesis that already failed (<archived file>)`. A rogue script that opens a socket is rejected, and the worker falls back to `embed_head`.
+- 59 unit tests, including 11 for the compiler's buckets, triggers, backoff, archive, bounds and tail. 8 integration tests. `verify_v0_e2e.py` 8/8. fmt and clippy `-D warnings` are clean.
+
+**Decisions**
+- *The loop lives in kascd and the compiling in Python.* `compiler.rs` keeps the buckets and decides when a route is due. It writes a job file to `$KASC_HOME/compile/`, runs the worker, and on exit 0 remounts through the same path as `/v1/reload`, under the mounting lock. kascd has no driver for any LLM vendor.
+- *Born shadow twice over.* The worker writes the sidecar (`mode: shadow`) first, then the `.kasc` with `abi.mode = "shadow"`. Reload deletes orphan sidecars, so a reload landing between the two renames could otherwise delete the fresh sidecar and mount the module active.
+- *The tail starts at byte 0* on every start, so earlier traffic counts after a restart. Memory stays bounded: 512 traces per route, 256 routes, 64 MiB of text, 8 KiB requests and 4 KiB replies at most.
+- *A due route that loses to a bigger one is next.* A bucket is only marked checked when it is not due. The first version marked every bucket it looked at, so the E2E's coin route sat unattempted until a new trace arrived.
+- *Every archive backs the route off*, whatever its reason (shadow, canary or outcome), and drops the bucket's traces: they taught the archived hypothesis. A refusal keeps them, since more traces may be what was missing. A module that is written but fails to mount counts as a refusal, so the route cannot spin.
+- *The worker runs in its own process group*, and the whole group is killed on timeout or shutdown, so a sandboxed script or an LLM CLI does not outlive kascd.
+- *WSP features are scaled to [0, 1] by the artifact itself.* `input_scale`/`input_shift` do min-max over the traces' numbers, so kascd's `x` stays raw and the script thresholds on `norm(raw)`. `embed_head` drops schema fields, so requests without them still fit.
+- *The Reality Gate compares answers with the upstream's own reply text*, so a `label_map` merge the LLM gets wrong fails `heldout_agreement` rather than passing silently. The WSP script and the LLM prompt see training traces only.
+- *Landlock is narrower than the design asked*: read access covers the Python installation (`sys.prefix`, `/lib`, `/lib64`) only, not the whole filesystem. A script therefore cannot read `~/.ssh` and leak it through the weights. `RLIMIT_FSIZE` of 16 MiB and a 60 s wall clock were added.
+
+**Deviations from the design**
+- `python3 -E` instead of `-I` for the worker: `-I` hides user-site packages, which is where numpy and onnxruntime live on this host. The untrusted script runs with `-I -S`. `[compiler] python` names another interpreter, such as a venv's.
+- The full trigger asks each recurring reply to recur at least 4 times, the worker's ridge minimum. The design's "each recur" (2) would make kascd start workers that can only refuse.
+- V0's `heldout_coverage >= 0.50` stays as a sixth gate, so a module that abstains on everything cannot pass. `delta_nll` is gated on its absolute value.
+- The E2E lives in `tests/e2e_compile.rs`, not `tests/e2e_daemon.rs`. The other E2E tests and `verify_v0_e2e.py` run with `--no-compile`, because they count upstream calls and modules.
+- The 30 ms HIT gate is asserted only on release builds (above).
+
+**Not done**
+- No E2E route uses `hybrid`. A standalone worker run (refund traces, a spec ORing `amount > 100` with the ridge's `text:REVIEW` score) compiled a 3-layer module (`[769x3, 3x2, 2x3]`) that passed every gate, and kascd loads it. Wave 3's benchmarks will exercise it live.
+- The archive grows by at most 4 refusal receipts per route per run, plus one per archived module. Nothing prunes it yet.
+
 ## 2026-12-01: v1 Wave 1B, route isolation and module lifecycle
 
 docs/V1_DESIGN.md sections 4 and 5: route-scoped Stage 1, shadow/active modes, promotion and archive from evidence, canaries, `X-Kasc-Id`/`X-Kasc-Outcome`. Approved with one condition, met: `/v1/reload` keeps each module's `state.json` counters and promotions.

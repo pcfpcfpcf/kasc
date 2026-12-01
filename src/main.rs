@@ -2,6 +2,7 @@
 
 mod backend;
 mod bench;
+mod compiler;
 mod daemon;
 mod discover;
 mod embed;
@@ -20,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use home::{Config, Home};
 
@@ -31,7 +33,8 @@ const USAGE: &str = "usage:
   kascd reload                                                   re-read the modules directory
   kascd modules                                                  table of mounted modules
   kascd serve   [--upstream URL] [--listen ADDR] [--embedder-dir DIR] [--embedder-sessions N]
-                [--canary-rate R] [--no-compile] [--daemonized]  run in the foreground
+                [--canary-rate R] [--no-compile] [--compile-interval-ms MS]
+                [--daemonized]                                   run in the foreground
   kascd inspect FILE.kasc
   kascd bench   FILE.kasc EVAL_INPUTS.bin
 
@@ -141,7 +144,15 @@ fn logs(args: &[String]) -> Result<(), String> {
 }
 
 fn serve(args: &[String]) -> Result<(), String> {
-    let valued = ["--home", "--upstream", "--listen", "--embedder-dir", "--embedder-sessions", "--canary-rate"];
+    let valued = [
+        "--home",
+        "--upstream",
+        "--listen",
+        "--embedder-dir",
+        "--embedder-sessions",
+        "--canary-rate",
+        "--compile-interval-ms",
+    ];
     let flags = Flags::parse(args, &valued, &["--no-compile", "--daemonized"])?;
     let home = flags.home()?;
     home.init()?;
@@ -174,12 +185,34 @@ fn serve(args: &[String]) -> Result<(), String> {
     for failure in &failures {
         eprintln!("kascd: not mounted {}: {}", failure.path.display(), failure.error);
     }
+    let interval = match flags.value("--compile-interval-ms") {
+        Some(ms) => Duration::from_millis(
+            ms.parse().ok().filter(|&ms| ms >= 10).ok_or("--compile-interval-ms: expected a whole number >= 10")?,
+        ),
+        None => compiler::DEFAULT_INTERVAL,
+    };
+    let compiler = match (config.compile_enabled, discover::compile_worker()) {
+        (false, _) => None,
+        (true, Ok(worker)) => Some(compiler::Settings {
+            python: config.compiler.python.clone(),
+            worker,
+            home: home.clone(),
+            embedder_dir: embedder_dir.clone(),
+            config: config.compiler.clone(),
+            listen: config.listen.clone(),
+            interval,
+        }),
+        (true, Err(error)) => {
+            eprintln!("kascd: background compiler off: {error}");
+            None
+        }
+    };
     let serve_config = proxy::ServeConfig {
         listen,
         home,
         upstream_url: config.upstream_url,
         canary_rate: config.canary_rate,
-        compile_enabled: config.compile_enabled,
+        compiler,
         daemonized: flags.switch("--daemonized"),
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|e| format!("cannot start the async runtime: {e}"))?;

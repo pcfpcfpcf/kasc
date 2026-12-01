@@ -253,11 +253,22 @@ pub async fn start_replying_upstream(reply: &str) -> (String, Calls) {
 
 /// Starts `kascd serve` on `home` and a free port; returns the guard and its base URL once up.
 pub async fn serve_kascd(home: &Path, upstream: &str, extra: &[&str]) -> (Kascd, String) {
-    let listen = format!("127.0.0.1:{}", free_port());
+    serve_kascd_at(home, upstream, &format!("127.0.0.1:{}", free_port()), extra, &[]).await
+}
+
+/// `serve_kascd` on a chosen address with extra environment variables.
+pub async fn serve_kascd_at(
+    home: &Path,
+    upstream: &str,
+    listen: &str,
+    extra: &[&str],
+    envs: &[(&str, &str)],
+) -> (Kascd, String) {
     let child = std::process::Command::new(env!("CARGO_BIN_EXE_kascd"))
-        .args(["serve", "--listen", &listen, "--upstream", upstream, "--home"])
+        .args(["serve", "--listen", listen, "--upstream", upstream, "--home"])
         .arg(home)
         .args(extra)
+        .envs(envs.iter().copied())
         .spawn()
         .expect("kascd binary starts");
     let kascd = Kascd(child);
@@ -294,7 +305,17 @@ pub async fn wait_for_modules(
     what: &str,
     done: impl Fn(&[Value]) -> bool,
 ) -> Vec<Value> {
-    let deadline = Instant::now() + TRACE_TIMEOUT;
+    wait_for_modules_within(client, base, what, TRACE_TIMEOUT, done).await
+}
+
+pub async fn wait_for_modules_within(
+    client: &reqwest::Client,
+    base: &str,
+    what: &str,
+    timeout: Duration,
+    done: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let deadline = Instant::now() + timeout;
     loop {
         let rows = module_rows(client, base).await;
         if done(&rows) {
@@ -303,4 +324,32 @@ pub async fn wait_for_modules(
         assert!(Instant::now() < deadline, "timed out waiting for {what}; modules now {rows:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Decides the upstream's reply from the request's system prompt and last user message.
+pub type Oracle = Arc<dyn Fn(&str, &str) -> String + Send + Sync>;
+
+/// Mock Anthropic upstream that answers each request at once with `oracle(system, user)`.
+pub async fn start_oracle_upstream(oracle: Oracle) -> (String, Calls) {
+    async fn answer(
+        State((calls, oracle)): State<(Calls, Oracle)>,
+        uri: Uri,
+        headers: HeaderMap,
+        body: Bytes,
+    ) -> Response {
+        calls.lock().unwrap().push(Call { path: uri.path().to_string(), headers });
+        let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let system = request["system"].as_str().unwrap_or_default();
+        let user =
+            request["messages"].as_array().and_then(|m| m.last()).map_or("", |m| m["content"].as_str().unwrap_or(""));
+        let reply = oracle(system, user);
+        let message = json!({"id": "msg_mock", "type": "message", "role": "assistant", "content": [{"type": "text", "text": reply}], "model": "mock", "stop_reason": "end_turn", "stop_sequence": null, "usage": {"input_tokens": 12, "output_tokens": 2}});
+        Response::builder().header("content-type", "application/json").body(Body::from(message.to_string())).unwrap()
+    }
+    let calls: Calls = Arc::default();
+    let app = Router::new().fallback(answer).with_state((calls.clone(), oracle));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, calls)
 }

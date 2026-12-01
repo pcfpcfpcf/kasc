@@ -37,7 +37,7 @@ Python: `scripts/kasc_build.py` becomes the shared library (embedding, ridge, qu
 
 ## 3. State directory and config
 
-`$KASC_HOME` (default `~/.kasc`) is created on first use: `config.toml`, `modules/`, `archive/`, `traces.jsonl`, `kascd.pid`, `kascd.log`.
+`$KASC_HOME` (default `~/.kasc`) is created on first use: `config.toml`, `modules/`, `archive/`, `traces.jsonl`, `kascd.pid`, `kascd.log` (and `compile/`, which holds the worker's job file while it runs).
 
 `config.toml` (flat, `toml` crate; precedence: CLI flag > config.toml > built-in default):
 
@@ -50,6 +50,7 @@ compile_enabled = true
 
 [compiler]
 backend = "analytic"         # analytic | openai_compat | anthropic_api | command
+python = "python3"           # the worker's interpreter (needs numpy, safetensors, onnxruntime, tokenizers)
 url = ""                     # openai_compat, anthropic_api
 model = ""                   # openai_compat, anthropic_api
 api_key_env = ""             # openai_compat (anthropic_api always reads KASC_COMPILER_API_KEY)
@@ -107,12 +108,12 @@ All thresholds are named constants in `lifecycle.rs`; decisions are pure functio
 
 **Rust (`compiler.rs`):** a scheduler on a monotonic interval (2 s; shrunk in tests) reads new bytes of `traces.jsonl` from its saved offset and keeps per-route buckets of compilable traces (MISS/ABSTAIN, upstream 200, user text and reply present), capped at 512 per route and 256 routes, oldest dropped. A route is due when no mounted or compiling module owns it, it is outside backoff, and:
 - *cold fast path:* one user text (case and whitespace folded) seen ≥ 3 times, always with the same reply; or
-- *full path:* ≥ 20 traces with ≥ 2 replies that each recur.
+- *full path:* ≥ 20 traces with ≥ 2 replies that each recur ≥ 4 times (the worker's ridge minimum).
 
-One worker runs at a time (`python3 -I scripts/kasc_compile_worker.py ...`, 300 s timeout, killed on shutdown). Exit 0 → reload (the module mounts in shadow). Exit 1 → negative receipt in `archive/<route>.refused.<utc>.json` and backoff: the route must double its trace count before the next try, at most 4 tries per daemon run. A shadow or canary archive counts the same way. The worker also refuses a candidate whose tensor-payload sha256 matches an archived receipt, so the identical broken hypothesis is never remounted.
+One worker runs at a time (`python3 -E scripts/kasc_compile_worker.py --job $KASC_HOME/compile/<name>.job.json`, 300 s timeout, its whole process group killed on timeout or shutdown). As built, `-E` replaces `-I`: `-I` also hides user-site packages, where numpy and onnxruntime usually live; the untrusted WSP script itself runs `-I -S`. Every archive of the route's module, whatever its reason, also drops the bucket's traces (they taught the archived hypothesis). Exit 0 → reload (the module mounts in shadow). Exit 1 → negative receipt in `archive/<route>.refused.<utc>.json` and backoff: the route must double its trace count before the next try, at most 4 tries per daemon run. A shadow or canary archive counts the same way. The worker also refuses a candidate whose tensor-payload sha256 matches an archived receipt, so the identical broken hypothesis is never remounted.
 
 **Python worker:**
-1. Read the route's traces; pick `cold` or `full` from the same rules.
+1. Read the route's traces; pick `cold` or `full` from the same rules. The cold path builds prototypes from the repeated requests and asks no LLM.
 2. Ask the compiler LLM for a **synthesis spec** (JSON): `template` (`embed_head` | `exact_wsp` | `hybrid`), `output_columns`, `label_map` (merge replies the LLM judges equivalent), `critical_outputs`, `input_schema` fields, and for `exact_wsp`/`hybrid` a WSP script. Input: system prompt, up to 64 sampled (input, reply) pairs, the reply histogram, the three template contracts, and prior Reality Gate failures for this route. With `backend = "analytic"` no LLM is asked (see backends below).
 
    **Synthesis backends.** The worker talks to the LLM through one interface, `synthesize(prompt, spec_schema) -> spec | Unavailable(reason)`, in `scripts/kasc_synth.py`. All backends return the model's reply text; one shared step extracts the first top-level JSON object from it and validates it against the spec schema, so no backend parses vendor envelopes. Four backends, chosen by `[compiler].backend`:
@@ -127,10 +128,10 @@ One worker runs at a time (`python3 -I scripts/kasc_compile_worker.py ...`, 300 
    kascd itself contains no driver for any vendor; it only passes the `[compiler]` table to the worker. Every non-analytic backend has `timeout_s` (default 180). Any `Unavailable` (missing key, command not found, non-zero exit, timeout, unparsable or schema-invalid reply) falls back to `analytic` for that attempt and logs `degraded: <backend>: <reason>; analytic synthesis only`, never a failed route. Loop guard: the worker removes from its children's environment every variable whose value contains kascd's own listen address, so a CLI or SDK configured to use kascd as its base URL never compiles through kascd. Tests use a `command` backend pointing at a mock script.
 3. Perception: closed-form ridge, λ by leave-one-cluster-out (spherical k-means, as in research/), replacing V0's plain LOO.
 4. Policy: the WSP script runs in `kasc_sandbox.py`: `unshare --net --map-root-user`, Landlock read-only except a temp dir, `RLIMIT_CPU` 30 s, `RLIMIT_AS` 1 GiB, empty environment, JSON over stdin/stdout. It receives the perception outputs and field columns and returns `w{i}`/`b{i}` arrays for clipped-ReLU layers, built with a small provided helper (threshold, AND, OR, select). If the sandbox cannot be established the WSP path is refused (fail closed) and `embed_head` is tried instead.
-5. Quantise (per-channel INT8, FP16 scales), write a candidate, read it back, run all five gates: `heldout_agreement >= 0.93`, `ood_abstain_recall >= 0.95`, `int8_parity >= 0.99`, `|delta_nll| <= 0.02`, `critical_error_rate < 0.005`. Cold path keeps `replay_agreement` in place of held-out agreement (it has no held-out split) and gates columns at cosine 0.96.
-6. Pass → `modules/rk-<key12>.int8.kasc` with `abi.mode = "shadow"`. Fail → exit 1 with the failing gates as JSON on stdout for the next attempt's feedback.
+5. Quantise (per-channel INT8, FP16 scales), write a candidate, read it back, run all five gates: `heldout_agreement >= 0.93`, `ood_abstain_recall >= 0.95`, `int8_parity >= 0.99`, `|delta_nll| <= 0.02`, `critical_error_rate < 0.005`, plus V0's `heldout_coverage >= 0.50` so a module that abstains on everything cannot pass. Agreement is measured against the upstream's own reply text, so a wrong `label_map` merge fails it. Cold path keeps `replay_agreement` in place of held-out agreement (it has no held-out split) and gates columns at cosine 0.96.
+6. Pass → `modules/rk-<key12>.int8.state.json` (mode shadow) then `modules/rk-<key12>.int8.kasc` with `abi.mode = "shadow"`. Fail → exit 1 with the failing gates as JSON on stdout for the next attempt's feedback.
 
-**Wave 2 E2E** (`tests/e2e_daemon.rs`): mock upstream (oracle replies) + mock compiler LLM (canned spec), 3 routes of traffic, then waits for: auto compile → shadow mount → 25 shadowed requests → promotion → HIT under 30 ms. A second route whose oracle flips mid-stream must be archived by the canary.
+**Wave 2 E2E** (built as `tests/e2e_compile.rs`; `tests/sandbox.rs` runs the sandbox's fail-closed tests): mock upstream (oracle replies) + mock compiler LLM (canned spec), 3 routes of traffic, then waits for: auto compile → shadow mount → 25 shadowed requests → promotion → HIT under 30 ms. A second route whose oracle flips mid-stream must be archived by the canary.
 
 ## 7. Benchmarks (Wave 3)
 

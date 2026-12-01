@@ -448,7 +448,8 @@ impl Lifecycle {
 }
 
 /// `YYYYMMDDTHHMMSS.mmmZ`, for file names.
-fn compact_utc() -> String {
+/// `now_rfc3339` without separators, for file names.
+pub fn compact_utc() -> String {
     now_rfc3339().replace(['-', ':'], "")
 }
 

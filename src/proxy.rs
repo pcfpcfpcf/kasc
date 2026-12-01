@@ -6,7 +6,7 @@
 //! upstream reply once it is traced, a sampled share of HITs is replayed upstream as a canary,
 //! `X-Kasc-Outcome` reports are credited, and promotions and archives swap the registry.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,9 +24,10 @@ use serde_json::{json, Map, Value};
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, Semaphore};
 
+use crate::compiler::{self, Compiler, WorkerOutcome};
 use crate::embed::Embedder;
 use crate::home::{Home, PidFile};
-use crate::kasc::Mode;
+use crate::kasc::{Mode, Scope};
 use crate::lifecycle::{self, Action, Decision, Lifecycle, Sampler};
 use crate::outcome::{self, Answered, Ledger};
 use crate::protocol::{self, Protocol};
@@ -58,7 +59,8 @@ pub struct ServeConfig {
     pub home: Home,
     pub upstream_url: String,
     pub canary_rate: f64,
-    pub compile_enabled: bool,
+    /// The background compiler, unless `--no-compile` or its worker could not be found.
+    pub compiler: Option<compiler::Settings>,
     /// Started by `kascd start`: write `kascd.pid` once bound, remove it on a clean exit.
     pub daemonized: bool,
 }
@@ -75,7 +77,7 @@ struct AppState {
     embedder: Arc<Embedder>,
     modules_dir: PathBuf,
     upstream_url: String,
-    compile_enabled: bool,
+    compiler: Option<Arc<Compiler>>,
     started: Instant,
     client: reqwest::Client,
     stats: Stats,
@@ -152,7 +154,7 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, modules: Vec<Mo
         embedder,
         modules_dir: config.home.modules_dir(),
         upstream_url: config.upstream_url.trim_end_matches('/').to_string(),
-        compile_enabled: config.compile_enabled,
+        compiler: config.compiler.map(|settings| Arc::new(Compiler::new(settings))),
         started: Instant::now(),
         client,
         stats: Stats::default(),
@@ -160,6 +162,7 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, modules: Vec<Mo
     });
     tokio::spawn(carry_out(state.clone(), actions));
     tokio::spawn(persist_evidence(state.lifecycle.clone()));
+    let compiling = state.compiler.clone().map(|compiler| tokio::spawn(compile_loop(state.clone(), compiler)));
     let app = Router::new()
         .route("/v1/messages", post(anthropic_messages))
         .route("/v1/chat/completions", post(openai_chat))
@@ -186,6 +189,11 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, modules: Vec<Mo
         state.traces.path().display()
     );
     let served = axum::serve(listener, app).with_graceful_shutdown(shutdown_requested()).await;
+    // Dropping the loop kills a running worker (kill_on_drop); its partial files never mount.
+    if let Some(compiling) = compiling {
+        compiling.abort();
+        let _ = compiling.await;
+    }
     // In-flight responses have finished, so every trace they produce is already queued.
     state.traces.close().await;
     state.lifecycle.flush();
@@ -253,6 +261,15 @@ fn shadow_comparison(lifecycle: Arc<Lifecycle>) -> ReplyHook {
 async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
     while let Some((name, decision)) = actions.recv().await {
         let _mounting = state.mounting.lock().await;
+        let archived_route = match &decision {
+            Decision::Archive(reason) => state
+                .snapshot()
+                .modules()
+                .find(|(module, _)| module.name == name && module.abi.scope == Scope::Route)
+                .and_then(|(module, _)| module.abi.route_key.clone())
+                .map(|route_key| (route_key, reason.clone())),
+            _ => None,
+        };
         let lifecycle = state.lifecycle.clone();
         let task_name = name.clone();
         let changed = tokio::task::spawn_blocking(move || match decision {
@@ -282,6 +299,49 @@ async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
         if changed {
             let registry = state.snapshot().remount(&state.lifecycle.modes());
             state.swap(registry);
+            // Every archive backs the route's compiler off, whatever its reason.
+            if let (Some(compiler), Some((route_key, reason))) = (&state.compiler, archived_route) {
+                compiler.archived(&route_key, &reason);
+            }
+        }
+    }
+}
+
+/// Tails the trace log and compiles one due route at a time; a compiled module mounts in shadow
+/// through the same path as `/v1/reload`.
+async fn compile_loop(state: Arc<AppState>, compiler: Arc<Compiler>) {
+    let mut ticks = tokio::time::interval(compiler.settings.interval);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticks.tick().await;
+        let owned: HashSet<String> = state
+            .snapshot()
+            .modules()
+            .filter(|(module, _)| module.abi.scope == Scope::Route)
+            .filter_map(|(module, _)| module.abi.route_key.clone())
+            .collect();
+        let polling = compiler.clone();
+        let Ok(Some((route_key, trigger, job))) = tokio::task::spawn_blocking(move || polling.poll(&owned)).await
+        else {
+            continue;
+        };
+        eprintln!("kascd: compiler: compiling {route_key} ({} path)", trigger.name());
+        match compiler.compile(&route_key, trigger, job).await {
+            WorkerOutcome::Compiled { module, detail } => match remount_dir(&state).await {
+                Ok(mounted) if mounted.0.contains(&module) => {
+                    let template = detail["template"].as_str().unwrap_or("?");
+                    eprintln!("kascd: compiler: mounted {module} in shadow ({template}); {}", mounted.2)
+                }
+                Ok(mounted) => {
+                    let reason = format!("{module} was written but did not mount: {:?}", mounted.1);
+                    compiler.mount_failed(&route_key, trigger, &module, &reason);
+                }
+                Err(error) => {
+                    let reason = format!("{module} was written but reload failed: {error}");
+                    compiler.mount_failed(&route_key, trigger, &module, &reason);
+                }
+            },
+            WorkerOutcome::Refused { .. } => {}
         }
     }
 }
@@ -639,7 +699,8 @@ async fn stats(State(state): State<Arc<AppState>>) -> Json<Value> {
         "canary_rate": state.canaries.rate(),
         "canaries_sent": counts.canaries_sent.load(Ordering::Relaxed),
         "canaries_skipped": counts.canaries_skipped.load(Ordering::Relaxed),
-        "compile_enabled": state.compile_enabled,
+        "compile_enabled": state.compiler.is_some(),
+        "compiler": state.compiler.as_ref().map_or(json!({"enabled": false}), |c| c.describe()),
     }))
 }
 
@@ -657,6 +718,7 @@ async fn module_rows(State(state): State<Arc<AppState>>) -> Json<Value> {
                 "scope": module.abi.scope,
                 "route_key": module.abi.route_key,
                 "regime": module.sections["kasc.receipt"]["regime"],
+                "template": module.sections["kasc.abi"]["template"],
                 "since": evidence.map(|e| &e.since),
                 "reason": evidence.map(|e| &e.reason),
                 "hits": evidence.map_or(0, |e| e.hits),
@@ -677,6 +739,15 @@ async fn module_rows(State(state): State<Arc<AppState>>) -> Json<Value> {
 /// unmount, and requests already in flight finish on the registry they started with. Modules
 /// still on disk keep their mode and evidence (lifecycle.rs).
 async fn reload(State(state): State<Arc<AppState>>) -> Response {
+    match remount_dir(&state).await {
+        Ok((modules, failed, _)) => Json(json!({"modules": modules, "failed": failed})).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error}))).into_response(),
+    }
+}
+
+/// Mounted names, load failures and a description, after re-reading `modules/` under the
+/// mounting lock; on error the current modules stay.
+async fn remount_dir(state: &AppState) -> Result<(Vec<String>, Vec<Value>, String), String> {
     let _mounting = state.mounting.lock().await;
     let (dir, dim, lifecycle) = (state.modules_dir.clone(), state.embedder.dim(), state.lifecycle.clone());
     let loaded = tokio::task::spawn_blocking(move || {
@@ -689,13 +760,12 @@ async fn reload(State(state): State<Arc<AppState>>) -> Response {
     let (registry, failures) = match loaded {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
-            let message =
-                format!("cannot read modules dir {}: {error}; kept the current modules", state.modules_dir.display());
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": message}))).into_response();
+            return Err(format!(
+                "cannot read modules dir {}: {error}; kept the current modules",
+                state.modules_dir.display()
+            ))
         }
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
-        }
+        Err(error) => return Err(error.to_string()),
     };
     let modules = registry.module_names();
     let described = describe_modes(&registry);
@@ -703,7 +773,7 @@ async fn reload(State(state): State<Arc<AppState>>) -> Response {
     let failed: Vec<Value> =
         failures.iter().map(|f| json!({"file": f.path.display().to_string(), "error": f.error})).collect();
     eprintln!("kascd: reloaded {described}; {} file(s) failed to mount", failed.len());
-    Json(json!({"modules": modules, "failed": failed})).into_response()
+    Ok((modules, failed, described))
 }
 
 #[cfg(test)]

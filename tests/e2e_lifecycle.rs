@@ -47,7 +47,7 @@ fn sidecar(home: &Path) -> Value {
 async fn shadow_module_is_promoted_and_keeps_its_evidence_across_reload_and_restart() {
     let home = home_with_triage("e2e-shadow", true);
     let (upstream, calls) = start_replying_upstream(LABEL).await;
-    let (mut kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0"]).await;
+    let (mut kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0", "--no-compile"]).await;
     let client = reqwest::Client::new();
     let url = format!("{base}/v1/messages");
 
@@ -93,7 +93,7 @@ async fn shadow_module_is_promoted_and_keeps_its_evidence_across_reload_and_rest
     terminate(&mut kascd);
     let persisted = sidecar(&home);
     assert_eq!((persisted["mode"].as_str(), persisted["hits"].as_u64()), (Some("active"), Some(2)));
-    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0"]).await;
+    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0", "--no-compile"]).await;
     let row = triage_row(&module_rows(&client, &base).await).cloned().unwrap();
     assert_eq!((row["mode"].as_str(), row["hits"].as_u64()), (Some("active"), Some(2)));
     assert_eq!(row["reason"], "promoted: 25/25 shadow agreement");
@@ -108,7 +108,7 @@ async fn disagreeing_canaries_archive_an_active_module() {
     let home = home_with_triage("e2e-canary", false);
     // The upstream disagrees with every answer the module gives.
     let (upstream, calls) = start_replying_upstream("P2_NORMAL").await;
-    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "1"]).await;
+    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "1", "--no-compile"]).await;
     let client = reqwest::Client::new();
     let url = format!("{base}/v1/messages");
     let auth = [("x-api-key", "sk-client-own")];
@@ -155,7 +155,7 @@ async fn disagreeing_canaries_archive_an_active_module() {
 async fn two_reported_failures_on_one_input_archive_the_module() {
     let home = home_with_triage("e2e-outcome", false);
     let (upstream, _calls) = start_replying_upstream(LABEL).await;
-    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0"]).await;
+    let (_kascd, base) = serve_kascd(&home, &upstream, &["--canary-rate", "0", "--no-compile"]).await;
     let client = reqwest::Client::new();
     let url = format!("{base}/v1/messages");
 

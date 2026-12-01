@@ -25,7 +25,7 @@ All other traffic streams transparently to the upstream provider and is logged o
 
 ## Economics & Benchmarks
 
-A `HIT` eliminates the upstream round-trip entirely: zero tokens billed (`usage: 0`) and single-digit microsecond reflex execution. Cost reduction on any given route scales directly with its local hit rate. Compilation in `v0.1.0` is purely analytical and consumes zero API tokens.
+A `HIT` eliminates the upstream round-trip entirely: zero tokens billed (`usage: 0`) and single-digit microsecond reflex execution. Cost reduction on any given route scales directly with its local hit rate. The default compiler backend is purely analytical and consumes zero API tokens; an LLM can be plugged in to write policy layers (see *Background Compiler*).
 
 | Benchmark                                      | Local Coverage        | Agreement / Accuracy | Latency                                       |
 |------------------------------------------------|:---------------------:|:--------------------:|-----------------------------------------------|
@@ -65,7 +65,7 @@ Upon completion, the script prints the two commands that start the daemon and mo
 
 ```sh
 cargo build --release
-cargo test                         # unit tests + tests/e2e_proxy.rs (live kascd, mock upstream) + tests/e2e_daemon.rs (CLI lifecycle)
+cargo test                         # unit tests, live-kascd E2E (proxy, daemon CLI, lifecycle, background compiler) and the sandbox's fail-closed tests
 python3 scripts/verify_v0_e2e.py   # 8-scenario E2E acceptance suite (non-zero exit on any failure)
 ```
 
@@ -89,7 +89,7 @@ curl -si http://127.0.0.1:8080/v1/messages -H 'content-type: application/json' \
     -d '{"model":"any","max_tokens":16,"system":"Triage the support ticket under the SLA policy. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.","messages":[{"role":"user","content":"hello, the slack integration stopped posting notifications our ops team is losing hours to this"}]}'
 ```
 
-**3. Compile logged traces** into a gated `.kasc` artifact and hot-mount it:
+**3. Let it compile.** Nothing to run: the background compiler watches the trace log, compiles routes that repeat, and mounts each new module in shadow until the upstream has confirmed it 25 times (`kascd modules` shows the mode). To compile one route by hand instead (the module mounts active at once):
 
 ```sh
 python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
@@ -128,7 +128,7 @@ Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, a
 | `kascd status` | Pid, uptime, upstream, active/shadow module counts, hit rate, p50 hit latency. |
 | `kascd logs [-f] [-n LINES]` | Shows or follows `kascd.log`. |
 | `kascd reload` | `POST /v1/reload` on the running daemon. |
-| `kascd modules` | Table: name, mode, route_key, regime, hits, abstains, canary agreement, size. |
+| `kascd modules` | Table: name, mode, route_key, regime, hits, abstains, canary agreement, size. `/v1/modules` rows also carry `template`. |
 | `kascd serve [...]` | Foreground server (what `start` runs; also for containers and tests). |
 | `kascd inspect FILE.kasc` / `kascd bench FILE.kasc EVAL.bin` | Artifact metadata; parity and µs latency. |
 
@@ -140,9 +140,10 @@ Everything lives under `$KASC_HOME` (default `~/.kasc`), created on first use:
 
 | Path | Contents |
 |---|---|
-| `config.toml` | `listen`, `upstream_url`, `embedder_dir`, `canary_rate`, `compile_enabled`, `[compiler]`. Flags override it for one run. |
+| `config.toml` | `listen`, `upstream_url`, `embedder_dir`, `canary_rate`, `compile_enabled`, `[compiler]` (`backend`, `python`, `url`, `model`, `api_key_env`, `argv`, `timeout_s`). Flags override it for one run. |
 | `modules/` | Mounted `.kasc` artifacts |
-| `archive/` | Unmounted artifacts and their failure receipts |
+| `archive/` | Unmounted artifacts and their failure receipts; refused candidates' receipts |
+| `compile/` | The background worker's job file while it runs |
 | `traces.jsonl` | Append-only trace log |
 | `kascd.pid` | `{"pid", "listen", "started_at"}` of the running daemon |
 | `kascd.log` | Daemon output |
@@ -153,9 +154,33 @@ Everything lives under `$KASC_HOME` (default `~/.kasc`), created on first use:
 
 Every `MISS` and `ABSTAIN` is appended to `traces.jsonl` asynchronously after the upstream response completes. Each JSONL record captures `route_key`, system prompt, user text, message history, upstream HTTP status, and reassembled reply text (with `gzip`/`deflate` decompressed and SSE deltas reconstructed off the hot path). On traced requests, `kascd` narrows `Accept-Encoding` to decodable encodings (`gzip, deflate`); all other headers and payloads pass through unmodified. Schema reference: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#trace-log).
 
-## Trace Compiler (`v0.1.0`)
+## Background Compiler
 
-`scripts/kasc_build.py` implements the `v0.1.0` analytical trace compiler (**zero backpropagation, zero LLM calls**). For a target `route_key` (`auto` selects the most recent uncompiled route), it selects a compilation regime:
+Unless started with `--no-compile`, kascd tails `traces.jsonl` (every 2 s) and keeps the newest 512 compilable traces of up to 256 routes (64 MiB of text in all). A route with no mounted module is **due** when:
+
+| Path | Trigger | What it builds |
+|---|---|---|
+| cold | one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine $\geq$ 0.96); asks no LLM |
+| full | 20+ traces with 2+ replies that each recur 4+ times | a module whose template the synthesis backend picks: `embed_head` (ridge on the embedding), `exact_wsp` (a rule over JSON fields of the user message) or `hybrid` (both) |
+
+One worker runs at a time (`scripts/kasc_compile_worker.py`, 300 s limit, killed with its children on shutdown). The candidate passes the Reality Gate on held-out traces or is refused: held-out agreement $\geq$ 93% with the upstream's own replies, coverage $\geq$ 50%, OOD abstention $\geq$ 95%, INT8 parity $\geq$ 99%, $|\Delta\text{nLL}| \leq 0.02$, critical errors < 0.5%. A passing module is written **in shadow** and mounted; the lifecycle above decides the rest. A refused candidate leaves `archive/<name>.refused.<utc>.json`, and the route waits until its trace count doubles (4 tries per run). An archived module counts the same way, and its traces are dropped. A candidate identical to one that already failed is refused. `/v1/stats` reports the compiler under `compiler`.
+
+**Synthesis backends** (`[compiler]` in `config.toml`). kascd has no vendor driver; it hands this table to the worker:
+
+| `backend` | Talks to | Settings |
+|---|---|---|
+| `analytic` (default) | nobody: always `embed_head` (ridge) | none |
+| `command` | any CLI, prompt on stdin, reply on stdout | `argv`, e.g. `["claude", "-p", "--tools", ""]` for a Claude subscription |
+| `openai_compat` | `POST {url}/v1/chat/completions` (Ollama, llama.cpp, vLLM, ...) | `url`, `model`, optional key in the variable named by `api_key_env` |
+| `anthropic_api` | `POST {url}/v1/messages` | `model`, key in `$KASC_COMPILER_API_KEY` |
+
+If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker strips every environment variable naming kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd. `python = "..."` picks the worker's interpreter (it needs `numpy`, `safetensors`, `onnxruntime`, `tokenizers`).
+
+**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a weight-space-programming script that the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND, OR units). `scripts/kasc_sandbox.py` runs it with no network (`unshare --net`), Landlock read-only access to the Python installation and nothing else, write access only to its temp dir, 30 s CPU, 1 GiB memory, 16 MiB files and an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, it is rejected and the worker falls back to `embed_head`.
+
+### Manual compiler (`scripts/kasc_build.py`)
+
+`scripts/kasc_build.py` is the `v0.1.0` analytical trace compiler (**zero backpropagation, zero LLM calls**). For a target `route_key` (`auto` selects the most recent uncompiled route), it selects a compilation regime:
 
 | Regime           | Trigger Condition                                      | Synthesis Method                                                                                                  |
 |------------------|--------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
@@ -164,16 +189,14 @@ Every `MISS` and `ABSTAIN` is appended to `traces.jsonl` asynchronously after th
 
 Every candidate per-channel INT8 `.kasc` binary is reloaded from disk and verified against the **Reality Gate** (held-out agreement and coverage, OOD abstention recall, FP32/INT8 parity, and calibration $\Delta\text{nLL}$). Artifacts failing any gate are rejected and never written.
 
-Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
-
-**Roadmap:** Next releases introduce **LLM-driven Weight Space Programming (WSP)**—pairing closed-form perception readouts with LLM-synthesized policy layers verified by the same Reality Gate—and an **async background daemon** that executes the observe-compile-gate-mount loop automatically off the hot path.
+Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input. Its functions are also the background worker's library.
 
 ## HTTP Surface
 
 | Endpoint                                       | Behavior                                                        |
 |------------------------------------------------|-----------------------------------------------------------------|
 | `POST /v1/messages`, `/v1/chat/completions`    | Routed inference endpoints. Responses include `X-Kasc-*` headers. |
-| `GET /health`, `GET /v1/stats`                 | Liveness probe (with pid) and runtime telemetry counters.       |
+| `GET /health`, `GET /v1/stats`                 | Liveness probe (with pid) and runtime telemetry counters, including the compiler's. |
 | `GET /v1/modules`                              | One row per mounted module with its mode and evidence (what `kascd modules` prints). |
 | `POST /v1/reload`                              | Atomic hot-reload of `modules/` (add to mount, `rm` to unmount). |
 | All other paths                                | Proxied to the upstream unmodified.                             |
@@ -199,7 +222,13 @@ Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
 | `src/protocol.rs`          | Anthropic/OpenAI protocol parsing and JSON/SSE serialization   |
 | `src/proxy.rs`             | Seams 1 & 2: `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
 | `src/trace.rs`             | Non-blocking JSONL trace observer                              |
+| `src/compiler.rs`          | Background compiler: trace tailer, bounded route buckets, triggers, worker runs, backoff, negative receipts |
 | `src/bench.rs`             | Parity and microsecond latency benchmark (`KASCEVAL`)          |
 | `src/inspect.rs`           | Artifact metadata and tensor inspection                        |
-| `scripts/kasc_build.py`    | Analytical trace compiler (`traces.jsonl` $\rightarrow$ gated INT8 `.kasc`) |
+| `scripts/kasc_build.py`    | Analytical trace compiler (`traces.jsonl` $\rightarrow$ gated INT8 `.kasc`); library of the worker |
+| `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, Reality Gate, shadow install |
+| `scripts/kasc_synth.py`    | The four synthesis backends behind one `synthesize()` call     |
+| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox and the helper WSP scripts build layers with |
 | `scripts/verify_v0_e2e.py` | 8-scenario E2E acceptance suite (mock upstream + live release `kascd`) |
+| `scripts/test_kasc_sandbox.py` | Sandbox fail-closed tests (run by `cargo test` via `tests/sandbox.rs`) |
+| `tests/`                   | Live-kascd E2E: proxy, daemon CLI, lifecycle, background compiler (`tests/fixtures/mock_compiler_llm.py` is its stand-in LLM) |

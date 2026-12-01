@@ -16,6 +16,11 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `X-Kasc-Id` on every HIT; `X-Kasc-Outcome: fail|pass; id=...` reports; 2 failures on one input archive the module.
 - Archive: `archive/<name>.<utc>.kasc` plus `.receipt.json`, unmounted in one registry swap.
 - `/v1/modules` rows add `scope`, `since`, `reason`, `shadow`, `canaries`, `outcomes`, `artifact_sha256`; `/v1/stats` adds `canaries_sent`, `canaries_skipped`.
+- Background compiler (`src/compiler.rs`, on unless `--no-compile`): tails `traces.jsonl`, compiles due routes one at a time with `scripts/kasc_compile_worker.py`, mounts each new module in shadow, writes `archive/<name>.refused.<utc>.json` for refused candidates and backs a route off until its traces double (4 tries per run). `/v1/stats` adds `compiler`; `/v1/modules` rows add `template`.
+- Synthesis backends in `[compiler]`: `analytic` (default), `command` (any CLI, e.g. a subscription `claude -p`), `openai_compat`, `anthropic_api`; `[compiler] python` picks the worker's interpreter. `serve --compile-interval-ms` sets the tail interval.
+- Templates `exact_wsp` and `hybrid`: multi-layer modules from LLM-written WSP scripts run in `scripts/kasc_sandbox.py` (no network, Landlock, rlimits, empty environment; fails closed).
+- Compiled receipts carry `payload_sha256`; a candidate matching an archived or refused one is refused.
+- `scripts/kasc_build.py` reads and writes multi-layer INT8 modules (every `w{i}` quantised per column).
 
 ### Changed (breaking)
 - Routing is route-scoped: a module only sees requests whose `route_key` equals its own (or every request with `scope: "global"`). A request on a route with no active module is now `MISS` (`no module for this route`) instead of being tried against every module on Stage 1. The `route_key: "MULTI_TASK"` sentinel is removed; use `scope: "global"`.

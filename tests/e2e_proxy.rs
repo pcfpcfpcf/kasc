@@ -27,7 +27,17 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     let _kascd = Kascd(
         Command::new(env!("CARGO_BIN_EXE_kascd"))
             // No canaries: this test counts every upstream call.
-            .args(["serve", "--listen", &listen, "--upstream", &upstream, "--canary-rate", "0", "--home"])
+            .args([
+                "serve",
+                "--listen",
+                &listen,
+                "--upstream",
+                &upstream,
+                "--canary-rate",
+                "0",
+                "--no-compile",
+                "--home",
+            ])
             .arg(&work)
             .spawn()
             .expect("kascd binary starts"),

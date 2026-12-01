@@ -1,6 +1,6 @@
 # `.kasc` format `kasc/0`
 
-What kascd reads from a `.kasc` file, how it turns a request into the module's input, the evidence it keeps beside each module, and the trace log a compiler builds modules from. Covers format `kasc/0`, runner `clipped_relu_mlp`. Producers: `scripts/kasc_build.py` (from traces) and `research/compile_text_kasc.py` (research). Consumer: `src/kasc.rs`.
+What kascd reads from a `.kasc` file, how it turns a request into the module's input, the evidence it keeps beside each module, and the trace log a compiler builds modules from. Covers format `kasc/0`, runner `clipped_relu_mlp`. Producers: kascd's background compiler `scripts/kasc_compile_worker.py`, the manual compiler `scripts/kasc_build.py` (both from traces) and `research/compile_text_kasc.py` (research). Consumer: `src/kasc.rs`.
 
 ## File
 
@@ -32,7 +32,21 @@ Dtypes: F32, F16, or I8 (+ scale). Everything is dequantised to f32 at load.
 | `critical_outputs` | optional list of answers whose miss is a critical error (e.g. `["P0_PAGE"]`): a shadow module that answers something else where the upstream replied one of these is never promoted |
 | `input_schema` | optional; how request fields fill the columns after the embedding (below) |
 
-Other keys (`template`, `calibration`, `input_fields`, ...) are carried for tools and shown by `kascd inspect`.
+Other keys (`template`, `calibration`, `input_fields`, ...) are carried for tools and shown by `kascd inspect`; `/v1/modules` shows `template`.
+
+## Templates the compilers write
+
+All three are the same `clipped_relu_mlp` runner; `template` records how the weights were made.
+
+| `template` | Layers | Weights from |
+|---|---|---|
+| `embed_head` | 1: embedding -> one column per answer (+ ABSTAIN) | ridge regression on the traces (or one column per prototype on the cold path, cosine >= 0.96). Reads no schema fields |
+| `exact_wsp` | the WSP script's layers; layer 0 has zero rows for the embedding columns | a weight-space-programming script written by the compiler LLM and run in `scripts/kasc_sandbox.py`. It reads the schema fields, which `input_scale`/`input_shift` map to `[0, 1]` (numbers: min-max over the traces) |
+| `hybrid` | layer 0 = ridge text scores per answer plus the fields passed through; then the script's layers | both of the above |
+
+Every compiled module gates on Stage 2 along the route's mean embedding minus a background mean (`u` and `centroid` are zero on field columns) and appends an ABSTAIN column of zeros. INT8 storage quantises every `w{i}` per output column.
+
+`kasc.receipt` from the compilers holds `payload_sha256`: the sha256 of the stored tensors (names, dtypes, shapes, bytes) and nothing else. Two builds of the same hypothesis share it even though their receipts differ; the background compiler refuses a candidate whose payload hash matches an archived module or an earlier refusal. It also records `regime` (`cold_prototype` | `full` | `ridge`), `template`, `synthesis` (which backend chose the spec), the Reality Gate results, and for WSP modules `wsp_script_sha256`.
 
 ## Input vector
 
@@ -87,7 +101,11 @@ kascd keeps each mounted module's mode and evidence beside it, written whole and
 | `canary.recent`: the newest 100 replays of an active module's HITs (`canary_rate` of them) against the upstream | at least 20, agreement `< 97%`: archive |
 | `outcomes`: `X-Kasc-Outcome` reports; `fails_by_fingerprint` keeps the newest 256 inputs | 2 failures on one input: archive |
 
+The background compiler writes every new module in shadow: first `<name>.state.json` with `"mode": "shadow"`, then `<name>.kasc` with `abi.mode = "shadow"`, each renamed into place, then kascd reloads. The born mode in the file means a reload between the two renames still mounts it in shadow.
+
 Archive moves `modules/<name>.kasc` to `archive/<name>.<utc>.kasc` and writes `archive/<name>.<utc>.receipt.json` (`name`, `archived_at`, `reason`, `artifact`, `evidence` = the sidecar body), removes the sidecar and unmounts the module in one registry swap.
+
+A candidate the background compiler did not mount leaves a negative receipt `archive/<name>.refused.<utc>.json`: `route_key`, `module`, `refused_at`, `trigger` (`cold` | `full`), `try`, `trace_count`, `reason`, `gates` (every Reality Gate result, when the worker got that far), `payload_sha256` and `retry` (when the route is next tried).
 
 ## Response headers
 
