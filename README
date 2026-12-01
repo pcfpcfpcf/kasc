@@ -18,15 +18,50 @@ Build and test
   The e2e test finds the embedder in ~/.cache/huggingface or $KASC_EMBEDDER_DIR.
   cargo run/test get ORT_DYLIB_PATH from .cargo/config.toml; set it yourself for the bare binary.
 
-Run
-  export ORT_DYLIB_PATH=$PWD/vendor/onnxruntime/libonnxruntime.so
-  mkdir -p modules && cp research/ticket_triage.int8.kasc modules/
-  target/release/kascd serve --listen 127.0.0.1:8080 --modules-dir ./modules \
-      --upstream-url https://api.anthropic.com --embedder-dir <bge snapshot dir> --trace-log ./traces.jsonl
-  ANTHROPIC_BASE_URL=http://127.0.0.1:8080 claude      # or any SDK's base_url
+  python3 scripts/verify_v0_e2e.py   # the whole V0 loop against a live release kascd; exits 1 on any failure
 
-  target/release/kascd inspect research/ticket_triage.int8.kasc
+V0 quickstart
+  export ORT_DYLIB_PATH=$PWD/vendor/onnxruntime/libonnxruntime.so
+  BGE=<bge snapshot dir>
+  mkdir -p modules && cp research/ticket_triage.int8.kasc modules/
+
+  # 1. Serve, and point Claude Code (or any SDK's base_url) at it
+  target/release/kascd serve --listen 127.0.0.1:8080 --modules-dir ./modules \
+      --upstream-url https://api.anthropic.com --embedder-dir $BGE --trace-log ./traces.jsonl
+  ANTHROPIC_BASE_URL=http://127.0.0.1:8080 claude
+
+  # 2. A HIT: answered locally, no upstream call (X-Kasc-Status: HIT, X-Kasc-Stage: 0)
+  curl -si http://127.0.0.1:8080/v1/messages -H 'content-type: application/json' \
+      -H 'x-kasc-meta: {"plan":"ENTERPRISE","open_incidents":1,"sla_breach_mins":13}' \
+      -d '{"model":"any","max_tokens":16,"system":"Triage the support ticket under the SLA policy. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.","messages":[{"role":"user","content":"hello, the slack integration stopped posting notifications our ops team is losing hours to this"}]}'
+
+  # 3. Compile traced MISS/ABSTAIN traffic into a module and hot-mount it
+  python3 scripts/kasc_build.py --traces ./traces.jsonl --route-key auto --out-dir ./modules \
+      --embedder-dir $BGE --reload-url http://127.0.0.1:8080/v1/reload
+
+  # 4. Look at what was built, and check the runner's parity and latency
+  target/release/kascd inspect modules/rk-<key>.int8.kasc
   target/release/kascd bench research/ticket_triage.int8.kasc research/eval_inputs.bin
+
+  Roll back: rm modules/rk-<key>.int8.kasc && curl -X POST http://127.0.0.1:8080/v1/reload
+
+Trace log and compiler
+  Every MISS/ABSTAIN is appended to --trace-log after the reply has streamed: route_key, system
+  prompt, user text, messages, upstream status, and the reply text (gzip/deflate undone, SSE deltas
+  reassembled). On traced requests kascd drops codings it cannot decode (br, zstd) from
+  Accept-Encoding; nothing else is changed. Fields: docs/KASC_FORMAT.md, "Trace log".
+
+  scripts/kasc_build.py is the V0 analytical trace compiler: no backprop, no LLM. For one route_key
+  (auto = newest one without a module) it picks a regime:
+    cold_prototype  < 16 traces: one column per traced request, answering only near-verbatim
+                    repeats (cosine >= 0.95). A true paraphrase (~0.90) stays upstream.
+    ridge           >= 16 traces over >= 2 replies that each recur >= 4 times: closed-form ridge
+                    readout (lambda by exact leave-one-out), Stage 2 gate along the route-minus-
+                    background direction.
+  The INT8 artifact is read back from disk and must pass its Reality Gate (held-out agreement and
+  coverage, OOD abstain recall, FP32 vs INT8 parity, delta nLL), or nothing is written. Exit 0
+  built, 1 refused, 2 bad input. LLM-driven WSP synthesis and an async background compiler
+  worker are next and will sit on top of it; today it is run by hand.
 
 HTTP surface
   POST /v1/messages, /v1/chat/completions   routed; response headers X-Kasc-Status (HIT|MISS|ABSTAIN),
@@ -48,3 +83,5 @@ Layout
   src/trace.rs     non-blocking JSONL trace observer
   src/bench.rs     parity + latency check against a KASCEVAL file
   src/inspect.rs   human-readable dump of one artifact
+  scripts/kasc_build.py       traces.jsonl -> one gated INT8 .kasc per route_key
+  scripts/verify_v0_e2e.py    V0 acceptance run: mock upstream + live release kascd, 8 scenarios
