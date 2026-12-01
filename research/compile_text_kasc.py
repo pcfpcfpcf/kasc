@@ -20,6 +20,7 @@ Run: python3 research/compile_text_kasc.py   (exits non-zero if any gate fails)
 
 import hashlib
 import json
+import re
 import struct
 import sys
 import time
@@ -48,6 +49,14 @@ LATENCY_QUERIES = 200
 META_COUNT = len(policy.META_FIELDS)
 INCIDENT_SCALE = 1 / 16
 BREACH_SCALE = 1 / 128
+
+# --- Request contract: how kascd turns an API request into x (see docs/KASC_FORMAT.md) ------
+TRIAGE_SYSTEM_PROMPT = ("Triage the support ticket under the SLA policy. Reply with exactly one label: "
+                        "P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.")
+TICKET_TEXT_FIELD = "ticket"
+PLAN_FIELD = "plan"
+ISO_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
+UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 # --- Outputs: five decision columns, then four severity-score readout columns -------------
 ABSTAIN = len(policy.LABELS)
@@ -140,6 +149,27 @@ def measure_embed_latency_ms(embed, texts):
         embed([text])
         times.append(time.perf_counter() - start)
     return 1e3 * float(np.median(times)), 1e3 * float(np.percentile(times, 99))
+
+
+def route_key(system_prompt, response_format=None):
+    """Stage 0 key; must match kascd's src/router.rs (a Rust test pins this artifact's key)."""
+    normalized = " ".join(UUID.sub("<uuid>", ISO_TIMESTAMP.sub("<ts>", system_prompt)).split())
+    schema = "" if response_format is None else json.dumps(response_format, sort_keys=True,
+                                                            separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(f"{normalized}\n{schema}".encode()).hexdigest()
+
+
+def input_schema():
+    """Request fields that fill x after the embedding, in column order."""
+    plan_values = list(policy.META_FIELDS[:OPEN_INCIDENTS])
+    return {
+        "text_field": TICKET_TEXT_FIELD,
+        "fields": [
+            {"name": PLAN_FIELD, "encoding": "one_hot", "values": plan_values},
+            {"name": policy.META_FIELDS[OPEN_INCIDENTS], "encoding": "number"},
+            {"name": policy.META_FIELDS[SLA_BREACH_MINS], "encoding": "number"},
+        ],
+    }
 
 
 def build_inputs(embeddings, metas):
@@ -540,6 +570,8 @@ def main():
         "num_layers": LAYER_COUNT, "compute_dtype": "float32",
         "input_shape": [None, input_dim],
         "input_fields": [f"embedding[{input_dim - META_COUNT}]", *policy.META_FIELDS],
+        "input_schema": input_schema(),
+        "route_key": route_key(TRIAGE_SYSTEM_PROMPT),
         "embedder": {"name": EMBEDDER_NAME, "file": EMBEDDER_ONNX_FILE, "dim": input_dim - META_COUNT,
                      "pooling": "cls", "normalize": True},
         "output_columns": [*DECISIONS, *(f"score.{s}" for s in policy.SEVERITIES)],
@@ -666,7 +698,7 @@ def main():
 
     receipt.update(
         verifier_hash=verifier_hash(held_out), eval_inputs=len(x_all), embed_p50_ms=embed_p50,
-        python_gates_1_to_5_passed=not failures, gate6="pending: research/kasc_run_rs",
+        python_gates_1_to_5_passed=not failures, gate6="pending: kascd bench",
     )
     write_receipts(tensors, abi, router, receipt)
     sizes = "  ".join(f"{p.name} {p.stat().st_size} B" for _, p, _ in ARTIFACTS)
@@ -675,7 +707,7 @@ def main():
     if failures:
         print("FAILED:\n  " + "\n  ".join(failures))
         sys.exit(1)
-    print("Reality Gate (Python side): gates 1-5 passed; gate 6 runs in research/kasc_run_rs")
+    print("Reality Gate (Python side): gates 1-5 passed; gate 6 is kascd bench")
 
 
 def write_receipts(tensors, abi, router, receipt):
