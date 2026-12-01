@@ -1,6 +1,17 @@
 __pycache__/
-*.kasc
-research/eval_inputs.bin
-research/kasc_run_rs/target/
 /target/
+research/kasc_run_rs/target/
+
+# Generated: modules and their builder's scratch files, eval inputs, live traffic
+*.kasc
+*.kasc.partial
+*.candidate
+*.bin
+/modules/
+traces.jsonl
+
+# ONNX Runtime (scripts/fetch_onnxruntime.sh)
 /vendor/
+libonnxruntime*.so*
+libonnxruntime*.dylib
+onnxruntime*.dll

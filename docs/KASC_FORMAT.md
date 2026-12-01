@@ -62,7 +62,7 @@ The response format is OpenAI `response_format` or Anthropic `output_format`. Th
 
 ## `kasc.router`
 
-`stage1.centroid` and `stage2.u` / `stage2.tau` name the tensors above. Stage 1 compares the request embedding with the centroid's embedding columns by cosine. Stage 2 answers only if `u.x - tau > 0`.
+`stage1.centroid` and `stage2.u` / `stage2.tau` name the tensors above. Stage 1 compares the request embedding with the centroid's embedding columns by cosine. Stage 2 answers only if `u.x - tau > 0`. `u` need not equal the centroid: `scripts/kasc_build.py`'s ridge modules gate along the route's mean minus a background mean, and other keys in `stage2` describe how `u` and `tau` were fitted.
 
 ## Trace log (`traces.jsonl`)
 
