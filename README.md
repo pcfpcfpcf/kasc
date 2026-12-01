@@ -126,9 +126,7 @@ Every MISS/ABSTAIN is appended to `--trace-log` *after* the reply has streamed. 
 
 The INT8 artifact is read back from disk and must pass its **Reality Gate** (held-out agreement and coverage, OOD abstain recall, FP32 vs INT8 parity, Δ nLL) or nothing is written.
 Exit codes: `0` built · `1` refused · `2` bad input.
-Today it runs by hand, with no LLM.
-
-**Next stage: LLM-driven Weight Space Programming (WSP) synthesis.** Weight Space Programming writes a module's weights directly instead of training them. Perception stays closed-form ridge; the LLM synthesizes the policy layers, which the Reality Gate then checks. An async background worker will run this compile-and-gate loop off the hot path, so modules appear from live traffic without a manual build.
+**Next stage: LLM-driven Weight Space Programming (WSP) synthesis.** The LLM will write the module's weights directly instead of training them. Perception stays closed-form ridge; the LLM synthesizes the policy layers, which the Reality Gate then checks. An async background worker will run this compile-and-gate loop off the hot path, so modules appear from live traffic without a manual build.
 
 ## HTTP surface
 
