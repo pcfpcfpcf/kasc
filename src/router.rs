@@ -137,6 +137,10 @@ impl Registry {
         self.modules.iter().map(|m| m.metadata().name.clone()).collect()
     }
 
+    pub fn modules(&self) -> impl Iterator<Item = &kasc::Kasc> {
+        self.modules.iter().map(|m| m.metadata())
+    }
+
     pub fn route(&self, query: &Query, embed: &mut dyn FnMut(&str) -> Result<Vec<f32>, EmbedError>) -> Routing {
         let route_key = route_key(query.system, query.response_format);
         let mut routing = Routing { outcome: miss(""), route_key, stage: None, embed_us: 0, reflex_us: 0 };

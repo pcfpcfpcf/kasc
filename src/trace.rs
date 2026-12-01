@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,7 +17,7 @@ use futures_util::Stream;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::{self, Protocol};
 
@@ -73,6 +73,8 @@ pub struct TraceObserver {
     sender: mpsc::Sender<PendingTrace>,
     dropped: AtomicU64,
     path: PathBuf,
+    /// Tells the writer to stop accepting records and drain the queue; `close` waits for it.
+    shutdown: Mutex<Option<(oneshot::Sender<()>, tokio::task::JoinHandle<()>)>>,
 }
 
 impl TraceObserver {
@@ -80,8 +82,24 @@ impl TraceObserver {
     pub async fn start(path: &Path, capacity: usize) -> std::io::Result<Arc<TraceObserver>> {
         let file = tokio::fs::OpenOptions::new().create(true).append(true).open(path).await?;
         let (sender, receiver) = mpsc::channel(capacity);
-        tokio::spawn(write_records(file, receiver, path.to_path_buf()));
-        Ok(Arc::new(TraceObserver { sender, dropped: AtomicU64::new(0), path: path.to_path_buf() }))
+        let (stop, stopped) = oneshot::channel();
+        let writer = tokio::spawn(write_records(file, receiver, stopped, path.to_path_buf()));
+        Ok(Arc::new(TraceObserver {
+            sender,
+            dropped: AtomicU64::new(0),
+            path: path.to_path_buf(),
+            shutdown: Mutex::new(Some((stop, writer))),
+        }))
+    }
+
+    /// Stops taking records, writes every queued one to disk and returns once it is flushed.
+    /// Records offered afterwards are counted as dropped.
+    pub async fn close(&self) {
+        let Some((stop, writer)) = self.shutdown.lock().unwrap_or_else(|p| p.into_inner()).take() else { return };
+        let _ = stop.send(());
+        if let Err(error) = writer.await {
+            eprintln!("kascd: trace writer failed while draining: {error}");
+        }
     }
 
     /// Records a request that got no upstream body (e.g. the upstream was unreachable).
@@ -104,8 +122,27 @@ impl TraceObserver {
     }
 }
 
-async fn write_records(mut file: tokio::fs::File, mut receiver: mpsc::Receiver<PendingTrace>, path: PathBuf) {
-    while let Some(pending) = receiver.recv().await {
+async fn write_records(
+    mut file: tokio::fs::File,
+    mut receiver: mpsc::Receiver<PendingTrace>,
+    mut stop: oneshot::Receiver<()>,
+    path: PathBuf,
+) {
+    let mut draining = false;
+    loop {
+        let pending = match draining {
+            true => receiver.recv().await,
+            false => tokio::select! {
+                pending = receiver.recv() => pending,
+                _ = &mut stop => {
+                    // After close(), recv() yields what is already queued, then None.
+                    receiver.close();
+                    draining = true;
+                    continue;
+                }
+            },
+        };
+        let Some(pending) = pending else { break };
         let mut line = serde_json::to_vec(&complete(pending)).expect("trace records are plain JSON");
         line.push(b'\n');
         if let Err(error) = async {
@@ -258,7 +295,9 @@ mod tests {
 
     fn observer(capacity: usize) -> (Arc<TraceObserver>, mpsc::Receiver<PendingTrace>) {
         let (sender, receiver) = mpsc::channel(capacity);
-        (Arc::new(TraceObserver { sender, dropped: AtomicU64::new(0), path: PathBuf::new() }), receiver)
+        let observer =
+            TraceObserver { sender, dropped: AtomicU64::new(0), path: PathBuf::new(), shutdown: Mutex::new(None) };
+        (Arc::new(observer), receiver)
     }
 
     fn gzip(bytes: &[u8]) -> Vec<u8> {
@@ -298,6 +337,20 @@ mod tests {
         observer.record(record(Protocol::Anthropic));
         observer.record(record(Protocol::Anthropic));
         assert_eq!(observer.dropped(), 2);
+    }
+
+    #[tokio::test]
+    async fn close_writes_every_queued_record_then_refuses_more() {
+        let path = crate::kasc::tests::scratch_dir("trace-close").join("traces.jsonl");
+        let observer = TraceObserver::start(&path, 16).await.unwrap();
+        for _ in 0..10 {
+            observer.record(record(Protocol::Anthropic));
+        }
+        observer.close().await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 10);
+        observer.record(record(Protocol::Anthropic));
+        assert_eq!(observer.dropped(), 1, "a record after close is counted, not written");
+        observer.close().await; // a second close is a no-op
     }
 
     #[tokio::test]

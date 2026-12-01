@@ -2,241 +2,23 @@
 //! upstream (300 ms think time, real SSE framing), with research/ticket_triage.int8.kasc mounted.
 //!
 //! Needs the compiled artifact (python3 research/compile_text_kasc.py), the bge-base-en-v1.5
-//! ONNX export (KASC_EMBEDDER_DIR, default: the Hugging Face cache) and ONNX Runtime
-//! (ORT_DYLIB_PATH, set by .cargo/config.toml after scripts/fetch_onnxruntime.sh).
+//! ONNX export and ONNX Runtime, both found by kascd's own discovery (scripts/setup.sh).
 //! The expected labels below are the Python reference decisions for the same inputs.
 
-use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+mod common;
 
-use axum::body::{Body, Bytes};
-use axum::extract::State;
-use axum::http::{HeaderMap, Uri};
-use axum::response::Response;
-use axum::Router;
-use futures_util::StreamExt;
+use std::process::Command;
+
 use serde_json::{json, Value};
 
-const UPSTREAM_DELAY: Duration = Duration::from_millis(300);
-/// Pause between the first SSE event and the rest, to prove kascd streams instead of buffering.
-const UPSTREAM_STREAM_GAP: Duration = Duration::from_millis(300);
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
-const TRACE_TIMEOUT: Duration = Duration::from_secs(5);
-const MODULE_FILE: &str = "ticket_triage.int8.kasc";
-const MODULE_NAME: &str = "ticket_triage.int8";
-const EMBEDDER_CACHE: &str = ".cache/huggingface/hub/models--BAAI--bge-base-en-v1.5/snapshots";
-
-/// Must equal TRIAGE_SYSTEM_PROMPT in research/compile_text_kasc.py (the artifact's route_key).
-const TRIAGE_SYSTEM_PROMPT: &str =
-    "Triage the support ticket under the SLA policy. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.";
-const P1_TICKET: &str =
-    "hello, the slack integration stopped posting notifications our ops team is losing hours to this";
-const P0_TICKET: &str = "every single checkout fails, customers literally cannot pay us we are in incident mode";
-const OOD_PROMPT: &str = "Write a Python quicksort";
-
-#[derive(Clone)]
-struct Call {
-    path: String,
-    headers: HeaderMap,
-}
-
-type Calls = Arc<Mutex<Vec<Call>>>;
-
-fn anthropic_events(model: &str) -> Vec<String> {
-    let event = |name: &str, data: Value| format!("event: {name}\ndata: {data}\n\n");
-    vec![
-        event(
-            "message_start",
-            json!({"type": "message_start", "message": {"id": "msg_mock", "type": "message", "role": "assistant", "content": [], "model": model, "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 12, "output_tokens": 1}}}),
-        ),
-        event(
-            "content_block_start",
-            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
-        ),
-        event(
-            "content_block_delta",
-            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "def quicksort"}}),
-        ),
-        event(
-            "content_block_delta",
-            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "(xs): ..."}}),
-        ),
-        event("content_block_stop", json!({"type": "content_block_stop", "index": 0})),
-        event(
-            "message_delta",
-            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": null}, "usage": {"output_tokens": 6}}),
-        ),
-        event("message_stop", json!({"type": "message_stop"})),
-    ]
-}
-
-fn openai_chunks(model: &str) -> Vec<String> {
-    let chunk = |delta: Value, finish: Value| {
-        let body = json!({"id": "chatcmpl-mock", "object": "chat.completion.chunk", "created": 1, "model": model, "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]});
-        format!("data: {body}\n\n")
-    };
-    vec![
-        chunk(json!({"role": "assistant", "content": ""}), Value::Null),
-        chunk(json!({"content": "def quicksort(xs): ..."}), Value::Null),
-        chunk(json!({}), json!("stop")),
-        "data: [DONE]\n\n".to_string(),
-    ]
-}
-
-/// Mock upstream for every path: records the call, waits, then answers in the path's protocol.
-async fn upstream_handler(State(calls): State<Calls>, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
-    calls.lock().unwrap().push(Call { path: uri.path().to_string(), headers });
-    tokio::time::sleep(UPSTREAM_DELAY).await;
-    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let model = request["model"].as_str().unwrap_or("mock").to_string();
-    let stream = request["stream"].as_bool().unwrap_or(false);
-    let (content_type, body) = match (uri.path(), stream) {
-        ("/v1/messages/count_tokens", _) => ("application/json", Body::from(json!({"input_tokens": 42}).to_string())),
-        ("/v1/messages", true) => ("text/event-stream", paced_stream(anthropic_events(&model))),
-        ("/v1/messages", false) => {
-            let message = json!({"id": "msg_mock", "type": "message", "role": "assistant", "content": [{"type": "text", "text": "mock upstream"}], "model": model, "stop_reason": "end_turn", "stop_sequence": null, "usage": {"input_tokens": 12, "output_tokens": 2}});
-            ("application/json", Body::from(message.to_string()))
-        }
-        ("/v1/chat/completions", true) => ("text/event-stream", paced_stream(openai_chunks(&model))),
-        _ => {
-            let completion = json!({"id": "chatcmpl-mock", "object": "chat.completion", "created": 1, "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": "mock upstream"}, "finish_reason": "stop"}]});
-            ("application/json", Body::from(completion.to_string()))
-        }
-    };
-    Response::builder().header("content-type", content_type).header("x-mock-upstream", "1").body(body).unwrap()
-}
-
-/// First event immediately, the rest after `UPSTREAM_STREAM_GAP`.
-fn paced_stream(events: Vec<String>) -> Body {
-    let stream = futures_util::stream::iter(events.into_iter().enumerate()).then(|(index, event)| async move {
-        if index == 1 {
-            tokio::time::sleep(UPSTREAM_STREAM_GAP).await;
-        }
-        Ok::<_, std::io::Error>(Bytes::from(event))
-    });
-    Body::from_stream(stream)
-}
-
-async fn start_upstream() -> (String, Calls) {
-    let calls: Calls = Arc::default();
-    let app = Router::new().fallback(upstream_handler).with_state(calls.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    (url, calls)
-}
-
-struct Kascd(Child);
-
-impl Drop for Kascd {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-fn embedder_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("KASC_EMBEDDER_DIR") {
-        return PathBuf::from(dir);
-    }
-    let snapshots = Path::new(&std::env::var("HOME").unwrap_or_default()).join(EMBEDDER_CACHE);
-    let snapshot = std::fs::read_dir(&snapshots).ok().and_then(|mut entries| entries.next()).and_then(Result::ok);
-    snapshot
-        .map(|entry| entry.path())
-        .unwrap_or_else(|| panic!("no bge-base-en-v1.5 snapshot under {}; set KASC_EMBEDDER_DIR", snapshots.display()))
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
-
-struct Reply {
-    status: String,
-    headers: HeaderMap,
-    body: String,
-    first_byte: Duration,
-    total: Duration,
-}
-
-async fn send(client: &reqwest::Client, url: &str, headers: &[(&str, &str)], body: Value) -> Reply {
-    let start = Instant::now();
-    let mut request = client.post(url).header("content-type", "application/json").body(body.to_string());
-    for (name, value) in headers {
-        request = request.header(*name, *value);
-    }
-    let response = request.send().await.unwrap();
-    let headers = response.headers().clone();
-    let mut stream = response.bytes_stream();
-    let mut bytes = Vec::new();
-    let mut first_byte = None;
-    while let Some(chunk) = stream.next().await {
-        first_byte.get_or_insert(start.elapsed());
-        bytes.extend_from_slice(&chunk.unwrap());
-    }
-    let status = headers.get("x-kasc-status").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
-    Reply {
-        status,
-        headers,
-        body: String::from_utf8(bytes).unwrap(),
-        first_byte: first_byte.unwrap_or_default(),
-        total: start.elapsed(),
-    }
-}
-
-fn header<'a>(reply: &'a Reply, name: &str) -> &'a str {
-    reply.headers.get(name).map(|v| v.to_str().unwrap()).unwrap_or("")
-}
-
-fn sse_event_names(body: &str) -> Vec<&str> {
-    body.lines().filter_map(|line| line.strip_prefix("event: ")).collect()
-}
-
-fn calls_to(calls: &Calls, path: &str) -> Vec<Call> {
-    calls.lock().unwrap().iter().filter(|c| c.path == path).cloned().collect()
-}
-
-fn receipt(case: &str, reply: &Reply, detail: &str) {
-    println!(
-        "{case:<44} status={:<7} module={:<18} latency_us={:<6} reflex_us={:<3} stage={} {detail}",
-        reply.status,
-        header(reply, "x-kasc-module"),
-        header(reply, "x-kasc-latency-us"),
-        header(reply, "x-kasc-reflex-us"),
-        header(reply, "x-kasc-stage"),
-    );
-}
-
-async fn wait_for_trace(path: &Path, lines: usize) -> Vec<Value> {
-    let deadline = Instant::now() + TRACE_TIMEOUT;
-    loop {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let records: Vec<Value> =
-            text.lines().map(|line| serde_json::from_str(line).expect("trace line is JSON")).collect();
-        if records.len() >= lines || Instant::now() > deadline {
-            return records;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-async fn stats(client: &reqwest::Client, base: &str) -> Value {
-    let text = client.get(format!("{base}/v1/stats")).send().await.unwrap().text().await.unwrap();
-    serde_json::from_str(&text).unwrap()
-}
+use common::*;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let artifact = root.join("research").join(MODULE_FILE);
-    assert!(artifact.exists(), "{} missing: run python3 research/compile_text_kasc.py", artifact.display());
-    let work = std::env::temp_dir().join(format!("kascd-e2e-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&work);
+    let work = scratch_home("e2e-proxy");
     let modules = work.join("modules");
     std::fs::create_dir_all(&modules).unwrap();
-    std::fs::copy(&artifact, modules.join(MODULE_FILE)).unwrap();
+    std::fs::copy(triage_artifact(), modules.join(MODULE_FILE)).unwrap();
     let trace_log = work.join("traces.jsonl");
 
     let (upstream, calls) = start_upstream().await;
@@ -244,21 +26,13 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     let base = format!("http://{listen}");
     let _kascd = Kascd(
         Command::new(env!("CARGO_BIN_EXE_kascd"))
-            .args(["serve", "--listen", &listen, "--upstream-url", &upstream, "--trace-log"])
-            .arg(&trace_log)
-            .arg("--modules-dir")
-            .arg(&modules)
-            .arg("--embedder-dir")
-            .arg(embedder_dir())
+            .args(["serve", "--listen", &listen, "--upstream", &upstream, "--home"])
+            .arg(&work)
             .spawn()
             .expect("kascd binary starts"),
     );
     let client = reqwest::Client::new();
-    let deadline = Instant::now() + STARTUP_TIMEOUT;
-    while client.get(format!("{base}/health")).send().await.is_err() {
-        assert!(Instant::now() < deadline, "kascd did not answer /health within {STARTUP_TIMEOUT:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    wait_until_up(&client, &format!("{base}/health")).await;
     let messages_url = format!("{base}/v1/messages");
     let chat_url = format!("{base}/v1/chat/completions");
     println!("--- kascd e2e receipt (upstream delay {UPSTREAM_DELAY:?}) ---");

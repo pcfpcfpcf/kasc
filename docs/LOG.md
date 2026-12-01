@@ -2,6 +2,28 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-01: v1 Wave 1A, daemon and state directory
+
+Design: docs/V1_DESIGN.md (approved with conditions: spawn before any tokio/ort init; `scope` defaults to `route`; reload keeps `state.json` evidence). This entry covers Wave 1A only: `kascd start/stop/status/logs/reload/modules`, `$KASC_HOME`, `config.toml`, discovery of ONNX Runtime and the embedder.
+
+**Verified**
+- `tests/e2e_daemon.rs`: `start` with `ORT_DYLIB_PATH` removed finds `vendor/onnxruntime` above the executable and the bge snapshot in the HF cache; saves `--upstream`; `status`; second `start` refused; `reload` + `modules` table; `logs -n 3`; `stop` exits the process, removes the pid file and leaves the upstream request's trace on disk; a dead pid in `kascd.pid` is reclaimed by `status`.
+- Release binary started from another directory with no exports: same result.
+- `verify_v0_e2e.py` 8/8 on `--home`; fmt, clippy `-D warnings`, 32 unit + 3 integration tests pass.
+
+**Decisions**
+- *The daemon writes its own pid file* after binding, not `start` as the spec words it. Only the child knows the address it really bound, and a pid file written by the process it names cannot go stale between spawn and write. `start` waits until the pid file names its child *and* `/health` answers with that pid.
+- *A pid is verified, not just alive*: `kill(pid, 0)` plus `/health` returning the same pid. A recycled pid owned by another program is treated as stale and never signalled.
+- *The CLI never starts an async runtime.* `start` spawns `serve --daemonized` (fork+exec via `Command`, `setsid` in `pre_exec`) and polls with a small std HTTP client; `stop`, `status`, `reload` and `modules` use the same client. ONNX Runtime loads only inside `serve`, before its tokio runtime, and the listener binds after the embedder is warm, so the first `/health` answer means ready.
+- *Discovery resolves in `start`*, so a missing library or model is reported on the terminal, then passes absolute paths to the child (`ORT_DYLIB_PATH`, `--embedder-dir`); the child also works when started by hand.
+- *`toml` crate for config.toml* (a hand parser would get string escapes wrong); `libc` for `setsid` and `kill` (already in the lock file). Unknown config keys are errors, so a typo never falls back to a default silently.
+- *`serve` flags changed* (`--home`, `--upstream`); v0.1.0's `--modules-dir`, `--trace-log`, `--upstream-url` are removed rather than aliased (STYLE: delete rather than deprecate). Recorded in CHANGELOG.md.
+- *Shutdown drain*: the trace writer gets a stop signal, closes its channel and writes everything already queued; records offered after that count as dropped.
+
+**Not done in 1A**
+- `modules_by_mode.shadow` is always 0 and `canary_agreement` is null until Wave 1B adds modes; `canary_rate` and `compile_enabled` are stored and reported, but nothing acts on them yet.
+- Per-module hit/abstain counts are in RAM and reset on restart (1B moves evidence into `state.json`).
+
 ## 2026-12-01: V0 trace compiler and acceptance run
 
 `scripts/kasc_build.py` is the V0 analytical trace compiler: traces.jsonl in, one gated INT8 `.kasc` per `route_key` out, no backprop and no LLM. LLM-driven WSP synthesis and the async background compiler worker go on top of it next; today it runs by hand (`--reload-url` mounts the result). `scripts/verify_v0_e2e.py` drives the whole loop against a live release kascd.

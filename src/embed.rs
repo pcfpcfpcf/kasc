@@ -13,13 +13,10 @@ use ort::value::Tensor;
 use tokenizers::{Tokenizer, TruncationParams};
 
 pub const MODEL_FILE: &str = "onnx/model.onnx";
-const TOKENIZER_FILE: &str = "tokenizer.json";
+pub const TOKENIZER_FILE: &str = "tokenizer.json";
 const MAX_TOKENS: usize = 512;
 const INTRA_OP_THREADS: usize = 4;
 const WARMUP_TEXT: &str = "warm up";
-/// Where ONNX Runtime is loaded from; unset means the system loader's `libonnxruntime.so`.
-pub const RUNTIME_LIB_ENV: &str = "ORT_DYLIB_PATH";
-const DEFAULT_RUNTIME_LIB: &str = "libonnxruntime.so";
 
 #[derive(Debug)]
 pub enum EmbedError {
@@ -33,7 +30,7 @@ impl std::fmt::Display for EmbedError {
         match self {
             EmbedError::Runtime(lib, e) => write!(
                 f,
-                "cannot load ONNX Runtime from {lib}: {e} (set {RUNTIME_LIB_ENV} to libonnxruntime.so >= 1.23; scripts/fetch_onnxruntime.sh fetches one)"
+                "cannot load ONNX Runtime from {lib}: {e} (need libonnxruntime >= 1.23; scripts/fetch_onnxruntime.sh fetches one)"
             ),
             EmbedError::Load(path, e) => write!(
                 f,
@@ -56,7 +53,9 @@ pub struct Embedder {
 }
 
 impl Embedder {
-    pub fn load(dir: &Path, sessions: usize) -> Result<Embedder, EmbedError> {
+    /// Loads ONNX Runtime from `runtime_lib` (see `discover::onnxruntime`), then `sessions`
+    /// warm encoder sessions from `dir`.
+    pub fn load(runtime_lib: &Path, dir: &Path, sessions: usize) -> Result<Embedder, EmbedError> {
         let load_error = |e: &dyn std::fmt::Display| EmbedError::Load(dir.into(), e.to_string());
         let mut tokenizer = Tokenizer::from_file(dir.join(TOKENIZER_FILE)).map_err(|e| load_error(&e))?;
         tokenizer
@@ -64,7 +63,7 @@ impl Embedder {
             .map_err(|e| load_error(&e))?;
         tokenizer.with_padding(None);
 
-        let runtime_lib = std::env::var(RUNTIME_LIB_ENV).unwrap_or_else(|_| DEFAULT_RUNTIME_LIB.to_string());
+        let runtime_lib = runtime_lib.display().to_string();
         let runtime =
             ort::init_from(&runtime_lib).map_err(|e| EmbedError::Runtime(runtime_lib.clone(), e.to_string()))?;
         let environment = runtime.with_name("kascd").build().map_err(|e| load_error(&e))?;

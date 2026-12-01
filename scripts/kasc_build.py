@@ -147,7 +147,7 @@ class BadInput(Exception):
 
 def read_traces(path):
     if not path.is_file():
-        raise BadInput(f"no trace log at {path}; point --traces at kascd's --trace-log file")
+        raise BadInput(f"no trace log at {path}; point --traces at kascd's trace log ($KASC_HOME/traces.jsonl)")
     traces, malformed = [], 0
     for line in path.read_text(encoding="utf-8").splitlines():
         try:

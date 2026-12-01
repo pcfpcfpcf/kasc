@@ -59,40 +59,32 @@ scripts/setup.sh
 5. Compiles `kascd` in release mode (`cargo build --release`).
 6. Generates reference artifacts (`research/*.kasc`, `eval_inputs.bin`; ~70 s on first run).
 
-Upon completion, the script prints the exact environment exports and `kascd serve` invocation for your host, including the resolved `$BGE` snapshot path.
+Upon completion, the script prints the two commands that start the daemon and mount the research module.
 
 ## Build & Verification
 
 ```sh
 cargo build --release
-cargo test                         # Unit tests + tests/e2e_proxy.rs (live kascd against mock upstream)
+cargo test                         # unit tests + tests/e2e_proxy.rs (live kascd, mock upstream) + tests/e2e_daemon.rs (CLI lifecycle)
 python3 scripts/verify_v0_e2e.py   # 8-scenario E2E acceptance suite (non-zero exit on any failure)
 ```
 
-The integration suite resolves the embedder from `~/.cache/huggingface` or `$KASC_EMBEDDER_DIR`.
-`cargo run` and `cargo test` inherit `ORT_DYLIB_PATH` from `.cargo/config.toml`; export it explicitly when invoking the compiled binary directly.
+kascd finds ONNX Runtime and the embedder by itself (see *State directory* below), so no environment exports are needed.
 
 ## Quickstart
 
+**1. Start the daemon** and point Claude Code (or any Anthropic/OpenAI SDK) at it. `--upstream` is saved, so later starts need no flags:
+
 ```sh
-export ORT_DYLIB_PATH=$PWD/vendor/onnxruntime/libonnxruntime.so
-BGE=<bge-snapshot-dir>
-mkdir -p modules && cp research/ticket_triage.int8.kasc modules/
+target/release/kascd start --upstream https://api.anthropic.com
+ANTHROPIC_BASE_URL=http://127.0.0.1:8080 claude
 ```
 
-**1. Start the proxy** and point Claude Code (or any Anthropic/OpenAI SDK) at `127.0.0.1:8080`:
+**2. Mount a module and verify a local HIT** (`X-Kasc-Status: HIT`, `X-Kasc-Stage: 0`, zero upstream calls):
 
 ```sh
-target/release/kascd serve --listen 127.0.0.1:8080 --modules-dir ./modules \
-    --upstream-url [https://api.anthropic.com](https://api.anthropic.com) --embedder-dir $BGE --trace-log ./traces.jsonl
-
-ANTHROPIC_BASE_URL=[http://127.0.0.1:8080](http://127.0.0.1:8080) claude
-```
-
-**2. Verify a local HIT** (`X-Kasc-Status: HIT`, `X-Kasc-Stage: 0`, zero upstream calls):
-
-```sh
-curl -si [http://127.0.0.1:8080/v1/messages](http://127.0.0.1:8080/v1/messages) -H 'content-type: application/json' \
+cp research/ticket_triage.int8.kasc ~/.kasc/modules/ && target/release/kascd reload
+curl -si http://127.0.0.1:8080/v1/messages -H 'content-type: application/json' \
     -H 'x-kasc-meta: {"plan":"ENTERPRISE","open_incidents":1,"sla_breach_mins":13}' \
     -d '{"model":"any","max_tokens":16,"system":"Triage the support ticket under the SLA policy. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.","messages":[{"role":"user","content":"hello, the slack integration stopped posting notifications our ops team is losing hours to this"}]}'
 ```
@@ -100,22 +92,55 @@ curl -si [http://127.0.0.1:8080/v1/messages](http://127.0.0.1:8080/v1/messages) 
 **3. Compile logged traces** into a gated `.kasc` artifact and hot-mount it:
 
 ```sh
-python3 scripts/kasc_build.py --traces ./traces.jsonl --route-key auto --out-dir ./modules \
-    --embedder-dir $BGE --reload-url [http://127.0.0.1:8080/v1/reload](http://127.0.0.1:8080/v1/reload)
+python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
+    --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
 ```
 
-**4. Inspect artifacts and verify parity/latency:**
+**4. Inspect, observe, stop:**
 
 ```sh
-target/release/kascd inspect modules/rk-<key>.int8.kasc
-target/release/kascd bench research/ticket_triage.int8.kasc research/eval_inputs.bin
+target/release/kascd status          # pid, uptime, upstream, modules, hit rate, p50 hit latency
+target/release/kascd modules         # one row per mounted module
+target/release/kascd logs -f         # follow ~/.kasc/kascd.log
+target/release/kascd inspect ~/.kasc/modules/rk-<key>.int8.kasc
+target/release/kascd stop            # finishes in-flight requests, flushes traces, exits
 ```
 
-**Rollback** is atomic and $O(1)$: `rm modules/rk-<key>.int8.kasc && curl -X POST http://127.0.0.1:8080/v1/reload`.
+**Rollback** is atomic and $O(1)$: `rm ~/.kasc/modules/rk-<key>.int8.kasc && kascd reload`.
+
+## CLI
+
+| Command | Does |
+|---|---|
+| `kascd start [--upstream URL] [--listen ADDR] [--no-compile]` | Creates the state directory if needed, starts the daemon detached (`setsid`, output to `kascd.log`), waits until `/health` answers, prints where it runs. `--upstream` is saved to `config.toml`. |
+| `kascd stop` | SIGTERM to the verified pid; the daemon drains in-flight requests and the trace queue, then exits. |
+| `kascd status` | Pid, uptime, upstream, active/shadow module counts, hit rate, p50 hit latency. |
+| `kascd logs [-f] [-n LINES]` | Shows or follows `kascd.log`. |
+| `kascd reload` | `POST /v1/reload` on the running daemon. |
+| `kascd modules` | Table: name, mode, route_key, regime, hits, abstains, canary agreement, size. |
+| `kascd serve [...]` | Foreground server (what `start` runs; also for containers and tests). |
+| `kascd inspect FILE.kasc` / `kascd bench FILE.kasc EVAL.bin` | Artifact metadata; parity and µs latency. |
+
+Every daemon command takes `--home DIR`. A pid file whose process is gone, or whose address answers as another process, is stale and is removed by `start` and `status`.
+
+## State directory
+
+Everything lives under `$KASC_HOME` (default `~/.kasc`), created on first use:
+
+| Path | Contents |
+|---|---|
+| `config.toml` | `listen`, `upstream_url`, `embedder_dir`, `canary_rate`, `compile_enabled`, `[compiler]`. Flags override it for one run. |
+| `modules/` | Mounted `.kasc` artifacts |
+| `archive/` | Unmounted artifacts and their failure receipts |
+| `traces.jsonl` | Append-only trace log |
+| `kascd.pid` | `{"pid", "listen", "started_at"}` of the running daemon |
+| `kascd.log` | Daemon output |
+
+**Discovery.** ONNX Runtime: `$ORT_DYLIB_PATH`, `./vendor/onnxruntime/`, `vendor/onnxruntime/` above the executable, `$KASC_HOME/lib/`, `$LD_LIBRARY_PATH`, system library directories. Embedder: `embedder_dir` in `config.toml` or `--embedder-dir`, `$KASC_EMBEDDER_DIR`, then the newest complete `BAAI/bge-base-en-v1.5` snapshot in the Hugging Face cache. A miss lists every place searched.
 
 ## Trace Capture
 
-Every `MISS` and `ABSTAIN` is appended to `--trace-log` asynchronously after the upstream response completes. Each JSONL record captures `route_key`, system prompt, user text, message history, upstream HTTP status, and reassembled reply text (with `gzip`/`deflate` decompressed and SSE deltas reconstructed off the hot path). On traced requests, `kascd` narrows `Accept-Encoding` to decodable encodings (`gzip, deflate`); all other headers and payloads pass through unmodified. Schema reference: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#trace-log).
+Every `MISS` and `ABSTAIN` is appended to `traces.jsonl` asynchronously after the upstream response completes. Each JSONL record captures `route_key`, system prompt, user text, message history, upstream HTTP status, and reassembled reply text (with `gzip`/`deflate` decompressed and SSE deltas reconstructed off the hot path). On traced requests, `kascd` narrows `Accept-Encoding` to decodable encodings (`gzip, deflate`); all other headers and payloads pass through unmodified. Schema reference: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#trace-log).
 
 ## Trace Compiler (`v0.1.0`)
 
@@ -137,9 +162,10 @@ Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
 | Endpoint                                       | Behavior                                                        |
 |------------------------------------------------|-----------------------------------------------------------------|
 | `POST /v1/messages`, `/v1/chat/completions`    | Routed inference endpoints. Responses include `X-Kasc-*` headers. |
-| `GET /health`, `GET /v1/stats`                 | Liveness probe and runtime telemetry counters.                  |
-| `POST /v1/reload`                              | Atomic hot-reload of `--modules-dir` (add to mount, `rm` to unmount). |
-| All other paths                                | Proxied to `--upstream-url` unmodified.                         |
+| `GET /health`, `GET /v1/stats`                 | Liveness probe (with pid) and runtime telemetry counters.       |
+| `GET /v1/modules`                              | One row per mounted module (what `kascd modules` prints).       |
+| `POST /v1/reload`                              | Atomic hot-reload of `modules/` (add to mount, `rm` to unmount). |
+| All other paths                                | Proxied to the upstream unmodified.                             |
 
 * **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on `MISS`/`ABSTAIN`).
 * **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured metadata declared by a module's `kasc.abi.input_schema`.
@@ -148,7 +174,10 @@ Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
 
 | Path                       | Responsibility                                                 |
 |----------------------------|----------------------------------------------------------------|
-| `src/main.rs`              | CLI entrypoint (`serve`, `inspect`, `bench`)                   |
+| `src/main.rs`              | CLI entrypoint: flags, config overrides, `serve` wiring        |
+| `src/daemon.rs`            | `start`, `stop`, `status`, `logs`, `reload`, `modules` (std only, no async runtime) |
+| `src/home.rs`              | State directory layout, `config.toml`, pid file               |
+| `src/discover.rs`          | Finds `libonnxruntime` and the bge-base-en-v1.5 snapshot       |
 | `src/kasc.rs`              | `.kasc` loader, per-channel INT8 dequantization, Stage 2 gate, dense loop |
 | `src/backend.rs`           | Seam 3: `ReflexBackend` trait and `NativeCpu` implementation   |
 | `src/embed.rs`             | Pooled ONNX Runtime ingress embedder (CLS, L2-normalized)      |

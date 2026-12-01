@@ -2,7 +2,7 @@
 //! in the caller's protocol, MISS and ABSTAIN stream to the upstream untouched and are traced.
 //! Every other path is passed straight through, so auxiliary endpoints keep working.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,6 +18,7 @@ use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
 use crate::embed::Embedder;
+use crate::home::{Home, PidFile};
 use crate::protocol::{self, Protocol};
 use crate::router::{Outcome, Query, Registry, Routing, Stage};
 use crate::trace::{self, BodyFormat, CapturedBody, TraceObserver, TraceRecord};
@@ -40,9 +41,12 @@ const HOP_BY_HOP: [&str; 8] = [
 
 pub struct ServeConfig {
     pub listen: SocketAddr,
-    pub modules_dir: PathBuf,
+    pub home: Home,
     pub upstream_url: String,
-    pub trace_log: PathBuf,
+    pub canary_rate: f64,
+    pub compile_enabled: bool,
+    /// Started by `kascd start`: write `kascd.pid` once bound, remove it on a clean exit.
+    pub daemonized: bool,
 }
 
 struct AppState {
@@ -51,6 +55,9 @@ struct AppState {
     embedder: Arc<Embedder>,
     modules_dir: PathBuf,
     upstream_url: String,
+    canary_rate: f64,
+    compile_enabled: bool,
+    started: Instant,
     client: reqwest::Client,
     stats: Stats,
     traces: Arc<TraceObserver>,
@@ -62,26 +69,50 @@ struct Stats {
     misses: AtomicU64,
     abstains: AtomicU64,
     recent_hit_latency_us: Mutex<VecDeque<u64>>,
+    /// Module name -> HITs and ABSTAINs since start; only mounted names are kept.
+    per_module: Mutex<HashMap<String, ModuleCounts>>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct ModuleCounts {
+    hits: u64,
+    abstains: u64,
 }
 
 impl Stats {
     fn count(&self, outcome: &Outcome, latency_us: u64) {
         match outcome {
-            Outcome::Hit { .. } => {
+            Outcome::Hit { module, .. } => {
                 self.hits.fetch_add(1, Ordering::Relaxed);
                 let mut recent = self.recent_hit_latency_us.lock().unwrap_or_else(|p| p.into_inner());
                 if recent.len() == HIT_LATENCY_WINDOW {
                     recent.pop_front();
                 }
                 recent.push_back(latency_us);
+                self.per_module.lock().unwrap_or_else(|p| p.into_inner()).entry(module.clone()).or_default().hits += 1;
             }
             Outcome::Miss { .. } => {
                 self.misses.fetch_add(1, Ordering::Relaxed);
             }
-            Outcome::Abstain { .. } => {
+            Outcome::Abstain { module, .. } => {
                 self.abstains.fetch_add(1, Ordering::Relaxed);
+                self.per_module
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .entry(module.clone())
+                    .or_default()
+                    .abstains += 1;
             }
         }
+    }
+
+    fn module_counts(&self, name: &str) -> ModuleCounts {
+        self.per_module.lock().unwrap_or_else(|p| p.into_inner()).get(name).copied().unwrap_or_default()
+    }
+
+    /// Drops the counts of modules that are no longer mounted, so the map stays bounded.
+    fn retain_modules(&self, mounted: &[String]) {
+        self.per_module.lock().unwrap_or_else(|p| p.into_inner()).retain(|name, _| mounted.contains(name));
     }
 
     fn p50_hit_latency_us(&self) -> Option<u64> {
@@ -101,9 +132,10 @@ pub fn status_name(outcome: &Outcome) -> &'static str {
 }
 
 pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Registry) -> Result<(), String> {
-    let traces = TraceObserver::start(&config.trace_log, trace::CHANNEL_CAPACITY)
+    let trace_log = config.home.trace_log();
+    let traces = TraceObserver::start(&trace_log, trace::CHANNEL_CAPACITY)
         .await
-        .map_err(|e| format!("cannot open trace log {}: {e}", config.trace_log.display()))?;
+        .map_err(|e| format!("cannot open trace log {}: {e}", trace_log.display()))?;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(UPSTREAM_CONNECT_TIMEOUT)
@@ -112,8 +144,11 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Regis
     let state = Arc::new(AppState {
         registry: RwLock::new(Arc::new(registry)),
         embedder,
-        modules_dir: config.modules_dir,
+        modules_dir: config.home.modules_dir(),
         upstream_url: config.upstream_url.trim_end_matches('/').to_string(),
+        canary_rate: config.canary_rate,
+        compile_enabled: config.compile_enabled,
+        started: Instant::now(),
         client,
         stats: Stats::default(),
         traces,
@@ -124,25 +159,54 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Regis
         .route("/health", get(health))
         .route("/v1/stats", get(stats))
         .route("/v1/reload", post(reload))
+        .route("/v1/modules", get(modules))
         .fallback(pass_through)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(state.clone());
     let listener = tokio::net::TcpListener::bind(config.listen)
         .await
         .map_err(|e| format!("cannot listen on {}: {e}", config.listen))?;
+    let bound = listener.local_addr().map_err(|e| format!("cannot read the bound address: {e}"))?;
+    let pid_path = config.home.pid_path();
+    if config.daemonized {
+        let pid = PidFile { pid: std::process::id(), listen: bound.to_string(), started_at: trace::now_rfc3339() };
+        pid.write(&pid_path)?;
+    }
     eprintln!(
-        "kascd: listening on {} -> upstream {}; modules {:?}; traces {}",
-        config.listen,
+        "kascd: listening on {bound} -> upstream {}; modules {:?}; traces {}",
         state.upstream_url,
         state.snapshot().module_names(),
         state.traces.path().display()
     );
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
-        .map_err(|e| format!("server stopped: {e}"))
+    let served = axum::serve(listener, app).with_graceful_shutdown(shutdown_requested()).await;
+    // In-flight responses have finished, so every trace they produce is already queued.
+    state.traces.close().await;
+    if config.daemonized && PidFile::read(&pid_path).ok().flatten().is_some_and(|p| p.pid == std::process::id()) {
+        let _ = std::fs::remove_file(&pid_path);
+    }
+    eprintln!("kascd: stopped; trace log flushed");
+    served.map_err(|e| format!("server stopped: {e}"))
+}
+
+/// SIGTERM (`kascd stop`) or Ctrl-C.
+async fn shutdown_requested() {
+    use tokio::signal::unix::{signal, SignalKind};
+    let terminate = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut stream) => {
+                stream.recv().await;
+            }
+            Err(error) => {
+                eprintln!("kascd: cannot listen for SIGTERM ({error}); only Ctrl-C stops this process cleanly");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = terminate => {}
+    }
+    eprintln!("kascd: shutdown requested; finishing in-flight requests");
 }
 
 impl AppState {
@@ -387,7 +451,7 @@ fn body_format(headers: &HeaderMap) -> BodyFormat {
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
-    Json(json!({"status": "ok", "modules": state.snapshot().module_names().len()}))
+    Json(json!({"status": "ok", "pid": std::process::id(), "modules": state.snapshot().module_names().len()}))
 }
 
 async fn stats(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -399,7 +463,34 @@ async fn stats(State(state): State<Arc<AppState>>) -> Json<Value> {
         "modules": state.snapshot().module_names(),
         "p50_hit_latency_us": counts.p50_hit_latency_us(),
         "trace_dropped": state.traces.dropped(),
+        "uptime_s": state.started.elapsed().as_secs(),
+        "upstream": state.upstream_url,
+        "modules_by_mode": {"active": state.snapshot().module_names().len(), "shadow": 0},
+        "canary_rate": state.canary_rate,
+        "compile_enabled": state.compile_enabled,
     }))
+}
+
+/// One row per mounted module: what `kascd modules` prints.
+async fn modules(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let registry = state.snapshot();
+    let rows: Vec<Value> = registry
+        .modules()
+        .map(|module| {
+            let counts = state.stats.module_counts(&module.name);
+            json!({
+                "name": module.name,
+                "mode": "active",
+                "route_key": module.abi.route_key,
+                "regime": module.sections["kasc.receipt"]["regime"],
+                "hits": counts.hits,
+                "abstains": counts.abstains,
+                "canary_agreement": null,
+                "size_bytes": module.file_bytes,
+            })
+        })
+        .collect();
+    Json(json!({"modules": rows}))
 }
 
 /// Re-reads `--modules-dir` and swaps the registry in one step: new files mount, deleted files
@@ -420,6 +511,7 @@ async fn reload(State(state): State<Arc<AppState>>) -> Response {
     };
     let modules = registry.module_names();
     *state.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
+    state.stats.retain_modules(&modules);
     let failed: Vec<Value> =
         failures.iter().map(|f| json!({"file": f.path.display().to_string(), "error": f.error})).collect();
     eprintln!("kascd: reloaded {modules:?}; {} file(s) failed to mount", failed.len());

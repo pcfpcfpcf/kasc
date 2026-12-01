@@ -476,7 +476,7 @@ def scenario_6_observability(client, env):
     expected = {name: client.statuses.count(name.upper()) for name in ("hit", "miss", "abstain")}
     check({k: stats[k] for k in expected} == expected, f"stats {stats} != client tally {expected}")
     check(stats["trace_dropped"] == 0 and stats["modules"] == ["ticket_triage.int8"], "trace drops or wrong modules")
-    check(health == {"status": "ok", "modules": 1}, "health mismatch")
+    check(health["status"] == "ok" and health["modules"] == 1, f"health mismatch: {health}")
     traces = read_traces(env["traces"], expected["miss"] + expected["abstain"])
     check(len(traces) == expected["miss"] + expected["abstain"], f"{len(traces)} trace lines != MISS + ABSTAIN")
     nulls = sum(t["upstream_response"] is None for t in traces)
@@ -517,9 +517,8 @@ def scenario_8_rust_quality():
 def start_kascd(env):
     log = open(env["work"] / "kascd.log", "w")
     process = subprocess.Popen(
-        [str(KASCD), "serve", "--listen", f"127.0.0.1:{env['port']}", "--modules-dir", str(env["modules"]),
-         "--upstream-url", env["upstream_url"], "--embedder-dir", str(env["embedder"]), "--trace-log",
-         str(env["traces"])],
+        [str(KASCD), "serve", "--home", str(env["work"]), "--listen", f"127.0.0.1:{env['port']}",
+         "--upstream", env["upstream_url"], "--embedder-dir", str(env["embedder"])],
         env={**os.environ, "ORT_DYLIB_PATH": str(ORT_LIBRARY)}, stdout=log, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while time.monotonic() < deadline:

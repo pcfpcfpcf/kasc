@@ -50,9 +50,7 @@ fi
 
 cat <<EOF
 
-Setup done. To serve:
-  export ORT_DYLIB_PATH=$ROOT/$ORT_LIB
-  BGE=$BGE
-  mkdir -p modules && cp $RESEARCH_MODULE modules/
-  target/release/kascd serve --modules-dir ./modules --embedder-dir \$BGE --upstream-url https://api.anthropic.com
+Setup done. kascd finds ONNX Runtime and the embedder on its own. To run it:
+  target/release/kascd start --upstream https://api.anthropic.com
+  cp $RESEARCH_MODULE ~/.kasc/modules/ && target/release/kascd reload
 EOF
