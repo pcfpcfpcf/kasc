@@ -7,6 +7,8 @@ license = "Apache-2.0"
 
 [dependencies]
 axum = "0.8"
+# Decodes gzip/deflate upstream bodies for the trace log (pure-Rust backend, no C zlib).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 half = "2"
 # load-dynamic: the prebuilt static ORT needs glibc >= 2.38; api-23 matches the compiler's ONNX Runtime 1.23.

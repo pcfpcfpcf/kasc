@@ -1,6 +1,6 @@
 # `.kasc` format `kasc/0`
 
-What kascd reads from a `.kasc` file and how it turns a request into the module's input. Covers format `kasc/0`, runner `clipped_relu_mlp`. The producer today is `research/compile_text_kasc.py`; the consumer is `src/kasc.rs`.
+What kascd reads from a `.kasc` file, how it turns a request into the module's input, and the trace log a compiler builds modules from. Covers format `kasc/0`, runner `clipped_relu_mlp`. Producers: `scripts/kasc_build.py` (from traces) and `research/compile_text_kasc.py` (research). Consumer: `src/kasc.rs`.
 
 ## File
 
@@ -63,3 +63,23 @@ The response format is OpenAI `response_format` or Anthropic `output_format`. Th
 ## `kasc.router`
 
 `stage1.centroid` and `stage2.u` / `stage2.tau` name the tensors above. Stage 1 compares the request embedding with the centroid's embedding columns by cosine. Stage 2 answers only if `u.x - tau > 0`.
+
+## Trace log (`traces.jsonl`)
+
+kascd appends one JSON line per request it sent upstream (MISS or ABSTAIN); HITs and pass-through paths are not traced. Fields are only ever added, never renamed.
+
+| Field | Meaning |
+|---|---|
+| `timestamp` | RFC 3339 UTC, milliseconds |
+| `protocol` | `anthropic` or `openai` |
+| `status`, `reason` | `MISS` or `ABSTAIN`, and why (same text as `X-Kasc-Reason`) |
+| `route_key` | the request's Stage 0 key (above), whether or not a module owns it |
+| `system` | system prompt as received (before normalisation) |
+| `user_text` | last message if it is plain user text (what a module embeds), else `null` |
+| `request_messages` | the request's `messages` array, verbatim |
+| `upstream_status` | upstream HTTP status; `0` if it was unreachable |
+| `upstream_response` | the assistant's reply text: Anthropic text blocks joined by `\n`, or OpenAI's first choice; reassembled from SSE deltas when streamed. `null` if the reply had no text (error, tool call only) |
+| `upstream_body` | the response body after `Content-Encoding` is undone (raw SSE when streamed), or the connection error; `null` if not UTF-8 |
+| `upstream_response_truncated` | the capture hit its cap (256 KiB received, 1 MiB decoded) or the body ended mid-stream |
+
+kascd decodes `gzip` and `deflate`. On traced requests it removes other codings (`br`, `zstd`, `*`) from the client's `Accept-Encoding`, so the upstream never sends a body the trace cannot read; every other header is forwarded untouched.

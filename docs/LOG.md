@@ -2,6 +2,15 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-01: Readable traces from live traffic
+
+Live Claude Code traffic produced `upstream_response: null` on every trace: the client asks for gzip, and kascd captured the compressed bytes.
+
+**Decisions**
+- *Decode in the trace writer, narrow `Accept-Encoding` only as far as needed.* The writer task undoes `gzip`/`deflate` (`flate2`, pure-Rust backend) after the response has streamed, so the client still gets the compressed bytes untouched. Stripping `Accept-Encoding` entirely would have changed what the client receives and hidden compression problems; adding `brotli` and `zstd` decoders would cost two dependencies (one of them C) for codings the APIs only use on request. So on traced requests only, kascd drops codings it cannot decode from the list (`gzip, deflate, br` -> `gzip, deflate`).
+- *`upstream_response` is now the reply text*, reassembled from JSON or SSE deltas off the hot path; the decoded body moves to the new `upstream_body`. A compiler needs the answer, not SSE framing. Changing the meaning of a field breaks STYLE's "never rename" in spirit; accepted because V0 is untagged and no consumer of the old shape exists. `system` and `user_text` are added so a compiler does not re-parse each protocol.
+- *Caps*: 256 KiB captured as received, 1 MiB after decoding (a small gzip capture can expand ~1000x).
+
 ## 2026-12-01: V0 runtime (Rung 1)
 
 Promoted the Proof Gate 1 runner (`research/kasc_run_rs/`, now deleted) into the `kascd` binary: proxy, 3-stage router, pooled embedder, trace observer, `inspect` and `bench`. No background compiler and no second backend yet; `ReflexBackend` (Seam 3) and `Registry::from_modules` are where they plug in.
@@ -17,7 +26,7 @@ Promoted the Proof Gate 1 runner (`research/kasc_run_rs/`, now deleted) into the
 - *MISS vs ABSTAIN*: MISS when no module can read the request (no modules, last message not plain user text, schema fields absent, unparsable body); ABSTAIN when a module evaluated it and its gate or margin declined. Both go upstream and are traced.
 - *Stage order*: Stage 0 picks one module only for a unique key; otherwise every module whose schema fits is ranked by centroid cosine (top 4), and the first to answer wins.
 - *Trace queue drops the newest record* when full and counts it (`trace_dropped` in `/v1/stats`), as the V0 spec asked; STYLE.md prefers dropping the oldest. tokio's mpsc cannot evict, so dropping the oldest would need a different queue.
-- *Headers on MISS/ABSTAIN are forwarded untouched*, including `accept-encoding`; a compressed upstream body is passed through and traced as `upstream_response: null`.
+- *Headers on MISS/ABSTAIN are forwarded untouched*, including `accept-encoding`; a compressed upstream body is passed through and traced as `upstream_response: null`. (Superseded above: traces are now decoded.)
 - *Hot reload* swaps an `Arc<Registry>` under a `RwLock`; in-flight requests finish on the snapshot they started with.
 - *HIT usage reports zero tokens*: no upstream tokens were spent.
 

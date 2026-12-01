@@ -343,13 +343,17 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     assert_eq!(traces[0]["upstream_status"], 200);
     assert_eq!(traces[0]["request_messages"][0]["content"], OOD_PROMPT);
     assert!(traces[0]["route_key"].as_str().unwrap().starts_with("sha256:"));
-    assert!(traces[0]["upstream_response"].as_str().unwrap().contains("event: message_stop"));
+    assert_eq!(traces[0]["user_text"], OOD_PROMPT);
+    assert_eq!(traces[0]["system"], "");
+    assert_eq!(traces[0]["upstream_response"], "def quicksort(xs): ...", "SSE deltas reassembled");
+    assert!(traces[0]["upstream_body"].as_str().unwrap().contains("event: message_stop"));
     println!(
-        "B  traces.jsonl line: status={} protocol={} upstream_status={} response_bytes={}",
+        "B  traces.jsonl line: status={} protocol={} upstream_status={} upstream_response={} body_bytes={}",
         traces[0]["status"],
         traces[0]["protocol"],
         traces[0]["upstream_status"],
-        traces[0]["upstream_response"].as_str().unwrap().len()
+        traces[0]["upstream_response"],
+        traces[0]["upstream_body"].as_str().unwrap().len()
     );
 
     let count =

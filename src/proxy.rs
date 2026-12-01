@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 use crate::embed::Embedder;
 use crate::protocol::{self, Protocol};
 use crate::router::{Outcome, Query, Registry, Routing, Stage};
-use crate::trace::{self, CapturedBody, TraceObserver, TraceRecord};
+use crate::trace::{self, BodyFormat, CapturedBody, TraceObserver, TraceRecord};
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -172,15 +172,20 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
             ([(header::CONTENT_TYPE, rendered.content_type)], rendered.body).into_response()
         }
         _ => {
+            let (system, user_text, request_messages) =
+                conversation.map_or((String::new(), None, Value::Null), |c| (c.system, c.user_text, c.messages));
             let record = TraceRecord {
                 timestamp: trace::now_rfc3339(),
                 protocol,
                 status: status_name(&routing.outcome),
                 reason: outcome_reason(&routing.outcome).to_string(),
                 route_key: routing.route_key.clone(),
-                request_messages: conversation.map(|c| c.messages).unwrap_or(Value::Null),
+                system,
+                user_text,
+                request_messages,
                 upstream_status: 0,
                 upstream_response: None,
+                upstream_body: None,
                 upstream_response_truncated: false,
             };
             forward(&state, Method::POST, &uri, &headers, body, Some(record)).await
@@ -295,7 +300,8 @@ async fn pass_through(
 }
 
 /// Sends the request upstream with its headers and body untouched and streams the response
-/// back as it arrives. With a trace record, the response is also captured into the trace log.
+/// back as it arrives. With a trace record, the response is also captured into the trace log,
+/// and `Accept-Encoding` is narrowed to codings the trace writer can decode.
 async fn forward(
     state: &AppState,
     method: Method,
@@ -308,9 +314,16 @@ async fn forward(
     let url = format!("{}{path}", state.upstream_url);
     let mut request = state.client.request(method, &url).body(body);
     for (name, value) in headers {
-        if forwardable(name) && name != header::HOST && name != header::CONTENT_LENGTH {
-            request = request.header(name, value);
+        if !forwardable(name) || name == header::HOST || name == header::CONTENT_LENGTH {
+            continue;
         }
+        if name == header::ACCEPT_ENCODING && record.is_some() {
+            if let Some(decodable) = decodable_codings(value) {
+                request = request.header(name, decodable);
+            }
+            continue;
+        }
+        request = request.header(name, value);
     }
     let upstream = match request.send().await {
         Ok(upstream) => upstream,
@@ -318,7 +331,7 @@ async fn forward(
             let message = format!("kascd could not reach upstream {url}: {error}");
             eprintln!("kascd: {message}");
             if let Some(mut record) = record {
-                record.upstream_response = Some(message.clone());
+                record.upstream_body = Some(message.clone());
                 state.traces.record(record);
             }
             let error = json!({"type": "error", "error": {"type": "upstream_unreachable", "message": message}});
@@ -334,7 +347,8 @@ async fn forward(
     let body = match record {
         Some(mut record) => {
             record.upstream_status = upstream.status().as_u16();
-            Body::from_stream(CapturedBody::new(upstream.bytes_stream(), state.traces.clone(), record))
+            let format = body_format(upstream.headers());
+            Body::from_stream(CapturedBody::new(upstream.bytes_stream(), state.traces.clone(), record, format))
         }
         None => Body::from_stream(upstream.bytes_stream()),
     };
@@ -343,6 +357,33 @@ async fn forward(
 
 fn forwardable(name: &HeaderName) -> bool {
     !HOP_BY_HOP.contains(&name.as_str())
+}
+
+/// The client's `Accept-Encoding` list without codings the trace writer cannot decode (`br`,
+/// `zstd`, `*`); unchanged when it only names decodable ones. `None` when nothing is left,
+/// which leaves the upstream to send the body unencoded.
+fn decodable_codings(accept_encoding: &HeaderValue) -> Option<HeaderValue> {
+    let listed = accept_encoding.to_str().ok()?;
+    let kept: Vec<&str> = listed
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| {
+            let coding = entry.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+            trace::DECODABLE_ENCODINGS.contains(&coding.as_str())
+        })
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    HeaderValue::from_str(&kept.join(", ")).ok()
+}
+
+fn body_format(headers: &HeaderMap) -> BodyFormat {
+    let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    BodyFormat {
+        content_encoding: text(header::CONTENT_ENCODING).map(str::to_string),
+        event_stream: text(header::CONTENT_TYPE).is_some_and(|t| t.starts_with("text/event-stream")),
+    }
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
@@ -383,4 +424,18 @@ async fn reload(State(state): State<Arc<AppState>>) -> Response {
         failures.iter().map(|f| json!({"file": f.path.display().to_string(), "error": f.error})).collect();
     eprintln!("kascd: reloaded {modules:?}; {} file(s) failed to mount", failed.len());
     Json(json!({"modules": modules, "failed": failed})).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traced_requests_only_accept_codings_the_trace_writer_decodes() {
+        let narrowed = |listed: &'static str| decodable_codings(&HeaderValue::from_static(listed));
+        assert_eq!(narrowed("gzip").unwrap(), "gzip");
+        assert_eq!(narrowed("gzip, deflate, br, zstd").unwrap(), "gzip, deflate");
+        assert_eq!(narrowed("br;q=1.0, GZIP;q=0.5, *;q=0.1").unwrap(), "GZIP;q=0.5");
+        assert_eq!(narrowed("br, zstd"), None);
+    }
 }

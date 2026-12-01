@@ -1,6 +1,8 @@
 //! Wire adapters for Seam 1: lift an Anthropic `/v1/messages` or OpenAI `/v1/chat/completions`
-//! body into one `Conversation`, and render a reflex answer back as that protocol's JSON or SSE.
+//! body into one `Conversation`, render a reflex answer back as that protocol's JSON or SSE, and
+//! read the reply text out of an upstream response for the trace log.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -67,13 +69,62 @@ pub fn parse(protocol: Protocol, body: &[u8]) -> Result<Conversation, String> {
 fn text_of(content: &Value) -> Option<String> {
     match content {
         Value::String(text) => Some(text.clone()),
-        Value::Array(blocks) => blocks
-            .iter()
-            .map(|block| (block["type"] == "text").then(|| block["text"].as_str()).flatten())
-            .collect::<Option<Vec<_>>>()
-            .map(|texts| texts.join("\n")),
+        Value::Array(blocks) => blocks.iter().map(text_block).collect::<Option<Vec<_>>>().map(|texts| texts.join("\n")),
         _ => None,
     }
+}
+
+/// The assistant's reply text in an upstream response body: an Anthropic message's text blocks
+/// or OpenAI's first choice, read from JSON or reassembled from SSE deltas. `None` when the body
+/// carries no reply text (an error, a tool call only).
+pub fn reply_text(protocol: Protocol, body: &str, event_stream: bool) -> Option<String> {
+    if !event_stream {
+        let response: Value = serde_json::from_str(body).ok()?;
+        return match protocol {
+            Protocol::Anthropic => {
+                let texts: Vec<&str> = response["content"].as_array()?.iter().filter_map(text_block).collect();
+                (!texts.is_empty()).then(|| texts.join("\n"))
+            }
+            Protocol::OpenAi => response["choices"][0]["message"]["content"].as_str().map(str::to_string),
+        };
+    }
+    let events = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .filter_map(|data| serde_json::from_str::<Value>(data.trim_start()).ok());
+    match protocol {
+        Protocol::Anthropic => {
+            let mut blocks: BTreeMap<u64, String> = BTreeMap::new();
+            for event in events {
+                let Some(index) = event["index"].as_u64() else { continue };
+                let text = match event["type"].as_str() {
+                    Some("content_block_start") => text_block(&event["content_block"]),
+                    Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                        event["delta"]["text"].as_str()
+                    }
+                    _ => None,
+                };
+                if let Some(text) = text {
+                    blocks.entry(index).or_default().push_str(text);
+                }
+            }
+            (!blocks.is_empty()).then(|| blocks.into_values().collect::<Vec<_>>().join("\n"))
+        }
+        Protocol::OpenAi => {
+            let mut reply: Option<String> = None;
+            for event in events {
+                let first_choice = event["choices"].as_array().and_then(|c| c.iter().find(|c| c["index"] == 0));
+                if let Some(text) = first_choice.and_then(|c| c["delta"]["content"].as_str()) {
+                    reply.get_or_insert_default().push_str(text);
+                }
+            }
+            reply
+        }
+    }
+}
+
+fn text_block(block: &Value) -> Option<&str> {
+    (block["type"] == "text").then(|| block["text"].as_str()).flatten()
 }
 
 pub fn render(protocol: Protocol, model: &str, answer: &str, stream: bool) -> Rendered {
@@ -229,6 +280,49 @@ mod tests {
             ]
         );
         assert!(rendered.body.contains(r#""delta":{"text":"P1_URGENT","type":"text_delta"}"#));
+    }
+
+    #[test]
+    fn reply_text_is_read_from_json_bodies() {
+        let anthropic = json!({"content": [{"type": "text", "text": "billing"}, {"type": "tool_use", "id": "t"}]});
+        assert_eq!(reply_text(Protocol::Anthropic, &anthropic.to_string(), false).as_deref(), Some("billing"));
+        let openai = json!({"choices": [{"index": 0, "message": {"role": "assistant", "content": "lights"}}]});
+        assert_eq!(reply_text(Protocol::OpenAi, &openai.to_string(), false).as_deref(), Some("lights"));
+        let error = json!({"type": "error", "error": {"type": "overloaded_error", "message": "busy"}});
+        assert_eq!(reply_text(Protocol::Anthropic, &error.to_string(), false), None);
+        let tool_only = json!({"content": [{"type": "tool_use", "id": "t", "name": "x", "input": {}}]});
+        assert_eq!(reply_text(Protocol::Anthropic, &tool_only.to_string(), false), None);
+    }
+
+    /// Upstream SSE as the APIs send it: CRLF, several deltas, interleaved non-text events.
+    #[test]
+    fn reply_text_is_reassembled_from_sse_deltas() {
+        let anthropic = [
+            r#"event: message_start"#,
+            r#"data: {"type":"message_start","message":{"content":[]}}"#,
+            r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            r#"event: ping"#,
+            r#"data: {"type":"ping"}"#,
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"def quick"}}"#,
+            r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"sort(xs)"}}"#,
+            r#"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t"}}"#,
+            r#"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{}"}}"#,
+            r#"data: {"type":"message_stop"}"#,
+        ]
+        .join("\r\n\r\n");
+        assert_eq!(reply_text(Protocol::Anthropic, &anthropic, true).as_deref(), Some("def quicksort(xs)"));
+
+        let openai = [
+            r#"data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}"#,
+            r#"data: {"choices":[{"index":0,"delta":{"content":"thermo"}}]}"#,
+            r#"data: {"choices":[{"index":0,"delta":{"content":"stat"}}]}"#,
+            r#"data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
+            "data: [DONE]",
+        ]
+        .join("\n\n");
+        assert_eq!(reply_text(Protocol::OpenAi, &openai, true).as_deref(), Some("thermostat"));
+        let tool_call = r#"data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0}]}}]}"#;
+        assert_eq!(reply_text(Protocol::OpenAi, tool_call, true), None);
     }
 
     #[test]

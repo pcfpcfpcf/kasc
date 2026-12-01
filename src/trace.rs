@@ -1,7 +1,10 @@
 //! Trace Observer: every request that went upstream (MISS or ABSTAIN) is appended to a JSONL
-//! file as future compile material. Recording never blocks a request: records go through a
-//! bounded channel to one writer task, and a full channel drops the record and counts it.
+//! file as future compile material. Recording never blocks a request: the proxy only copies
+//! response bytes as they stream past, and one writer task decodes them (gzip, deflate), reads
+//! the reply text out of the JSON or SSE body and appends the line. A full channel drops the
+//! record and counts it.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,12 +19,18 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
-use crate::protocol::Protocol;
+use crate::protocol::{self, Protocol};
 
 pub const CHANNEL_CAPACITY: usize = 1024;
-/// Upstream bytes kept per trace; the client still receives the whole response.
+/// Upstream bytes kept per trace, as received (compressed or not); the client still gets them all.
 pub const RESPONSE_CAPTURE_BYTES: usize = 256 * 1024;
+/// Cap on the decoded body, so a small compressed capture cannot expand without bound.
+pub const DECODED_BODY_BYTES: usize = 1024 * 1024;
+/// `Content-Encoding` values the writer can decode. The proxy asks the upstream for no others
+/// on traced requests.
+pub const DECODABLE_ENCODINGS: [&str; 4] = ["gzip", "x-gzip", "deflate", "identity"];
 
+/// One line of the trace log.
 #[derive(Debug, Serialize)]
 pub struct TraceRecord {
     pub timestamp: String,
@@ -29,15 +38,39 @@ pub struct TraceRecord {
     pub status: &'static str,
     pub reason: String,
     pub route_key: String,
+    /// System prompt as the router read it (before normalisation).
+    pub system: String,
+    /// The last message when it is plain user text: what a module would have embedded.
+    pub user_text: Option<String>,
     pub request_messages: Value,
     pub upstream_status: u16,
-    /// Response bytes as UTF-8 (raw SSE when streamed); `null` if the body was not UTF-8 (e.g. gzip).
+    /// The assistant's reply text, reassembled from JSON or SSE; `null` if the body had none.
     pub upstream_response: Option<String>,
+    /// The decoded response body (raw SSE when streamed); `null` if it could not be decoded as UTF-8.
+    pub upstream_body: Option<String>,
     pub upstream_response_truncated: bool,
 }
 
+/// How to read a captured upstream body: its `Content-Encoding` and whether it is SSE.
+#[derive(Debug, Clone)]
+pub struct BodyFormat {
+    pub content_encoding: Option<String>,
+    pub event_stream: bool,
+}
+
+struct CapturedResponse {
+    format: BodyFormat,
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
+struct PendingTrace {
+    record: TraceRecord,
+    response: Option<CapturedResponse>,
+}
+
 pub struct TraceObserver {
-    sender: mpsc::Sender<TraceRecord>,
+    sender: mpsc::Sender<PendingTrace>,
     dropped: AtomicU64,
     path: PathBuf,
 }
@@ -51,8 +84,13 @@ impl TraceObserver {
         Ok(Arc::new(TraceObserver { sender, dropped: AtomicU64::new(0), path: path.to_path_buf() }))
     }
 
+    /// Records a request that got no upstream body (e.g. the upstream was unreachable).
     pub fn record(&self, record: TraceRecord) {
-        if self.sender.try_send(record).is_err() {
+        self.enqueue(PendingTrace { record, response: None });
+    }
+
+    fn enqueue(&self, pending: PendingTrace) {
+        if self.sender.try_send(pending).is_err() {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -66,9 +104,9 @@ impl TraceObserver {
     }
 }
 
-async fn write_records(mut file: tokio::fs::File, mut receiver: mpsc::Receiver<TraceRecord>, path: PathBuf) {
-    while let Some(record) = receiver.recv().await {
-        let mut line = serde_json::to_vec(&record).expect("trace records are plain JSON");
+async fn write_records(mut file: tokio::fs::File, mut receiver: mpsc::Receiver<PendingTrace>, path: PathBuf) {
+    while let Some(pending) = receiver.recv().await {
+        let mut line = serde_json::to_vec(&complete(pending)).expect("trace records are plain JSON");
         line.push(b'\n');
         if let Err(error) = async {
             file.write_all(&line).await?;
@@ -81,22 +119,63 @@ async fn write_records(mut file: tokio::fs::File, mut receiver: mpsc::Receiver<T
     }
 }
 
+/// Decodes the captured body and fills `upstream_body` and `upstream_response`.
+fn complete(pending: PendingTrace) -> TraceRecord {
+    let PendingTrace { mut record, response } = pending;
+    let Some(response) = response else { return record };
+    let decoded = decode(response.format.content_encoding.as_deref(), &response.bytes);
+    let body = decoded.as_ref().ok().and_then(|(bytes, complete)| utf8_prefix(bytes, !complete));
+    record.upstream_response_truncated = response.truncated || matches!(decoded, Ok((_, false)));
+    record.upstream_response =
+        body.as_deref().and_then(|text| protocol::reply_text(record.protocol, text, response.format.event_stream));
+    record.upstream_body = body;
+    record
+}
+
+/// Body bytes after undoing `Content-Encoding`, and whether the whole input decoded. A capture
+/// cut at `RESPONSE_CAPTURE_BYTES` still yields what decoded before the cut.
+fn decode(encoding: Option<&str>, bytes: &[u8]) -> Result<(Vec<u8>, bool), String> {
+    let encoding = encoding.map(|e| e.trim().to_ascii_lowercase());
+    let reader: Box<dyn Read + '_> = match encoding.as_deref() {
+        None | Some("identity") => Box::new(bytes),
+        Some("gzip" | "x-gzip") => Box::new(flate2::read::MultiGzDecoder::new(bytes)),
+        Some("deflate") => Box::new(flate2::read::ZlibDecoder::new(bytes)),
+        Some(other) => return Err(format!("cannot decode Content-Encoding {other}")),
+    };
+    let mut decoded = Vec::new();
+    let finished = reader.take(DECODED_BODY_BYTES as u64 + 1).read_to_end(&mut decoded).is_ok();
+    let within_cap = decoded.len() <= DECODED_BODY_BYTES;
+    decoded.truncate(DECODED_BODY_BYTES);
+    Ok((decoded, finished && within_cap))
+}
+
+/// The bytes as UTF-8; when they were cut short, a character split by the cut is dropped.
+fn utf8_prefix(bytes: &[u8], cut_short: bool) -> Option<String> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(text.to_string()),
+        Err(error) if cut_short && error.error_len().is_none() => {
+            Some(String::from_utf8_lossy(&bytes[..error.valid_up_to()]).into_owned())
+        }
+        Err(_) => None,
+    }
+}
+
 /// Passes an upstream body through unchanged while keeping a capped copy; when the body ends
-/// or the client goes away, the copy is attached to the trace and recorded.
+/// or the client goes away, the copy goes to the trace writer.
 pub struct CapturedBody<S> {
     inner: Pin<Box<S>>,
     captured: Vec<u8>,
     truncated: bool,
-    pending: Option<(Arc<TraceObserver>, TraceRecord)>,
+    pending: Option<(Arc<TraceObserver>, TraceRecord, BodyFormat)>,
 }
 
 impl<S> CapturedBody<S> {
-    pub fn new(inner: S, observer: Arc<TraceObserver>, record: TraceRecord) -> CapturedBody<S> {
+    pub fn new(inner: S, observer: Arc<TraceObserver>, record: TraceRecord, format: BodyFormat) -> CapturedBody<S> {
         CapturedBody {
             inner: Box::pin(inner),
             captured: Vec::new(),
             truncated: false,
-            pending: Some((observer, record)),
+            pending: Some((observer, record, format)),
         }
     }
 }
@@ -121,10 +200,10 @@ where
 
 impl<S> Drop for CapturedBody<S> {
     fn drop(&mut self) {
-        if let Some((observer, mut record)) = self.pending.take() {
-            record.upstream_response = String::from_utf8(std::mem::take(&mut self.captured)).ok();
-            record.upstream_response_truncated = self.truncated;
-            observer.record(record);
+        if let Some((observer, record, format)) = self.pending.take() {
+            let bytes = std::mem::take(&mut self.captured);
+            let response = CapturedResponse { format, bytes, truncated: self.truncated };
+            observer.enqueue(PendingTrace { record, response: Some(response) });
         }
     }
 }
@@ -155,20 +234,54 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::write::GzEncoder;
     use futures_util::StreamExt;
+    use serde_json::json;
+    use std::io::Write;
 
-    fn record() -> TraceRecord {
+    fn record(protocol: Protocol) -> TraceRecord {
         TraceRecord {
             timestamp: now_rfc3339(),
-            protocol: Protocol::Anthropic,
+            protocol,
             status: "MISS",
             reason: String::new(),
             route_key: "sha256:x".into(),
+            system: String::new(),
+            user_text: None,
             request_messages: Value::Null,
             upstream_status: 200,
             upstream_response: None,
+            upstream_body: None,
             upstream_response_truncated: false,
         }
+    }
+
+    fn observer(capacity: usize) -> (Arc<TraceObserver>, mpsc::Receiver<PendingTrace>) {
+        let (sender, receiver) = mpsc::channel(capacity);
+        (Arc::new(TraceObserver { sender, dropped: AtomicU64::new(0), path: PathBuf::new() }), receiver)
+    }
+
+    fn gzip(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// Streams `chunks` through `CapturedBody` as the proxy does and returns the finished line.
+    async fn traced(protocol: Protocol, chunks: Vec<Vec<u8>>, format: BodyFormat) -> (Vec<u8>, TraceRecord) {
+        let (observer, mut receiver) = observer(4);
+        let stream = futures_util::stream::iter(chunks.into_iter().map(|c| Ok::<_, std::io::Error>(Bytes::from(c))));
+        let mut body = CapturedBody::new(stream, observer, record(protocol), format);
+        let mut passed = Vec::new();
+        while let Some(chunk) = body.next().await {
+            passed.extend_from_slice(&chunk.unwrap());
+        }
+        drop(body);
+        (passed, complete(receiver.recv().await.unwrap()))
+    }
+
+    fn json_format(content_encoding: Option<&str>) -> BodyFormat {
+        BodyFormat { content_encoding: content_encoding.map(str::to_string), event_stream: false }
     }
 
     #[test]
@@ -180,28 +293,67 @@ mod tests {
 
     #[tokio::test]
     async fn full_channel_drops_and_counts_instead_of_blocking() {
-        let (sender, _receiver) = mpsc::channel(1);
-        let observer = TraceObserver { sender, dropped: AtomicU64::new(0), path: PathBuf::new() };
-        observer.record(record());
-        observer.record(record());
-        observer.record(record());
+        let (observer, _receiver) = observer(1);
+        observer.record(record(Protocol::Anthropic));
+        observer.record(record(Protocol::Anthropic));
+        observer.record(record(Protocol::Anthropic));
         assert_eq!(observer.dropped(), 2);
     }
 
     #[tokio::test]
-    async fn captured_body_passes_bytes_through_and_records_on_end() {
-        let (sender, mut receiver) = mpsc::channel(4);
-        let observer = Arc::new(TraceObserver { sender, dropped: AtomicU64::new(0), path: PathBuf::new() });
-        let chunks = vec![Ok::<_, std::io::Error>(Bytes::from("event: a\n")), Ok(Bytes::from("data: {}\n\n"))];
-        let mut body = CapturedBody::new(futures_util::stream::iter(chunks), observer, record());
-        let mut passed = Vec::new();
-        while let Some(chunk) = body.next().await {
-            passed.extend_from_slice(&chunk.unwrap());
-        }
-        drop(body);
-        assert_eq!(passed, b"event: a\ndata: {}\n\n");
-        let traced = receiver.recv().await.unwrap();
-        assert_eq!(traced.upstream_response.as_deref(), Some("event: a\ndata: {}\n\n"));
-        assert!(!traced.upstream_response_truncated);
+    async fn plain_and_gzip_json_bodies_yield_the_reply_text() {
+        let message = json!({"type": "message", "content": [{"type": "text", "text": "billing"}]}).to_string();
+        let (passed, plain) = traced(Protocol::Anthropic, vec![message.clone().into_bytes()], json_format(None)).await;
+        assert_eq!(passed, message.as_bytes());
+        assert_eq!(plain.upstream_response.as_deref(), Some("billing"));
+        assert_eq!(plain.upstream_body.as_deref(), Some(message.as_str()));
+
+        let compressed = gzip(message.as_bytes());
+        let (half, rest) = compressed.split_at(compressed.len() / 2);
+        let (passed, gzipped) =
+            traced(Protocol::Anthropic, vec![half.to_vec(), rest.to_vec()], json_format(Some("gzip"))).await;
+        assert_eq!(passed, compressed, "the client receives the compressed bytes untouched");
+        assert_eq!(gzipped.upstream_response.as_deref(), Some("billing"));
+        assert_eq!(gzipped.upstream_body.as_deref(), Some(message.as_str()));
+        assert!(!gzipped.upstream_response_truncated);
+
+        let completion = json!({"choices": [{"index": 0, "message": {"content": "lights"}}]}).to_string();
+        let (_, openai) = traced(Protocol::OpenAi, vec![gzip(completion.as_bytes())], json_format(Some("gzip"))).await;
+        assert_eq!(openai.upstream_response.as_deref(), Some("lights"));
+    }
+
+    #[tokio::test]
+    async fn streamed_sse_is_reassembled_for_both_protocols() {
+        let sse = BodyFormat { content_encoding: None, event_stream: true };
+        let anthropic = vec![
+            b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n".to_vec(),
+            b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Unopened items \"}}\n\nevent: content_block_del".to_vec(),
+            b"ta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ship free\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n".to_vec(),
+        ];
+        let (_, line) = traced(Protocol::Anthropic, anthropic, sse.clone()).await;
+        assert_eq!(line.upstream_response.as_deref(), Some("Unopened items ship free"));
+        assert!(line.upstream_body.unwrap().ends_with("data: {\"type\":\"message_stop\"}\n\n"));
+
+        let openai = [
+            b"data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n".to_vec(),
+            b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"music\"}}]}\n\ndata: [DONE]\n\n".to_vec(),
+        ];
+        let gzipped = BodyFormat { content_encoding: Some("gzip".into()), event_stream: true };
+        let (_, line) = traced(Protocol::OpenAi, vec![gzip(&openai.concat())], gzipped).await;
+        assert_eq!(line.upstream_response.as_deref(), Some("music"));
+    }
+
+    #[test]
+    fn cut_captures_keep_what_decoded_and_say_so() {
+        let body = "é".repeat(64);
+        let compressed = gzip(body.as_bytes());
+        let (decoded, complete) = decode(Some("gzip"), &compressed[..compressed.len() - 12]).unwrap();
+        assert!(!complete);
+        assert!(body.as_bytes().starts_with(&decoded));
+        let split_char = &body.as_bytes()[..3];
+        assert_eq!(utf8_prefix(split_char, true).as_deref(), Some("é"));
+        assert_eq!(utf8_prefix(split_char, false), None);
+        assert_eq!(utf8_prefix(&[0xff, 0x00], true), None, "binary is not text even when cut");
+        assert!(decode(Some("br"), b"x").is_err());
     }
 }
