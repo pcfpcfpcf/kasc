@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use half::f16;
 use safetensors::{Dtype, SafeTensors};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 pub const FORMAT_VERSION: &str = "kasc/0";
 const SUPPORTED_RUNNER: &str = "clipped_relu_mlp";
@@ -56,6 +57,35 @@ pub struct Abi {
     pub route_key: Option<String>,
     #[serde(default)]
     pub input_schema: InputSchema,
+    /// Which requests may reach the module; v0.1.0 files have none and are `route`.
+    #[serde(default)]
+    pub scope: Scope,
+    /// The mode the module is born in; `state.json` beside the file overrides it once kascd
+    /// has evidence. v0.1.0 files have none and are `active`.
+    #[serde(default)]
+    pub mode: Mode,
+    /// Upstream replies whose miss counts as a critical error (e.g. a missed `P0_PAGE`).
+    #[serde(default)]
+    pub critical_outputs: Vec<String>,
+}
+
+/// `route`: only requests whose `route_key` equals the module's. `global`: any request, for
+/// modules written as multi-task routers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    Route,
+    Global,
+}
+
+/// `active` answers requests; `shadow` only runs beside the upstream to earn promotion.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Active,
+    Shadow,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -119,6 +149,8 @@ pub struct TensorSummary {
 pub struct Kasc {
     pub name: String,
     pub file_bytes: usize,
+    /// Hex sha256 of the whole file: ties `state.json` evidence and archive receipts to these bytes.
+    pub sha256: String,
     pub abi: Abi,
     /// Raw `kasc.abi`, `kasc.router`, `kasc.receipt` JSON.
     pub sections: BTreeMap<String, Value>,
@@ -264,6 +296,7 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
     Ok(Kasc {
         name,
         file_bytes: bytes.len(),
+        sha256: Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect(),
         centroid: centroid[..abi.embedder.dim].to_vec(),
         abi,
         sections,
@@ -343,17 +376,32 @@ pub mod tests {
     /// A 2-input module: embedding dim 1 plus one `number` field. One INT8 layer computes
     /// [A, B, ABSTAIN] = [x0 - 0.3, x1, 0]; the gate opens when the embedding x0 exceeds 0.5.
     pub fn write_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
-        write_kasc_with_embed_dim(dir, name, 1)
+        write_tiny_kasc_with(dir, name, json!({}))
+    }
+
+    /// The tiny module with `abi_fields` set over its default ABI (`null` removes a field).
+    pub fn write_tiny_kasc_with(dir: &Path, name: &str, abi_fields: Value) -> PathBuf {
+        write_kasc(dir, name, 1, abi_fields)
     }
 
     fn write_kasc_with_embed_dim(dir: &Path, name: &str, embed_dim: usize) -> PathBuf {
-        let abi = json!({
+        write_kasc(dir, name, embed_dim, json!({}))
+    }
+
+    fn write_kasc(dir: &Path, name: &str, embed_dim: usize, abi_fields: Value) -> PathBuf {
+        let mut abi = json!({
             "format": FORMAT_VERSION, "runner": SUPPORTED_RUNNER, "num_layers": 1,
             "embedder": {"name": "test", "dim": embed_dim, "pooling": "cls", "normalize": true},
             "output_columns": ["A", "B", "ABSTAIN"], "decision_columns": 3, "abstain_index": 2,
             "decide_min": 0.5, "storage": "int8", "route_key": "sha256:test",
             "input_schema": {"fields": [{"name": "n", "encoding": "number"}]},
         });
+        for (key, value) in abi_fields.as_object().unwrap() {
+            match value {
+                Value::Null => abi.as_object_mut().unwrap().remove(key),
+                _ => abi.as_object_mut().unwrap().insert(key.clone(), value.clone()),
+            };
+        }
         let router = json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}});
         let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         // w0 = [[1, 0, 0], [0, 1, 0]] stored as INT8 with column scales [0.5, 0.5, 1].
@@ -401,6 +449,24 @@ pub mod tests {
         assert_eq!(answer(&[0.6, 0.8]), Some((1, 0.8)));
         assert_eq!(module.decide(&[0.6, 0.1]), Verdict::LowMargin);
         assert_eq!(module.decide(&[0.4, 0.9]), Verdict::OutOfDomain);
+    }
+
+    #[test]
+    fn v0_files_are_route_scoped_and_active() {
+        let dir = scratch_dir("kasc-v0");
+        let path = write_tiny_kasc(&dir, "v0");
+        let module = load_kasc(&path).unwrap();
+        assert_eq!((module.abi.scope, module.abi.mode), (Scope::Route, Mode::Active));
+        assert!(module.abi.critical_outputs.is_empty());
+        let digest: String = Sha256::digest(std::fs::read(&path).unwrap()).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(module.sha256, digest);
+
+        let v1 = json!({"scope": "global", "mode": "shadow", "critical_outputs": ["A"]});
+        let module = load_kasc(&write_tiny_kasc_with(&dir, "v1", v1)).unwrap();
+        assert_eq!((module.abi.scope, module.abi.mode), (Scope::Global, Mode::Shadow));
+        assert_eq!(module.abi.critical_outputs, ["A"]);
+        let unknown = load_kasc(&write_tiny_kasc_with(&dir, "bad", json!({"scope": "everywhere"})));
+        assert!(unknown.is_err());
     }
 
     #[test]

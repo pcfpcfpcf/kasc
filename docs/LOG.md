@@ -2,6 +2,43 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-01: v1 Wave 1B, route isolation and module lifecycle
+
+docs/V1_DESIGN.md sections 4 and 5: route-scoped Stage 1, shadow/active modes, promotion and archive from evidence, canaries, `X-Kasc-Id`/`X-Kasc-Outcome`. Approved with one condition, met: `/v1/reload` keeps each module's `state.json` counters and promotions.
+
+**Verified**
+- `tests/e2e_lifecycle.rs`, live kascd and the research triage module:
+  - *Shadow promotion*: a sidecar makes the module shadow. 25 requests go upstream as MISS and agree, then it is promoted (`25/25`, sidecar written at once). The next request is a HIT at stage 0 with 0 upstream calls. After `/v1/reload` it is still active with `hits` 1 and `shadow.n` 25. After SIGTERM and a fresh `serve` on the same home it is still active with `hits` 2.
+  - *Canary auto-unmount*: canary rate 1 against an upstream that always disagrees. It is archived after 20-odd HITs with receipt reason `canary agreement 0/20`, every canary carried the client's `x-api-key`, and the route is MISS afterwards.
+  - *Outcome*: one `pass`, one `fail`, and the same id sent again (counted once) leave the module mounted. A second `fail` on the same input archives it.
+- `tests/e2e_proxy.rs` gains Case F, the same in-domain ticket under another system prompt: MISS `no module for this route`, 0 µs embedding, upstream answered.
+- `verify_v0_e2e.py` 8/8. Scenario 1 now checks the isolation MISS, and scenario 4's 30 training requests are all MISS (they were ABSTAIN in V0 because another route's module looked at them).
+- 49 unit tests, covering every decision boundary (25 vs 24 observations, exactly 99%, exactly 95%, exactly 97%, a window sliding past old failures), sidecar round trip, stale-sha discard, orphan cleanup and archive receipts. Plus 6 integration tests. fmt and clippy `-D warnings` are clean.
+
+**Decisions**
+- *The registry holds modules and modes, and lifecycle.rs holds the evidence.*
+  - Modules are now `Arc`. Promotion and archive build a new registry from the current one with `remount(modes)`: pointer copies, no disk reads. Reload still reads the directory.
+  - A tokio mutex serialises reload, promote and archive, so two swaps never interleave.
+- *Shadow answers ride on the trace record* (`#[serde(skip)]`, so the trace format is unchanged). A hook in the trace writer compares them once the reply is reassembled, still off the hot path.
+  - Only a complete, untruncated 2xx reply counts.
+  - A record dropped from a full trace queue loses its observation. That is the same bound the trace log already has.
+- *Sidecar writes are batched*: changed tallies are written at most once a second, a promotion is written before it takes effect, and shutdown writes everything. The design said "after each change", but a write per HIT would put disk I/O on every answer for counters that tolerate a second of loss on a crash.
+- *`hits` and `abstains` move into the sidecar*. They were RAM-only in 1A, and keeping counters was the condition on this wave.
+- *A canary sends `Accept-Encoding: identity`* and reads at most 1 MiB, so it never needs a decoder. Every other header is the client's.
+  - At most 8 canaries run at once. A HIT sampled while all 8 are busy gets none, and `canaries_skipped` counts it.
+  - Canaries are not traced: they are kascd's own requests, not client traffic.
+- *`X-Kasc-Outcome` is read on every request*, chat or pass-through, so a client can report on any later call, including `count_tokens`.
+- *Orphan sidecars are deleted on reload*, which keeps `modules/` bounded. Removing a module and copying the same bytes back therefore starts it fresh.
+- *With a mounted module but none active on the route*, the MISS reason is `no module for this route`, the same text as an empty route, because the client sees the same behaviour. A shadow module on that route still observes.
+
+**Consequences worth knowing**
+- *Early misses archive a shadow module fast.* The spec's `n >= 15 && < 95%` means one disagreement in the first 19 observations archives it (14/15 = 93%). Two misses archive it up to n = 39.
+- *A critical miss is permanent for a shadow module*: `critical == 0` is over all observations since mount, so that module can only be archived or replaced.
+
+**Not done**
+- The `tool_result` failure signal (design section 5): no template emits tool calls yet.
+- Nothing produces shadow modules yet. `kasc_build.py` writes no `mode`, so its output mounts active. The Wave 2 compiler writes `"mode": "shadow"`.
+
 ## 2026-12-01: v1 Wave 1A, daemon and state directory
 
 Design: docs/V1_DESIGN.md (approved with conditions: spawn before any tokio/ort init; `scope` defaults to `route`; reload keeps `state.json` evidence). This entry covers Wave 1A only: `kascd start/stop/status/logs/reload/modules`, `$KASC_HOME`, `config.toml`, discovery of ONNX Runtime and the embedder.

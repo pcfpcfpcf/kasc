@@ -1,6 +1,6 @@
 # `.kasc` format `kasc/0`
 
-What kascd reads from a `.kasc` file, how it turns a request into the module's input, and the trace log a compiler builds modules from. Covers format `kasc/0`, runner `clipped_relu_mlp`. Producers: `scripts/kasc_build.py` (from traces) and `research/compile_text_kasc.py` (research). Consumer: `src/kasc.rs`.
+What kascd reads from a `.kasc` file, how it turns a request into the module's input, the evidence it keeps beside each module, and the trace log a compiler builds modules from. Covers format `kasc/0`, runner `clipped_relu_mlp`. Producers: `scripts/kasc_build.py` (from traces) and `research/compile_text_kasc.py` (research). Consumer: `src/kasc.rs`.
 
 ## File
 
@@ -26,7 +26,10 @@ Dtypes: F32, F16, or I8 (+ scale). Everything is dequantised to f32 at load.
 | `embedder` | `{name, dim, pooling, normalize}`; kascd mounts the module only if its embedder has this `dim` and the spec is `cls` + normalised |
 | `output_columns` | names of the last layer's columns; a HIT returns the winning name as the answer text |
 | `decision_columns`, `abstain_index`, `decide_min` | argmax over the first `decision_columns`; ABSTAIN if that column is `abstain_index` or below `decide_min` |
-| `route_key` | optional Stage 0 key (below); `"MULTI_TASK"` opts out of the fast lane |
+| `route_key` | Stage 0 key (below); required when `scope` is `route` |
+| `scope` | optional: `route` (default, and every v0.1.0 file) or `global`. A `route` module only sees requests whose `route_key` equals its own; a `global` module sees every request, on Stage 1 |
+| `mode` | optional: the mode the module is born in, `shadow` or `active` (default, and every v0.1.0 file). `<name>.state.json` overrides it (below) |
+| `critical_outputs` | optional list of answers whose miss is a critical error (e.g. `["P0_PAGE"]`): a shadow module that answers something else where the upstream replied one of these is never promoted |
 | `input_schema` | optional; how request fields fill the columns after the embedding (below) |
 
 Other keys (`template`, `calibration`, `input_fields`, ...) are carried for tools and shown by `kascd inspect`.
@@ -58,11 +61,46 @@ schema     = canonical JSON of the response format (sorted keys, no spaces, UTF-
 route_key  = "sha256:" + hex(sha256(normalized + "\n" + schema))
 ```
 
-The response format is OpenAI `response_format` or Anthropic `output_format`. The Anthropic `system` (string or text blocks joined by `\n`) and OpenAI `system`/`developer` messages (joined by `\n`) are the system prompt. Python (`route_key` in the compiler) and Rust (`router::route_key`) must agree; `router::tests::route_key_matches_the_python_compiler` pins one value. A key claimed by two modules falls through to Stage 1.
+The response format is OpenAI `response_format` or Anthropic `output_format`. The Anthropic `system` (string or text blocks joined by `\n`) and OpenAI `system`/`developer` messages (joined by `\n`) are the system prompt. Python (`route_key` in the compiler) and Rust (`router::route_key`) must agree; `router::tests::route_key_matches_the_python_compiler` pins one value.
+
+A request's candidates are the modules of its mode whose `route_key` equals the request's, plus the `global` ones. None: MISS `no module for this route`, before any embedding. Exactly one route module and no global: Stage 0, that module alone decides. Otherwise Stage 1 ranks the candidates by centroid cosine.
 
 ## `kasc.router`
 
 `stage1.centroid` and `stage2.u` / `stage2.tau` name the tensors above. Stage 1 compares the request embedding with the centroid's embedding columns by cosine. Stage 2 answers only if `u.x - tau > 0`. `u` need not equal the centroid: `scripts/kasc_build.py`'s ridge modules gate along the route's mean minus a background mean, and other keys in `stage2` describe how `u` and `tau` were fitted.
+
+## Lifecycle sidecar (`modules/<name>.state.json`)
+
+kascd keeps each mounted module's mode and evidence beside it, written whole and renamed into place: at once on a promotion, otherwise at most once a second, and on shutdown. The `.kasc` bytes never change. A sidecar whose `artifact_sha256` differs from the file's sha256 belongs to another build and is discarded; one whose `.kasc` is gone is deleted on the next reload.
+
+```json
+{"mode": "active", "since": "2026-12-01T10:00:00.000Z", "reason": "promoted: 25/25 shadow agreement",
+ "artifact_sha256": "…", "hits": 412, "abstains": 9,
+ "shadow": {"n": 25, "agree": 25, "critical": 0},
+ "canary": {"recent": [true, true, false]},
+ "outcomes": {"pass": 3, "fail": 1, "fails_by_fingerprint": [["<sha256 of input>", 1]]}}
+```
+
+| Evidence | Decision (constants in `src/lifecycle.rs`) |
+|---|---|
+| `shadow`: a shadow module's answer vs the upstream reply (equal after trimming whitespace); abstentions are not counted | `n >= 25`, agreement `>= 99%`, `critical == 0`: promote to `active`. `n >= 15`, agreement `< 95%`: archive |
+| `canary.recent`: the newest 100 replays of an active module's HITs (`canary_rate` of them) against the upstream | at least 20, agreement `< 97%`: archive |
+| `outcomes`: `X-Kasc-Outcome` reports; `fails_by_fingerprint` keeps the newest 256 inputs | 2 failures on one input: archive |
+
+Archive moves `modules/<name>.kasc` to `archive/<name>.<utc>.kasc` and writes `archive/<name>.<utc>.receipt.json` (`name`, `archived_at`, `reason`, `artifact`, `evidence` = the sidecar body), removes the sidecar and unmounts the module in one registry swap.
+
+## Response headers
+
+| Header | On | Meaning |
+|---|---|---|
+| `X-Kasc-Status` | chat requests | `HIT`, `MISS` or `ABSTAIN` |
+| `X-Kasc-Module` | HIT, ABSTAIN | the module that answered or declined |
+| `X-Kasc-Reason` | MISS, ABSTAIN | why it went upstream |
+| `X-Kasc-Stage` | when an active module was a candidate | `0` (fast lane) or `1` (semantic) |
+| `X-Kasc-Latency-Us`, `X-Kasc-Reflex-Us` | chat requests | routing time, and the module's own share |
+| `X-Kasc-Id` | HIT | the response id in the body; name it in `X-Kasc-Outcome` |
+
+A client reports how an answer worked out by sending `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass; id=…`) on any later request. kascd remembers the newest 65,536 ids, and each id counts once.
 
 ## Trace log (`traces.jsonl`)
 

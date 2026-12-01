@@ -26,7 +26,8 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     let base = format!("http://{listen}");
     let _kascd = Kascd(
         Command::new(env!("CARGO_BIN_EXE_kascd"))
-            .args(["serve", "--listen", &listen, "--upstream", &upstream, "--home"])
+            // No canaries: this test counts every upstream call.
+            .args(["serve", "--listen", &listen, "--upstream", &upstream, "--canary-rate", "0", "--home"])
             .arg(&work)
             .spawn()
             .expect("kascd binary starts"),
@@ -55,6 +56,7 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     assert_eq!(message["stop_reason"], "end_turn");
     assert_eq!(message["content"], json!([{"type": "text", "text": "P1_URGENT"}]));
     assert!(message["id"].as_str().unwrap().starts_with("kasc_") && message["usage"].is_object());
+    assert_eq!(header(&hit, "x-kasc-id"), message["id"], "X-Kasc-Id names the answer for X-Kasc-Outcome");
     receipt("A  anthropic in-domain, JSON body", &hit, "answer=P1_URGENT");
 
     let case_a_stream = json!({"model": "claude-haiku-5-5", "max_tokens": 16, "stream": true,
@@ -79,8 +81,9 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     receipt("A  anthropic in-domain, stream + X-Kasc-Meta", &hit_stream, "answer=P1_URGENT (SSE)");
     assert_eq!(calls.lock().unwrap().len(), 0, "a HIT must not call upstream");
 
-    // Case B: out-of-domain prompt, streamed upstream with headers untouched, then traced.
-    let case_b = json!({"model": "claude-haiku-5-5", "max_tokens": 256, "stream": true,
+    // Case B: out-of-domain prompt on the triage route, streamed upstream with headers
+    // untouched, then traced.
+    let case_b = json!({"model": "claude-haiku-5-5", "max_tokens": 256, "stream": true, "system": TRIAGE_SYSTEM_PROMPT,
                         "messages": [{"role": "user", "content": OOD_PROMPT}]});
     let auth = [
         ("x-api-key", "sk-test-123"),
@@ -118,7 +121,7 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     assert_eq!(traces[0]["request_messages"][0]["content"], OOD_PROMPT);
     assert!(traces[0]["route_key"].as_str().unwrap().starts_with("sha256:"));
     assert_eq!(traces[0]["user_text"], OOD_PROMPT);
-    assert_eq!(traces[0]["system"], "");
+    assert_eq!(traces[0]["system"], TRIAGE_SYSTEM_PROMPT);
     assert_eq!(traces[0]["upstream_response"], "def quicksort(xs): ...", "SSE deltas reassembled");
     assert!(traces[0]["upstream_body"].as_str().unwrap().contains("event: message_stop"));
     println!(
@@ -138,20 +141,22 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     assert_eq!(calls_to(&calls, "/v1/messages/count_tokens")[0].headers.get("x-api-key").unwrap(), "sk-test-123");
     println!("B  POST /v1/messages/count_tokens passed through: {}", count.body);
 
-    // Case C: OpenAI adapter through the same router (Stage 1: no system prompt).
+    // Case C: OpenAI adapter through the same router (system message carries the route).
     let ticket_json =
         json!({"ticket": P0_TICKET, "plan": "ENTERPRISE", "open_incidents": 2, "sla_breach_mins": 0}).to_string();
-    let case_c = json!({"model": "gpt-test", "messages": [{"role": "user", "content": ticket_json}]});
+    let system = json!({"role": "system", "content": TRIAGE_SYSTEM_PROMPT});
+    let case_c =
+        json!({"model": "gpt-test", "messages": [system.clone(), {"role": "user", "content": ticket_json.clone()}]});
     let openai_hit = send(&client, &chat_url, &[], case_c).await;
     let completion: Value = serde_json::from_str(&openai_hit.body).unwrap();
     assert_eq!(openai_hit.status, "HIT", "{}", openai_hit.body);
-    assert_eq!(header(&openai_hit, "x-kasc-stage"), "1");
+    assert_eq!(header(&openai_hit, "x-kasc-stage"), "0");
     assert_eq!(completion["object"], "chat.completion");
     assert_eq!(completion["choices"][0]["message"], json!({"role": "assistant", "content": "P0_PAGE"}));
     assert_eq!(completion["choices"][0]["finish_reason"], "stop");
     receipt("C  openai in-domain", &openai_hit, "answer=P0_PAGE");
-    let case_c_ood =
-        json!({"model": "gpt-test", "stream": true, "messages": [{"role": "user", "content": OOD_PROMPT}]});
+    let case_c_ood = json!({"model": "gpt-test", "stream": true,
+                            "messages": [system, {"role": "user", "content": OOD_PROMPT}]});
     let openai_ood =
         send(&client, &chat_url, &[("x-kasc-meta", auth[4].1), ("authorization", "Bearer sk-test-123")], case_c_ood)
             .await;
@@ -160,11 +165,22 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
     assert_eq!(calls_to(&calls, "/v1/chat/completions").len(), 1);
     receipt("C  openai OOD, stream", &openai_ood, "upstream SSE passed through");
 
+    // Case F: cross-route isolation. The same in-domain ticket under another system prompt is
+    // not the triage module's route: MISS before any embedding, answered upstream.
+    let other_route = json!({"model": "gpt-test", "messages": [{"role": "system", "content": "Summarise the ticket."},
+                                                                 {"role": "user", "content": ticket_json}]});
+    let isolated = send(&client, &chat_url, &[], other_route).await;
+    assert_eq!(isolated.status, "MISS", "{}", isolated.body);
+    assert_eq!(header(&isolated, "x-kasc-reason"), "no module for this route");
+    assert_eq!(header(&isolated, "x-kasc-stage"), "");
+    assert_eq!(calls_to(&calls, "/v1/chat/completions").len(), 2);
+    receipt("F  same ticket, another system prompt", &isolated, "route-scoped: never reached the module");
+
     // Case E (before rollback): exact counts and the mounted module.
     let before = stats(&client, &base).await;
     assert_eq!(
         (before["hit"].as_u64(), before["abstain"].as_u64(), before["miss"].as_u64()),
-        (Some(3), Some(2), Some(0))
+        (Some(3), Some(2), Some(1))
     );
     assert_eq!(before["modules"], json!([MODULE_NAME]));
     assert!(before["p50_hit_latency_us"].as_u64().unwrap() > 0);
@@ -186,14 +202,14 @@ async fn proxy_routes_hits_locally_and_streams_the_rest_upstream() {
 
     // Case E (after rollback).
     let after = stats(&client, &base).await;
-    assert_eq!((after["hit"].as_u64(), after["abstain"].as_u64(), after["miss"].as_u64()), (Some(3), Some(2), Some(1)));
+    assert_eq!((after["hit"].as_u64(), after["abstain"].as_u64(), after["miss"].as_u64()), (Some(3), Some(2), Some(2)));
     assert_eq!(after["modules"], json!([]));
     assert_eq!(after["trace_dropped"], 0);
     println!("E  /v1/stats after rm:  {after}");
     assert_eq!(
-        wait_for_trace(&trace_log, 3).await.len(),
-        3,
-        "B, C-ood and D are traced; hits and count_tokens are not"
+        wait_for_trace(&trace_log, 4).await.len(),
+        4,
+        "B, C-ood, F and D are traced; hits and count_tokens are not"
     );
     let _ = std::fs::remove_dir_all(&work);
 }

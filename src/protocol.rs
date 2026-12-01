@@ -29,6 +29,8 @@ pub struct Conversation {
 }
 
 pub struct Rendered {
+    /// The response id inside the body; kascd also sends it as `X-Kasc-Id`.
+    pub id: String,
     pub content_type: &'static str,
     pub body: String,
 }
@@ -131,19 +133,19 @@ pub fn render(protocol: Protocol, model: &str, answer: &str, stream: bool) -> Re
     let id = response_id();
     match (protocol, stream) {
         (Protocol::Anthropic, false) => {
-            json_body(anthropic_message(&id, model, json!([{"type": "text", "text": answer}]), "end_turn"))
+            json_body(id.clone(), anthropic_message(&id, model, json!([{"type": "text", "text": answer}]), "end_turn"))
         }
-        (Protocol::Anthropic, true) => sse_body(anthropic_events(&id, model, answer)),
-        (Protocol::OpenAi, false) => json_body(openai_completion(&id, model, answer)),
-        (Protocol::OpenAi, true) => sse_body(openai_chunks(&id, model, answer)),
+        (Protocol::Anthropic, true) => sse_body(id.clone(), anthropic_events(&id, model, answer)),
+        (Protocol::OpenAi, false) => json_body(id.clone(), openai_completion(&id, model, answer)),
+        (Protocol::OpenAi, true) => sse_body(id.clone(), openai_chunks(&id, model, answer)),
     }
 }
 
-fn json_body(value: Value) -> Rendered {
-    Rendered { content_type: JSON_CONTENT_TYPE, body: value.to_string() }
+fn json_body(id: String, value: Value) -> Rendered {
+    Rendered { id, content_type: JSON_CONTENT_TYPE, body: value.to_string() }
 }
 
-fn sse_body(events: Vec<(Option<&'static str>, String)>) -> Rendered {
+fn sse_body(id: String, events: Vec<(Option<&'static str>, String)>) -> Rendered {
     let body = events
         .into_iter()
         .map(|(event, data)| match event {
@@ -151,7 +153,7 @@ fn sse_body(events: Vec<(Option<&'static str>, String)>) -> Rendered {
             None => format!("data: {data}\n\n"),
         })
         .collect();
-    Rendered { content_type: SSE_CONTENT_TYPE, body }
+    Rendered { id, content_type: SSE_CONTENT_TYPE, body }
 }
 
 /// No upstream tokens were spent on a reflex answer, so usage reports zero.

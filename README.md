@@ -20,7 +20,7 @@ All other traffic streams transparently to the upstream provider and is logged o
 | Outcome     | Behavior                                                         | Upstream call |
 |-------------|------------------------------------------------------------------|:-------------:|
 | **HIT**     | Mounted module resolved the request within calibrated confidence | No            |
-| **MISS**    | No mounted module matches the request schema or route            | Yes (traced)  |
+| **MISS**    | No active module on the request's route, or none can read it      | Yes (traced)  |
 | **ABSTAIN** | Module evaluated the request and declined (OOD or low margin)    | Yes (traced)  |
 
 ## Economics & Benchmarks
@@ -106,7 +106,18 @@ target/release/kascd inspect ~/.kasc/modules/rk-<key>.int8.kasc
 target/release/kascd stop            # finishes in-flight requests, flushes traces, exits
 ```
 
-**Rollback** is atomic and $O(1)$: `rm ~/.kasc/modules/rk-<key>.int8.kasc && kascd reload`.
+**Rollback** is atomic and $O(1)$: `rm ~/.kasc/modules/rk-<key>.int8.kasc && kascd reload`. kascd also does it by itself when the evidence turns against a module (below).
+
+## Module Lifecycle
+
+A module only ever sees requests on its own route: those whose system prompt and response format hash to its `route_key` (`scope: "global"` modules see every route). It lives in one of two modes, kept in `modules/<name>.state.json` beside it:
+
+| Mode | Answers clients | Evidence it collects | Leaves the mode when |
+|---|:-:|---|---|
+| `shadow` | No: every request goes upstream | its answer vs the upstream reply, on each request it would have answered | 25+ observations at $\geq$ 99% agreement with no critical miss: **promoted** to `active`. 15+ at < 95%: **archived** |
+| `active` | Yes | a `canary_rate` share of HITs (default 2%) is replayed upstream after the answer is sent, with the client's own headers; `X-Kasc-Outcome` reports | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived** |
+
+Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, and unmounts it in one registry swap. Reloads and restarts keep each module's mode and counters. A canary costs what one normal request costs; `canary_rate = 0` in `config.toml` (or `serve --canary-rate 0`) turns canaries off. Thresholds and file layout: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#lifecycle-sidecar-modulesnamestatejson).
 
 ## CLI
 
@@ -163,12 +174,12 @@ Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
 |------------------------------------------------|-----------------------------------------------------------------|
 | `POST /v1/messages`, `/v1/chat/completions`    | Routed inference endpoints. Responses include `X-Kasc-*` headers. |
 | `GET /health`, `GET /v1/stats`                 | Liveness probe (with pid) and runtime telemetry counters.       |
-| `GET /v1/modules`                              | One row per mounted module (what `kascd modules` prints).       |
+| `GET /v1/modules`                              | One row per mounted module with its mode and evidence (what `kascd modules` prints). |
 | `POST /v1/reload`                              | Atomic hot-reload of `modules/` (add to mount, `rm` to unmount). |
 | All other paths                                | Proxied to the upstream unmodified.                             |
 
-* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on `MISS`/`ABSTAIN`).
-* **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured metadata declared by a module's `kasc.abi.input_schema`.
+* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on `MISS`/`ABSTAIN`) · `X-Kasc-Id` (on `HIT`).
+* **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured metadata declared by a module's `kasc.abi.input_schema`. `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) reports how an earlier local answer worked out.
 
 ## Repository Layout
 
@@ -182,9 +193,11 @@ Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input.
 | `src/backend.rs`           | Seam 3: `ReflexBackend` trait and `NativeCpu` implementation   |
 | `src/embed.rs`             | Pooled ONNX Runtime ingress embedder (CLS, L2-normalized)      |
 | `src/features.rs`          | Request-to-tensor projection per `kasc.abi.input_schema`       |
-| `src/router.rs`            | Stage 0 fast lane, Stage 1 centroid recall, Stage 2 verdicts   |
+| `src/router.rs`            | Route-scoped candidates, Stage 0 fast lane, Stage 1 centroid recall, Stage 2 verdicts, shadow pass |
+| `src/lifecycle.rs`         | Mode and evidence per module, `state.json` sidecars, promote/archive decisions, canary sampler |
+| `src/outcome.rs`           | `X-Kasc-Id` ledger and `X-Kasc-Outcome` parsing                |
 | `src/protocol.rs`          | Anthropic/OpenAI protocol parsing and JSON/SSE serialization   |
-| `src/proxy.rs`             | Seams 1 & 2: `axum` HTTP server, upstream streaming, stats, reload |
+| `src/proxy.rs`             | Seams 1 & 2: `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
 | `src/trace.rs`             | Non-blocking JSONL trace observer                              |
 | `src/bench.rs`             | Parity and microsecond latency benchmark (`KASCEVAL`)          |
 | `src/inspect.rs`           | Artifact metadata and tensor inspection                        |

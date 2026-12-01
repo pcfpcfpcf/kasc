@@ -1,8 +1,12 @@
 //! Seam 1 + Seam 2: the HTTP front door. Chat requests are routed; a HIT is answered locally
 //! in the caller's protocol, MISS and ABSTAIN stream to the upstream untouched and are traced.
 //! Every other path is passed straight through, so auxiliary endpoints keep working.
+//!
+//! It also carries out the lifecycle (lifecycle.rs): shadow answers are compared with the
+//! upstream reply once it is traced, a sampled share of HITs is replayed upstream as a canary,
+//! `X-Kasc-Outcome` reports are credited, and promotions and archives swap the registry.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,16 +21,26 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
+use futures_util::StreamExt;
+use tokio::sync::{mpsc, Semaphore};
+
 use crate::embed::Embedder;
 use crate::home::{Home, PidFile};
+use crate::kasc::Mode;
+use crate::lifecycle::{self, Action, Decision, Lifecycle, Sampler};
+use crate::outcome::{self, Answered, Ledger};
 use crate::protocol::{self, Protocol};
-use crate::router::{Outcome, Query, Registry, Routing, Stage};
-use crate::trace::{self, BodyFormat, CapturedBody, TraceObserver, TraceRecord};
+use crate::router::{self, Module, Outcome, Query, Registry, Routing, Stage};
+use crate::trace::{self, BodyFormat, CapturedBody, ReplyHook, TraceObserver, TraceRecord};
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HIT_LATENCY_WINDOW: usize = 4096;
 const META_HEADER: &str = "x-kasc-meta";
+/// Canary replays running at once; a HIT sampled while all are busy gets no canary.
+const CANARIES_IN_FLIGHT: usize = 8;
+/// Upstream reply bytes a canary reads; enough for any label, bounded for any reply.
+const CANARY_REPLY_BYTES: usize = 1024 * 1024;
 /// Hop-by-hop headers (RFC 9110 7.6.1) belong to one connection and are never forwarded.
 const HOP_BY_HOP: [&str; 8] = [
     "connection",
@@ -50,12 +64,17 @@ pub struct ServeConfig {
 }
 
 struct AppState {
-    /// Swapped whole on reload; requests keep the snapshot they started with.
+    /// Swapped whole on reload, promotion and archive; requests keep the snapshot they started with.
     registry: RwLock<Arc<Registry>>,
+    /// Held while a new registry is built and swapped in, so two changes cannot interleave.
+    mounting: tokio::sync::Mutex<()>,
+    lifecycle: Arc<Lifecycle>,
+    ledger: Ledger,
+    canaries: Sampler,
+    canary_slots: Arc<Semaphore>,
     embedder: Arc<Embedder>,
     modules_dir: PathBuf,
     upstream_url: String,
-    canary_rate: f64,
     compile_enabled: bool,
     started: Instant,
     client: reqwest::Client,
@@ -69,50 +88,28 @@ struct Stats {
     misses: AtomicU64,
     abstains: AtomicU64,
     recent_hit_latency_us: Mutex<VecDeque<u64>>,
-    /// Module name -> HITs and ABSTAINs since start; only mounted names are kept.
-    per_module: Mutex<HashMap<String, ModuleCounts>>,
-}
-
-#[derive(Default, Clone, Copy)]
-struct ModuleCounts {
-    hits: u64,
-    abstains: u64,
+    canaries_sent: AtomicU64,
+    canaries_skipped: AtomicU64,
 }
 
 impl Stats {
     fn count(&self, outcome: &Outcome, latency_us: u64) {
         match outcome {
-            Outcome::Hit { module, .. } => {
+            Outcome::Hit { .. } => {
                 self.hits.fetch_add(1, Ordering::Relaxed);
                 let mut recent = self.recent_hit_latency_us.lock().unwrap_or_else(|p| p.into_inner());
                 if recent.len() == HIT_LATENCY_WINDOW {
                     recent.pop_front();
                 }
                 recent.push_back(latency_us);
-                self.per_module.lock().unwrap_or_else(|p| p.into_inner()).entry(module.clone()).or_default().hits += 1;
             }
             Outcome::Miss { .. } => {
                 self.misses.fetch_add(1, Ordering::Relaxed);
             }
-            Outcome::Abstain { module, .. } => {
+            Outcome::Abstain { .. } => {
                 self.abstains.fetch_add(1, Ordering::Relaxed);
-                self.per_module
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .entry(module.clone())
-                    .or_default()
-                    .abstains += 1;
             }
         }
-    }
-
-    fn module_counts(&self, name: &str) -> ModuleCounts {
-        self.per_module.lock().unwrap_or_else(|p| p.into_inner()).get(name).copied().unwrap_or_default()
-    }
-
-    /// Drops the counts of modules that are no longer mounted, so the map stays bounded.
-    fn retain_modules(&self, mounted: &[String]) {
-        self.per_module.lock().unwrap_or_else(|p| p.into_inner()).retain(|name, _| mounted.contains(name));
     }
 
     fn p50_hit_latency_us(&self) -> Option<u64> {
@@ -131,9 +128,13 @@ pub fn status_name(outcome: &Outcome) -> &'static str {
     }
 }
 
-pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Registry) -> Result<(), String> {
+pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, modules: Vec<Module>) -> Result<(), String> {
+    let (lifecycle, actions) = Lifecycle::new(&config.home.modules_dir(), &config.home.archive_dir());
+    let lifecycle = Arc::new(lifecycle);
+    let modes = lifecycle.mount(modules.iter().map(|m| m.metadata()));
+    let registry = Registry::new(modules, &modes);
     let trace_log = config.home.trace_log();
-    let traces = TraceObserver::start(&trace_log, trace::CHANNEL_CAPACITY)
+    let traces = TraceObserver::start(&trace_log, trace::CHANNEL_CAPACITY, shadow_comparison(lifecycle.clone()))
         .await
         .map_err(|e| format!("cannot open trace log {}: {e}", trace_log.display()))?;
     let client = reqwest::Client::builder()
@@ -143,23 +144,29 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Regis
         .map_err(|e| format!("cannot build the upstream HTTP client: {e}"))?;
     let state = Arc::new(AppState {
         registry: RwLock::new(Arc::new(registry)),
+        mounting: tokio::sync::Mutex::new(()),
+        lifecycle,
+        ledger: Ledger::new(outcome::LEDGER_CAPACITY),
+        canaries: Sampler::seeded_from_clock(config.canary_rate),
+        canary_slots: Arc::new(Semaphore::new(CANARIES_IN_FLIGHT)),
         embedder,
         modules_dir: config.home.modules_dir(),
         upstream_url: config.upstream_url.trim_end_matches('/').to_string(),
-        canary_rate: config.canary_rate,
         compile_enabled: config.compile_enabled,
         started: Instant::now(),
         client,
         stats: Stats::default(),
         traces,
     });
+    tokio::spawn(carry_out(state.clone(), actions));
+    tokio::spawn(persist_evidence(state.lifecycle.clone()));
     let app = Router::new()
         .route("/v1/messages", post(anthropic_messages))
         .route("/v1/chat/completions", post(openai_chat))
         .route("/health", get(health))
         .route("/v1/stats", get(stats))
         .route("/v1/reload", post(reload))
-        .route("/v1/modules", get(modules))
+        .route("/v1/modules", get(module_rows))
         .fallback(pass_through)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(state.clone());
@@ -173,14 +180,15 @@ pub async fn serve(config: ServeConfig, embedder: Arc<Embedder>, registry: Regis
         pid.write(&pid_path)?;
     }
     eprintln!(
-        "kascd: listening on {bound} -> upstream {}; modules {:?}; traces {}",
+        "kascd: listening on {bound} -> upstream {}; modules {}; traces {}",
         state.upstream_url,
-        state.snapshot().module_names(),
+        describe_modes(&state.snapshot()),
         state.traces.path().display()
     );
     let served = axum::serve(listener, app).with_graceful_shutdown(shutdown_requested()).await;
     // In-flight responses have finished, so every trace they produce is already queued.
     state.traces.close().await;
+    state.lifecycle.flush();
     if config.daemonized && PidFile::read(&pid_path).ok().flatten().is_some_and(|p| p.pid == std::process::id()) {
         let _ = std::fs::remove_file(&pid_path);
     }
@@ -213,6 +221,78 @@ impl AppState {
     fn snapshot(&self) -> Arc<Registry> {
         self.registry.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
+
+    fn swap(&self, registry: Registry) {
+        *self.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
+    }
+}
+
+fn describe_modes(registry: &Registry) -> String {
+    let names: Vec<String> =
+        registry.modules().map(|(module, mode)| format!("{} ({})", module.name, lifecycle::mode_name(mode))).collect();
+    format!("[{}]", names.join(", "))
+}
+
+/// The trace writer's reply hook: each shadow answer against the upstream's complete 2xx reply.
+fn shadow_comparison(lifecycle: Arc<Lifecycle>) -> ReplyHook {
+    Box::new(move |record: &TraceRecord| {
+        if record.shadow.is_empty()
+            || !(200..300).contains(&record.upstream_status)
+            || record.upstream_response_truncated
+        {
+            return;
+        }
+        let Some(reply) = &record.upstream_response else { return };
+        for shadow in &record.shadow {
+            lifecycle.observe_shadow(&shadow.module, &shadow.answer, reply);
+        }
+    })
+}
+
+/// Carries out promotions and archives one at a time, each ending in a registry swap.
+async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
+    while let Some((name, decision)) = actions.recv().await {
+        let _mounting = state.mounting.lock().await;
+        let lifecycle = state.lifecycle.clone();
+        let task_name = name.clone();
+        let changed = tokio::task::spawn_blocking(move || match decision {
+            Decision::Keep => false,
+            Decision::Promote(reason) => {
+                let promoted = lifecycle.promote(&task_name, &reason);
+                if promoted {
+                    eprintln!("kascd: {task_name} is active: {reason}");
+                }
+                promoted
+            }
+            Decision::Archive(reason) => match lifecycle.archive(&task_name, &reason) {
+                Ok(Some(path)) => {
+                    eprintln!("kascd: archived {task_name} to {}: {reason}", path.display());
+                    true
+                }
+                Ok(None) => false,
+                Err(error) => {
+                    // Its evidence is already gone from the store, so it is unmounted anyway.
+                    eprintln!("kascd: unmounted {task_name} ({reason}) but could not archive it: {error}");
+                    true
+                }
+            },
+        })
+        .await
+        .unwrap_or(false);
+        if changed {
+            let registry = state.snapshot().remount(&state.lifecycle.modes());
+            state.swap(registry);
+        }
+    }
+}
+
+/// Writes changed evidence to the sidecars every `PERSIST_INTERVAL`.
+async fn persist_evidence(lifecycle: Arc<Lifecycle>) {
+    loop {
+        tokio::time::sleep(lifecycle::PERSIST_INTERVAL).await;
+        let lifecycle = lifecycle.clone();
+        let _ = tokio::task::spawn_blocking(move || lifecycle.flush()).await;
+    }
 }
 
 async fn anthropic_messages(State(state): State<Arc<AppState>>, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
@@ -225,14 +305,27 @@ async fn openai_chat(State(state): State<Arc<AppState>>, uri: Uri, headers: Head
 
 async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     let start = Instant::now();
+    record_outcome(&state, &headers);
     let (conversation, routing) = route_request(&state, protocol, &headers, &body).await;
     let latency_us = start.elapsed().as_micros() as u64;
     state.stats.count(&routing.outcome, latency_us);
+    match &routing.outcome {
+        Outcome::Hit { module, .. } => state.lifecycle.count(module, true),
+        Outcome::Abstain { module, .. } => state.lifecycle.count(module, false),
+        Outcome::Miss { .. } => {}
+    }
     log_request(protocol, &routing, latency_us);
 
+    let mut answer_id = None;
     let mut response = match (&routing.outcome, &conversation) {
-        (Outcome::Hit { answer, .. }, Some(conversation)) => {
+        (Outcome::Hit { module, answer, fingerprint, .. }, Some(conversation)) => {
             let rendered = protocol::render(protocol, &conversation.model, answer, conversation.stream);
+            state.ledger.remember(&rendered.id, Answered { module: module.clone(), fingerprint: fingerprint.clone() });
+            answer_id = Some(rendered.id);
+            if state.canaries.sample() {
+                let canary = Canary { protocol, module: module.clone(), answer: answer.clone() };
+                tokio::spawn(replay(state.clone(), canary, uri, headers, body));
+            }
             ([(header::CONTENT_TYPE, rendered.content_type)], rendered.body).into_response()
         }
         _ => {
@@ -251,12 +344,83 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
                 upstream_response: None,
                 upstream_body: None,
                 upstream_response_truncated: false,
+                shadow: routing.shadow.clone(),
             };
             forward(&state, Method::POST, &uri, &headers, body, Some(record)).await
         }
     };
-    set_kasc_headers(response.headers_mut(), &routing, latency_us);
+    set_kasc_headers(response.headers_mut(), &routing, latency_us, answer_id);
     response
+}
+
+/// Credits an `X-Kasc-Outcome` report to the module that gave the answer it names.
+fn record_outcome(state: &AppState, headers: &HeaderMap) {
+    let Some(value) = headers.get(outcome::OUTCOME_HEADER) else { return };
+    let parsed = value.to_str().map_err(|_| "X-Kasc-Outcome is not text".to_string()).and_then(outcome::parse);
+    match parsed {
+        Ok((passed, id)) => match state.ledger.take(&id) {
+            Some(answered) => state.lifecycle.observe_outcome(&answered.module, &answered.fingerprint, passed),
+            None => eprintln!("kascd: X-Kasc-Outcome for unknown or already reported id {id}; ignored"),
+        },
+        Err(error) => eprintln!("kascd: {error}; ignored"),
+    }
+}
+
+/// A HIT to check against the upstream.
+struct Canary {
+    protocol: Protocol,
+    module: String,
+    answer: String,
+}
+
+/// Sends the HIT's original request upstream, with the client's own headers, and records
+/// whether the reply equals the module's answer. Errors and non-2xx replies are no evidence.
+async fn replay(state: Arc<AppState>, canary: Canary, uri: Uri, headers: HeaderMap, body: Bytes) {
+    let Ok(_slot) = state.canary_slots.clone().try_acquire_owned() else {
+        state.stats.canaries_skipped.fetch_add(1, Ordering::Relaxed);
+        return;
+    };
+    state.stats.canaries_sent.fetch_add(1, Ordering::Relaxed);
+    let path = uri.path_and_query().map_or("/", |p| p.as_str());
+    let mut request = state.client.post(format!("{}{path}", state.upstream_url)).body(body);
+    for (name, value) in &headers {
+        let skipped = [header::HOST, header::CONTENT_LENGTH, header::ACCEPT_ENCODING];
+        if forwardable(name) && !skipped.contains(name) && name != outcome::OUTCOME_HEADER {
+            request = request.header(name, value);
+        }
+    }
+    let reply = async {
+        let response = request.header(header::ACCEPT_ENCODING, "identity").send().await.map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("upstream answered {}", response.status()));
+        }
+        let event_stream = body_format(response.headers()).event_stream;
+        let mut bytes = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| e.to_string())?;
+            bytes.extend_from_slice(&chunk[..chunk.len().min(CANARY_REPLY_BYTES - bytes.len())]);
+            if bytes.len() == CANARY_REPLY_BYTES {
+                return Err(format!("reply longer than {CANARY_REPLY_BYTES} bytes"));
+            }
+        }
+        let text = String::from_utf8(bytes).map_err(|_| "reply is not UTF-8".to_string())?;
+        protocol::reply_text(canary.protocol, &text, event_stream).ok_or_else(|| "reply has no text".to_string())
+    }
+    .await;
+    match reply {
+        Ok(reply) => {
+            let agreed = lifecycle::agrees(&canary.answer, &reply);
+            if !agreed {
+                eprintln!(
+                    "kascd: canary disagreed: {} answered {:?}, upstream {:?}",
+                    canary.module, canary.answer, reply
+                );
+            }
+            state.lifecycle.observe_canary(&canary.module, agreed);
+        }
+        Err(error) => eprintln!("kascd: canary for {} gave no evidence: {error}", canary.module),
+    }
 }
 
 /// Parses and routes off the async workers: embedding blocks for milliseconds.
@@ -272,6 +436,7 @@ async fn route_request(
         stage: None,
         embed_us: 0,
         reflex_us: 0,
+        shadow: Vec::new(),
     };
     let conversation = match protocol::parse(protocol, body) {
         Ok(conversation) => conversation,
@@ -331,7 +496,7 @@ fn log_request(protocol: Protocol, routing: &Routing, latency_us: u64) {
     );
 }
 
-fn set_kasc_headers(headers: &mut HeaderMap, routing: &Routing, latency_us: u64) {
+fn set_kasc_headers(headers: &mut HeaderMap, routing: &Routing, latency_us: u64, answer_id: Option<String>) {
     let mut set = |name: &'static str, value: String| {
         if let Ok(value) = HeaderValue::from_str(&value) {
             headers.insert(HeaderName::from_static(name), value);
@@ -351,6 +516,9 @@ fn set_kasc_headers(headers: &mut HeaderMap, routing: &Routing, latency_us: u64)
     if let Some(stage) = routing.stage {
         set("x-kasc-stage", if stage == Stage::FastLane { "0" } else { "1" }.to_string());
     }
+    if let Some(id) = answer_id {
+        set(outcome::ID_HEADER, id);
+    }
 }
 
 async fn pass_through(
@@ -360,6 +528,7 @@ async fn pass_through(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    record_outcome(&state, &headers);
     forward(&state, method, &uri, &headers, body, None).await
 }
 
@@ -456,36 +625,47 @@ async fn health(State(state): State<Arc<AppState>>) -> Json<Value> {
 
 async fn stats(State(state): State<Arc<AppState>>) -> Json<Value> {
     let counts = &state.stats;
+    let registry = state.snapshot();
     Json(json!({
         "hit": counts.hits.load(Ordering::Relaxed),
         "miss": counts.misses.load(Ordering::Relaxed),
         "abstain": counts.abstains.load(Ordering::Relaxed),
-        "modules": state.snapshot().module_names(),
+        "modules": registry.module_names(),
         "p50_hit_latency_us": counts.p50_hit_latency_us(),
         "trace_dropped": state.traces.dropped(),
         "uptime_s": state.started.elapsed().as_secs(),
         "upstream": state.upstream_url,
-        "modules_by_mode": {"active": state.snapshot().module_names().len(), "shadow": 0},
-        "canary_rate": state.canary_rate,
+        "modules_by_mode": {"active": registry.count(Mode::Active), "shadow": registry.count(Mode::Shadow)},
+        "canary_rate": state.canaries.rate(),
+        "canaries_sent": counts.canaries_sent.load(Ordering::Relaxed),
+        "canaries_skipped": counts.canaries_skipped.load(Ordering::Relaxed),
         "compile_enabled": state.compile_enabled,
     }))
 }
 
-/// One row per mounted module: what `kascd modules` prints.
-async fn modules(State(state): State<Arc<AppState>>) -> Json<Value> {
+/// One row per mounted module with its lifecycle evidence: what `kascd modules` prints.
+async fn module_rows(State(state): State<Arc<AppState>>) -> Json<Value> {
     let registry = state.snapshot();
     let rows: Vec<Value> = registry
         .modules()
-        .map(|module| {
-            let counts = state.stats.module_counts(&module.name);
+        .map(|(module, mode)| {
+            let evidence = state.lifecycle.state(&module.name);
+            let evidence = evidence.as_ref();
             json!({
                 "name": module.name,
-                "mode": "active",
+                "mode": lifecycle::mode_name(mode),
+                "scope": module.abi.scope,
                 "route_key": module.abi.route_key,
                 "regime": module.sections["kasc.receipt"]["regime"],
-                "hits": counts.hits,
-                "abstains": counts.abstains,
-                "canary_agreement": null,
+                "since": evidence.map(|e| &e.since),
+                "reason": evidence.map(|e| &e.reason),
+                "hits": evidence.map_or(0, |e| e.hits),
+                "abstains": evidence.map_or(0, |e| e.abstains),
+                "shadow": evidence.map(|e| &e.shadow),
+                "canary_agreement": evidence.and_then(|e| e.canary.agreement()),
+                "canaries": evidence.map_or(0, |e| e.canary.recent.len()),
+                "outcomes": evidence.map(|e| json!({"pass": e.outcomes.pass, "fail": e.outcomes.fail})),
+                "artifact_sha256": module.sha256,
                 "size_bytes": module.file_bytes,
             })
         })
@@ -493,11 +673,19 @@ async fn modules(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({"modules": rows}))
 }
 
-/// Re-reads `--modules-dir` and swaps the registry in one step: new files mount, deleted files
-/// unmount, and requests already in flight finish on the registry they started with.
+/// Re-reads `modules/` and swaps the registry in one step: new files mount, deleted files
+/// unmount, and requests already in flight finish on the registry they started with. Modules
+/// still on disk keep their mode and evidence (lifecycle.rs).
 async fn reload(State(state): State<Arc<AppState>>) -> Response {
-    let (dir, dim) = (state.modules_dir.clone(), state.embedder.dim());
-    let loaded = tokio::task::spawn_blocking(move || Registry::load_dir(&dir, dim)).await;
+    let _mounting = state.mounting.lock().await;
+    let (dir, dim, lifecycle) = (state.modules_dir.clone(), state.embedder.dim(), state.lifecycle.clone());
+    let loaded = tokio::task::spawn_blocking(move || {
+        router::load_dir(&dir, dim).map(|(modules, failures)| {
+            let modes = lifecycle.mount(modules.iter().map(|m| m.metadata()));
+            (Registry::new(modules, &modes), failures)
+        })
+    })
+    .await;
     let (registry, failures) = match loaded {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
@@ -510,11 +698,11 @@ async fn reload(State(state): State<Arc<AppState>>) -> Response {
         }
     };
     let modules = registry.module_names();
-    *state.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
-    state.stats.retain_modules(&modules);
+    let described = describe_modes(&registry);
+    state.swap(registry);
     let failed: Vec<Value> =
         failures.iter().map(|f| json!({"file": f.path.display().to_string(), "error": f.error})).collect();
-    eprintln!("kascd: reloaded {modules:?}; {} file(s) failed to mount", failed.len());
+    eprintln!("kascd: reloaded {described}; {} file(s) failed to mount", failed.len());
     Json(json!({"modules": modules, "failed": failed})).into_response()
 }
 

@@ -9,6 +9,8 @@ mod features;
 mod home;
 mod inspect;
 mod kasc;
+mod lifecycle;
+mod outcome;
 mod protocol;
 mod proxy;
 mod router;
@@ -167,7 +169,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     // The embedder (and ONNX Runtime with it) loads before the async runtime exists, and the
     // listener binds only after both: the first answer from /health means ready.
     let embedder = Arc::new(embed::Embedder::load(&runtime_lib, &embedder_dir, sessions).map_err(|e| e.to_string())?);
-    let (registry, failures) = router::Registry::load_dir(&home.modules_dir(), embedder.dim())
+    let (modules, failures) = router::load_dir(&home.modules_dir(), embedder.dim())
         .map_err(|e| format!("cannot read {}: {e}", home.modules_dir().display()))?;
     for failure in &failures {
         eprintln!("kascd: not mounted {}: {}", failure.path.display(), failure.error);
@@ -181,7 +183,7 @@ fn serve(args: &[String]) -> Result<(), String> {
         daemonized: flags.switch("--daemonized"),
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|e| format!("cannot start the async runtime: {e}"))?;
-    runtime.block_on(proxy::serve(serve_config, embedder, registry))
+    runtime.block_on(proxy::serve(serve_config, embedder, modules))
 }
 
 /// Flags over the saved config, for this run only.

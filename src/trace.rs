@@ -20,6 +20,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::{self, Protocol};
+use crate::router::ShadowAnswer;
 
 pub const CHANNEL_CAPACITY: usize = 1024;
 /// Upstream bytes kept per trace, as received (compressed or not); the client still gets them all.
@@ -49,6 +50,9 @@ pub struct TraceRecord {
     /// The decoded response body (raw SSE when streamed); `null` if it could not be decoded as UTF-8.
     pub upstream_body: Option<String>,
     pub upstream_response_truncated: bool,
+    /// What shadow modules answered; compared with `upstream_response` by the reply hook.
+    #[serde(skip)]
+    pub shadow: Vec<ShadowAnswer>,
 }
 
 /// How to read a captured upstream body: its `Content-Encoding` and whether it is SSE.
@@ -69,6 +73,8 @@ struct PendingTrace {
     response: Option<CapturedResponse>,
 }
 
+pub type ReplyHook = Box<dyn Fn(&TraceRecord) + Send + Sync>;
+
 pub struct TraceObserver {
     sender: mpsc::Sender<PendingTrace>,
     dropped: AtomicU64,
@@ -79,11 +85,12 @@ pub struct TraceObserver {
 
 impl TraceObserver {
     /// Opens `path` for appending (failing now, not on the first trace) and starts the writer.
-    pub async fn start(path: &Path, capacity: usize) -> std::io::Result<Arc<TraceObserver>> {
+    /// `on_reply` sees every record once its reply text is known, before it is written.
+    pub async fn start(path: &Path, capacity: usize, on_reply: ReplyHook) -> std::io::Result<Arc<TraceObserver>> {
         let file = tokio::fs::OpenOptions::new().create(true).append(true).open(path).await?;
         let (sender, receiver) = mpsc::channel(capacity);
         let (stop, stopped) = oneshot::channel();
-        let writer = tokio::spawn(write_records(file, receiver, stopped, path.to_path_buf()));
+        let writer = tokio::spawn(write_records(file, receiver, stopped, path.to_path_buf(), on_reply));
         Ok(Arc::new(TraceObserver {
             sender,
             dropped: AtomicU64::new(0),
@@ -127,6 +134,7 @@ async fn write_records(
     mut receiver: mpsc::Receiver<PendingTrace>,
     mut stop: oneshot::Receiver<()>,
     path: PathBuf,
+    on_reply: ReplyHook,
 ) {
     let mut draining = false;
     loop {
@@ -143,7 +151,9 @@ async fn write_records(
             },
         };
         let Some(pending) = pending else { break };
-        let mut line = serde_json::to_vec(&complete(pending)).expect("trace records are plain JSON");
+        let record = complete(pending);
+        on_reply(&record);
+        let mut line = serde_json::to_vec(&record).expect("trace records are plain JSON");
         line.push(b'\n');
         if let Err(error) = async {
             file.write_all(&line).await?;
@@ -290,6 +300,7 @@ mod tests {
             upstream_response: None,
             upstream_body: None,
             upstream_response_truncated: false,
+            shadow: Vec::new(),
         }
     }
 
@@ -342,7 +353,7 @@ mod tests {
     #[tokio::test]
     async fn close_writes_every_queued_record_then_refuses_more() {
         let path = crate::kasc::tests::scratch_dir("trace-close").join("traces.jsonl");
-        let observer = TraceObserver::start(&path, 16).await.unwrap();
+        let observer = TraceObserver::start(&path, 16, Box::new(|_| {})).await.unwrap();
         for _ in 0..10 {
             observer.record(record(Protocol::Anthropic));
         }

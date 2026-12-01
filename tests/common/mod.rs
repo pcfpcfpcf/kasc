@@ -235,3 +235,72 @@ pub async fn stats(client: &reqwest::Client, base: &str) -> Value {
     let text = client.get(format!("{base}/v1/stats")).send().await.unwrap().text().await.unwrap();
     serde_json::from_str(&text).unwrap()
 }
+
+/// Mock upstream that answers every request at once with `reply` as an Anthropic message.
+pub async fn start_replying_upstream(reply: &str) -> (String, Calls) {
+    async fn answer(State((calls, reply)): State<(Calls, Arc<String>)>, uri: Uri, headers: HeaderMap) -> Response {
+        calls.lock().unwrap().push(Call { path: uri.path().to_string(), headers });
+        let message = json!({"id": "msg_mock", "type": "message", "role": "assistant", "content": [{"type": "text", "text": *reply}], "model": "mock", "stop_reason": "end_turn", "stop_sequence": null, "usage": {"input_tokens": 12, "output_tokens": 2}});
+        Response::builder().header("content-type", "application/json").body(Body::from(message.to_string())).unwrap()
+    }
+    let calls: Calls = Arc::default();
+    let app = Router::new().fallback(answer).with_state((calls.clone(), Arc::new(reply.to_string())));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, calls)
+}
+
+/// Starts `kascd serve` on `home` and a free port; returns the guard and its base URL once up.
+pub async fn serve_kascd(home: &Path, upstream: &str, extra: &[&str]) -> (Kascd, String) {
+    let listen = format!("127.0.0.1:{}", free_port());
+    let child = std::process::Command::new(env!("CARGO_BIN_EXE_kascd"))
+        .args(["serve", "--listen", &listen, "--upstream", upstream, "--home"])
+        .arg(home)
+        .args(extra)
+        .spawn()
+        .expect("kascd binary starts");
+    let kascd = Kascd(child);
+    let base = format!("http://{listen}");
+    wait_until_up(&reqwest::Client::new(), &format!("{base}/health")).await;
+    (kascd, base)
+}
+
+/// SIGTERM, as `kascd stop` sends it, then waits for the process to exit.
+pub fn terminate(kascd: &mut Kascd) {
+    // SAFETY: kill(2) with a pid this test spawned and has not reaped yet.
+    unsafe { libc::kill(kascd.0.id() as libc::pid_t, libc::SIGTERM) };
+    let status = kascd.0.wait().unwrap();
+    assert!(status.success(), "kascd exited with {status} after SIGTERM");
+}
+
+/// A triage ticket on the module's route, with the fields its schema reads.
+pub fn triage_request(ticket: &str) -> Value {
+    let content =
+        json!({"ticket": ticket, "plan": "ENTERPRISE", "open_incidents": 1, "sla_breach_mins": 13}).to_string();
+    json!({"model": "claude-haiku-5-5", "max_tokens": 16, "system": TRIAGE_SYSTEM_PROMPT,
+           "messages": [{"role": "user", "content": content}]})
+}
+
+pub async fn module_rows(client: &reqwest::Client, base: &str) -> Vec<Value> {
+    let text = client.get(format!("{base}/v1/modules")).send().await.unwrap().text().await.unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["modules"].as_array().unwrap().clone()
+}
+
+/// Polls `/v1/modules` until `done` holds for its rows; panics after `TRACE_TIMEOUT`.
+pub async fn wait_for_modules(
+    client: &reqwest::Client,
+    base: &str,
+    what: &str,
+    done: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let deadline = Instant::now() + TRACE_TIMEOUT;
+    loop {
+        let rows = module_rows(client, base).await;
+        if done(&rows) {
+            return rows;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}; modules now {rows:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

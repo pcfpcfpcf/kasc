@@ -339,8 +339,8 @@ def scenario_1_hybrid_hits(client, upstream):
         ("anthropic SSE, fields in X-Kasc-Meta",
          client.anthropic(TRIAGE_SYSTEM, P1_TICKET, stream=True, headers={"x-kasc-meta": json.dumps(P1_META)}),
          "anthropic", "P1_URGENT", "0"),
-        ("openai JSON, no system prompt (Stage 1)",
-         client.openai(None, P0_TICKET, headers={"x-kasc-meta": json.dumps(P0_META)}), "openai", "P0_PAGE", "1"),
+        ("openai JSON, system message, X-Kasc-Meta",
+         client.openai(TRIAGE_SYSTEM, P0_TICKET, headers={"x-kasc-meta": json.dumps(P0_META)}), "openai", "P0_PAGE", "0"),
     ]
     for label, reply, protocol, expected, stage in cases:
         answer = reply.text(protocol)
@@ -350,6 +350,13 @@ def scenario_1_hybrid_hits(client, upstream):
         check(int(reply.headers["x-kasc-reflex-us"]) < 1000, f"{label}: reflex took >= 1 ms")
     check(upstream.count() == before, "a HIT must not call the upstream")
     say(f"   upstream calls during scenario 1: {upstream.count() - before}")
+    # Route isolation: the same ticket under no system prompt is another route, so the module
+    # never sees it and the upstream answers.
+    isolated = client.openai(None, P0_TICKET, headers={"x-kasc-meta": json.dumps(P0_META)})
+    check(isolated.kasc == "MISS" and isolated.headers.get("x-kasc-reason") == "no module for this route",
+          f"another route must not reach the module: {isolated.kasc} {isolated.headers.get('x-kasc-reason')!r}")
+    say(f"   same ticket, no system prompt: {isolated.kasc} reason={isolated.headers.get('x-kasc-reason')!r} "
+        f"(route-scoped)")
 
 
 def scenario_2_pass_through(client, upstream, env):
@@ -429,11 +436,11 @@ def scenario_4_ridge(client, upstream, env):
         send = client.anthropic if index % 2 == 0 else client.openai
         reply = send(HOME_SYSTEM, text, stream=index % 3 == 0, headers={"accept-encoding": "gzip"})
         statuses.append(reply.kasc)
-        check(reply.kasc in ("MISS", "ABSTAIN") and reply.text("anthropic" if index % 2 == 0 else "openai") == label,
+        check(reply.kasc == "MISS" and reply.text("anthropic" if index % 2 == 0 else "openai") == label,
               f"training request {text!r} should go upstream and come back {label!r}")
     check(upstream.count() == before + 30, "every training request must reach the upstream once")
-    say(f"   30 requests upstream: {statuses.count('MISS')} MISS, {statuses.count('ABSTAIN')} ABSTAIN "
-        f"(ABSTAIN = the scenario-3 module looked at them in Stage 1 and declined)")
+    say(f"   30 requests upstream: {statuses.count('MISS')} MISS (no module on this route; the "
+        f"scenario-1 and scenario-3 modules never see it)")
     read_traces(env["traces"], client.statuses.count("MISS") + client.statuses.count("ABSTAIN"))
 
     path = build_module(env, "ridge")
@@ -518,7 +525,8 @@ def start_kascd(env):
     log = open(env["work"] / "kascd.log", "w")
     process = subprocess.Popen(
         [str(KASCD), "serve", "--home", str(env["work"]), "--listen", f"127.0.0.1:{env['port']}",
-         "--upstream", env["upstream_url"], "--embedder-dir", str(env["embedder"])],
+         "--upstream", env["upstream_url"], "--embedder-dir", str(env["embedder"]),
+         "--canary-rate", "0"],  # no canaries: the scenarios count upstream calls
         env={**os.environ, "ORT_DYLIB_PATH": str(ORT_LIBRARY)}, stdout=log, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while time.monotonic() < deadline:
