@@ -1,0 +1,3 @@
+# `cargo run` / `cargo test` load the ONNX Runtime fetched by scripts/fetch_onnxruntime.sh.
+[env]
+ORT_DYLIB_PATH = { value = "vendor/onnxruntime/libonnxruntime.so", relative = true }

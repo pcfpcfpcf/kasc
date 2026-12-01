@@ -1,0 +1,413 @@
+//! The `.kasc` artifact: a SafeTensors file whose `__metadata__` carries `kasc.abi`,
+//! `kasc.router` and `kasc.receipt`, and whose tensors hold a clipped-ReLU dense stack plus the
+//! router's centroid and Stage 2 gate. See docs/KASC_FORMAT.md for the contract.
+//!
+//! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate followed by
+//! the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module is for.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use half::f16;
+use safetensors::{Dtype, SafeTensors};
+use serde::Deserialize;
+use serde_json::Value;
+
+pub const FORMAT_VERSION: &str = "kasc/0";
+const SUPPORTED_RUNNER: &str = "clipped_relu_mlp";
+const METADATA_SECTIONS: [&str; 3] = ["kasc.abi", "kasc.router", "kasc.receipt"];
+const INPUT_SCALE: &str = "input_scale";
+const INPUT_SHIFT: &str = "input_shift";
+
+#[derive(Debug)]
+pub enum KascError {
+    Io(PathBuf, std::io::Error),
+    Format(String),
+}
+
+impl std::fmt::Display for KascError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            KascError::Io(path, e) => write!(f, "cannot read {}: {e}", path.display()),
+            KascError::Format(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for KascError {}
+
+fn format_error(msg: impl Into<String>) -> KascError {
+    KascError::Format(msg.into())
+}
+
+/// `kasc.abi`: what the module consumes and produces. Unknown keys are kept in `Kasc::sections`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Abi {
+    pub format: String,
+    pub runner: String,
+    pub num_layers: usize,
+    pub embedder: EmbedderSpec,
+    pub output_columns: Vec<String>,
+    pub decision_columns: usize,
+    pub abstain_index: usize,
+    pub decide_min: f32,
+    pub storage: String,
+    /// Stage 0 key (see `router::route_key`); absent when the module owns no fixed prompt.
+    pub route_key: Option<String>,
+    #[serde(default)]
+    pub input_schema: InputSchema,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EmbedderSpec {
+    pub name: String,
+    pub dim: usize,
+    pub pooling: String,
+    pub normalize: bool,
+}
+
+/// Request fields that fill `x` after the embedding columns, in column order.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct InputSchema {
+    /// Key holding the text when the user message is a JSON object; otherwise the whole message is the text.
+    pub text_field: Option<String>,
+    #[serde(default)]
+    pub fields: Vec<FieldSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct FieldSpec {
+    pub name: String,
+    #[serde(flatten)]
+    pub encoding: Encoding,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "encoding", rename_all = "snake_case")]
+pub enum Encoding {
+    /// A string that must be one of `values`; fills `values.len()` columns.
+    OneHot { values: Vec<String> },
+    /// A JSON number; fills one column, unscaled (scaling lives in `input_scale`).
+    Number,
+}
+
+impl Encoding {
+    pub fn width(&self) -> usize {
+        match self {
+            Encoding::OneHot { values } => values.len(),
+            Encoding::Number => 1,
+        }
+    }
+}
+
+/// Dense layer, row-major (rows = inputs, cols = outputs), dequantised to f32.
+pub struct Layer {
+    pub rows: usize,
+    pub cols: usize,
+    weights: Vec<f32>,
+    bias: Vec<f32>,
+}
+
+/// One tensor as stored on disk, for `kascd inspect`.
+pub struct TensorSummary {
+    pub name: String,
+    pub dtype: String,
+    pub shape: Vec<usize>,
+}
+
+/// A loaded module: parsed ABI plus everything the hot path needs, already in f32.
+pub struct Kasc {
+    pub name: String,
+    pub file_bytes: usize,
+    pub abi: Abi,
+    /// Raw `kasc.abi`, `kasc.router`, `kasc.receipt` JSON.
+    pub sections: BTreeMap<String, Value>,
+    pub tensors: Vec<TensorSummary>,
+    /// Stage 1 centroid over the embedding columns only.
+    pub centroid: Vec<f32>,
+    input_scale: Vec<f32>,
+    input_shift: Vec<f32>,
+    layers: Vec<Layer>,
+    gate_u: Vec<f32>,
+    gate_tau: f32,
+}
+
+/// Outcome of one forward pass. `confidence` is the winning decision column, in [0, 1].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Verdict {
+    Answer {
+        column: usize,
+        confidence: f32,
+    },
+    /// Stage 2 gate closed: the input is outside the module's domain.
+    OutOfDomain,
+    /// Gate open, but no decision column reached `decide_min` or the module chose ABSTAIN.
+    LowMargin,
+}
+
+fn to_f32(st: &SafeTensors, name: &str) -> Result<(Vec<usize>, Vec<f32>), KascError> {
+    let view = st.tensor(name).map_err(|e| format_error(format!("tensor {name}: {e}")))?;
+    let bytes = view.data();
+    let values = match view.dtype() {
+        Dtype::F32 => bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+        Dtype::F16 => bytes.as_chunks::<2>().0.iter().map(|c| f16::from_le_bytes(*c).to_f32()).collect(),
+        Dtype::I8 => bytes.iter().map(|&b| b as i8 as f32).collect(),
+        other => return Err(format_error(format!("tensor {name}: expected F32, F16 or I8, got {other:?}"))),
+    };
+    Ok((view.shape().to_vec(), values))
+}
+
+/// Weight `w{i}` as f32; INT8 weights are multiplied by their per-output-column `w{i}.scale`.
+fn load_layer(st: &SafeTensors, index: usize) -> Result<Layer, KascError> {
+    let name = format!("w{index}");
+    let (shape, mut weights) = to_f32(st, &name)?;
+    let [rows, cols] = shape[..] else {
+        return Err(format_error(format!("{name}: expected a 2-D weight, got shape {shape:?}")));
+    };
+    let quantised = st.tensor(&name).map(|v| v.dtype() == Dtype::I8).unwrap_or(false);
+    if quantised {
+        let (_, scale) = to_f32(st, &format!("{name}.scale"))?;
+        if scale.len() != cols {
+            return Err(format_error(format!("{name}.scale: expected {cols} column scales, got {}", scale.len())));
+        }
+        for (i, value) in weights.iter_mut().enumerate() {
+            *value *= scale[i % cols];
+        }
+    }
+    let (_, bias) = to_f32(st, &format!("b{index}"))?;
+    if bias.len() != cols {
+        return Err(format_error(format!("b{index}: expected {cols} values, got {}", bias.len())));
+    }
+    Ok(Layer { rows, cols, weights, bias })
+}
+
+fn read_sections(bytes: &[u8]) -> Result<BTreeMap<String, Value>, KascError> {
+    let (_, metadata) = SafeTensors::read_metadata(bytes).map_err(|e| format_error(format!("header: {e}")))?;
+    let raw = metadata.metadata().as_ref().ok_or_else(|| format_error("no __metadata__; expected kasc.abi"))?;
+    let mut sections = BTreeMap::new();
+    for key in METADATA_SECTIONS {
+        let text = raw.get(key).ok_or_else(|| format_error(format!("__metadata__ has no {key}")))?;
+        let json = serde_json::from_str(text).map_err(|e| format_error(format!("{key}: {e}")))?;
+        sections.insert(key.to_string(), json);
+    }
+    Ok(sections)
+}
+
+fn router_tensor_name<'a>(router: &'a Value, stage: &str, key: &str) -> Result<&'a str, KascError> {
+    router[stage][key].as_str().ok_or_else(|| format_error(format!("kasc.router: missing {stage}.{key}")))
+}
+
+fn check_abi(abi: &Abi) -> Result<(), KascError> {
+    if abi.format != FORMAT_VERSION {
+        return Err(format_error(format!("kasc.abi.format: expected {FORMAT_VERSION}, got {}", abi.format)));
+    }
+    if abi.runner != SUPPORTED_RUNNER {
+        return Err(format_error(format!("kasc.abi.runner: expected {SUPPORTED_RUNNER}, got {}", abi.runner)));
+    }
+    if abi.decision_columns > abi.output_columns.len() || abi.abstain_index >= abi.decision_columns {
+        return Err(format_error(format!(
+            "kasc.abi: need abstain_index < decision_columns <= {} output columns",
+            abi.output_columns.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Reads and validates one `.kasc` file. The module name is the file name without `.kasc`.
+pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
+    let bytes = std::fs::read(path).map_err(|e| KascError::Io(path.into(), e))?;
+    let sections = read_sections(&bytes)?;
+    let abi: Abi =
+        serde_json::from_value(sections["kasc.abi"].clone()).map_err(|e| format_error(format!("kasc.abi: {e}")))?;
+    check_abi(&abi)?;
+    let st = SafeTensors::deserialize(&bytes).map_err(|e| format_error(format!("{}: {e}", path.display())))?;
+
+    let layers = (0..abi.num_layers).map(|i| load_layer(&st, i)).collect::<Result<Vec<_>, _>>()?;
+    let router = &sections["kasc.router"];
+    let (_, gate_u) = to_f32(&st, router_tensor_name(router, "stage2", "u")?)?;
+    let (_, tau) = to_f32(&st, router_tensor_name(router, "stage2", "tau")?)?;
+    let (_, centroid) = to_f32(&st, router_tensor_name(router, "stage1", "centroid")?)?;
+    let (_, input_scale) = to_f32(&st, INPUT_SCALE)?;
+    let (_, input_shift) = to_f32(&st, INPUT_SHIFT)?;
+
+    let width = input_scale.len();
+    let schema_width = abi.embedder.dim + abi.input_schema.fields.iter().map(|f| f.encoding.width()).sum::<usize>();
+    if schema_width != width {
+        return Err(format_error(format!(
+            "input width {width} != embedder dim {} + input_schema columns {}",
+            abi.embedder.dim,
+            schema_width - abi.embedder.dim
+        )));
+    }
+    let widths_agree = [gate_u.len(), input_shift.len(), centroid.len(), layers.first().map_or(0, |l| l.rows)]
+        .iter()
+        .all(|&w| w == width);
+    if !widths_agree || tau.len() != 1 {
+        return Err(format_error(
+            "router u, centroid, input_scale/shift and w0 must share the input width; tau must be one value",
+        ));
+    }
+    if layers.windows(2).any(|pair| pair[0].cols != pair[1].rows) {
+        return Err(format_error("consecutive layers disagree on their shared width"));
+    }
+    if layers.last().map_or(0, |l| l.cols) != abi.output_columns.len() {
+        return Err(format_error("last layer width != kasc.abi.output_columns"));
+    }
+
+    let mut tensors: Vec<TensorSummary> = st
+        .tensors()
+        .into_iter()
+        .map(|(name, view)| TensorSummary { name, dtype: format!("{:?}", view.dtype()), shape: view.shape().to_vec() })
+        .collect();
+    tensors.sort_by(|a, b| a.name.cmp(&b.name));
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().trim_end_matches(".kasc").to_string();
+    Ok(Kasc {
+        name,
+        file_bytes: bytes.len(),
+        centroid: centroid[..abi.embedder.dim].to_vec(),
+        abi,
+        sections,
+        tensors,
+        input_scale,
+        input_shift,
+        layers,
+        gate_u,
+        gate_tau: tau[0],
+    })
+}
+
+impl Kasc {
+    pub fn input_width(&self) -> usize {
+        self.input_scale.len()
+    }
+
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers
+    }
+
+    /// Stage 2 gate g(x) = max(0, u.x - tau): the module answers only when this is positive.
+    pub fn gate_margin(&self, x: &[f32]) -> f32 {
+        dot(&self.gate_u, x) - self.gate_tau
+    }
+
+    /// Stage 2 gate, then the generic dense loop over the decision columns.
+    pub fn decide(&self, x: &[f32]) -> Verdict {
+        if self.gate_margin(x) <= 0.0 {
+            return Verdict::OutOfDomain;
+        }
+        let out = self.run_kasc(x);
+        let (column, confidence) = out[..self.abi.decision_columns]
+            .iter()
+            .enumerate()
+            .fold((0, f32::MIN), |best, (i, &v)| if v > best.1 { (i, v) } else { best });
+        if confidence < self.abi.decide_min || column == self.abi.abstain_index {
+            return Verdict::LowMargin;
+        }
+        Verdict::Answer { column, confidence }
+    }
+
+    /// `h = clip(h W_i + b_i, 0, 1)` over every layer; returns all output columns.
+    fn run_kasc(&self, x: &[f32]) -> Vec<f32> {
+        let mut h: Vec<f32> =
+            x.iter().zip(&self.input_scale).zip(&self.input_shift).map(|((v, s), b)| v * s + b).collect();
+        for layer in &self.layers {
+            let mut next = layer.bias.clone();
+            for (row, &hv) in h.iter().enumerate() {
+                if hv == 0.0 {
+                    continue;
+                }
+                let weights = &layer.weights[row * layer.cols..(row + 1) * layer.cols];
+                for (acc, &wv) in next.iter_mut().zip(weights) {
+                    *acc += hv * wv;
+                }
+            }
+            for v in next.iter_mut() {
+                *v = v.clamp(0.0, 1.0);
+            }
+            h = next;
+        }
+        h
+    }
+}
+
+pub fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use safetensors::tensor::TensorView;
+    use serde_json::json;
+
+    /// A 2-input module: embedding dim 1 plus one `number` field. One INT8 layer computes
+    /// [A, B, ABSTAIN] = [x0 - 0.3, x1, 0]; the gate opens when the embedding x0 exceeds 0.5.
+    pub fn write_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
+        write_kasc_with_embed_dim(dir, name, 1)
+    }
+
+    fn write_kasc_with_embed_dim(dir: &Path, name: &str, embed_dim: usize) -> PathBuf {
+        let abi = json!({
+            "format": FORMAT_VERSION, "runner": SUPPORTED_RUNNER, "num_layers": 1,
+            "embedder": {"name": "test", "dim": embed_dim, "pooling": "cls", "normalize": true},
+            "output_columns": ["A", "B", "ABSTAIN"], "decision_columns": 3, "abstain_index": 2,
+            "decide_min": 0.5, "storage": "int8", "route_key": "sha256:test",
+            "input_schema": {"fields": [{"name": "n", "encoding": "number"}]},
+        });
+        let router = json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}});
+        let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        // w0 = [[1, 0, 0], [0, 1, 0]] stored as INT8 with column scales [0.5, 0.5, 1].
+        let w0: Vec<u8> = [2i8, 0, 0, 0, 2, 0].iter().map(|&v| v as u8).collect();
+        let tensors = [
+            ("w0", Dtype::I8, vec![2, 3], w0),
+            ("w0.scale", Dtype::F32, vec![3], f32s(&[0.5, 0.5, 1.0])),
+            ("b0", Dtype::F32, vec![3], f32s(&[-0.3, 0.0, 0.0])),
+            ("input_scale", Dtype::F32, vec![2], f32s(&[1.0, 1.0])),
+            ("input_shift", Dtype::F32, vec![2], f32s(&[0.0, 0.0])),
+            ("c", Dtype::F32, vec![1, 2], f32s(&[1.0, 0.0])),
+            ("u", Dtype::F32, vec![1, 2], f32s(&[1.0, 0.0])),
+            ("tau", Dtype::F32, vec![1], f32s(&[0.5])),
+        ];
+        let views: Vec<(&str, TensorView)> =
+            tensors.iter().map(|(n, d, s, b)| (*n, TensorView::new(*d, s.clone(), b).unwrap())).collect();
+        let metadata = std::collections::HashMap::from([
+            ("kasc.abi".to_string(), abi.to_string()),
+            ("kasc.router".to_string(), router.to_string()),
+            ("kasc.receipt".to_string(), "{}".to_string()),
+        ]);
+        let path = dir.join(format!("{name}.kasc"));
+        safetensors::serialize_to_file(views, Some(metadata), &path).unwrap();
+        path
+    }
+
+    pub fn scratch_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kascd-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn int8_weights_are_dequantised_and_gate_and_margin_apply() {
+        let dir = scratch_dir("kasc");
+        let module = load_kasc(&write_tiny_kasc(&dir, "tiny")).unwrap();
+        assert_eq!(module.name, "tiny");
+        assert_eq!(module.input_width(), 2);
+        let answer = |x: &[f32]| match module.decide(x) {
+            Verdict::Answer { column, confidence } => Some((column, (confidence * 100.0).round() / 100.0)),
+            _ => None,
+        };
+        assert_eq!(answer(&[0.9, 0.2]), Some((0, 0.6)));
+        assert_eq!(answer(&[0.6, 0.8]), Some((1, 0.8)));
+        assert_eq!(module.decide(&[0.6, 0.1]), Verdict::LowMargin);
+        assert_eq!(module.decide(&[0.4, 0.9]), Verdict::OutOfDomain);
+    }
+
+    #[test]
+    fn mismatched_schema_width_is_rejected() {
+        let dir = scratch_dir("kasc-width");
+        let path = write_kasc_with_embed_dim(&dir, "wide", 2);
+        let error = load_kasc(&path).err().expect("width mismatch must fail");
+        assert!(error.to_string().contains("input width 2 != embedder dim 2"), "{error}");
+    }
+}

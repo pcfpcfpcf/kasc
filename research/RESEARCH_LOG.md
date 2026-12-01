@@ -10,16 +10,18 @@ Task: classify support tickets into `P0_PAGE / P1_URGENT / P2_NORMAL / SPAM_CLOS
 - `sla_policy.py`: the policy as code (`apply_policy`, `consistent_severities`). Rules by priority: spam, P0, P1, P2.
 - `ticket_dataset.py`: deterministic data (`make_dataset(seed=0)`): 1,000 compile traces, 500 held-out tickets, 200 OOD prompts. Scenario pools are split 65/35 so held-out incidents are really unseen; half the tickets are composed (component x failure mode).
 - `compile_text_kasc.py`: the compiler plus Gates 1-5. Writes `ticket_triage{,.fp16,.int8}.kasc` and `eval_inputs.bin`.
-- `kasc_run_rs/`: Gate 6 runner (Rust: `safetensors` 0.8, `half`, `serde_json`).
+- Gate 6 runner: `kascd bench` in the root crate (was `research/kasc_run_rs/`, promoted to `src/kasc.rs` + `src/bench.rs`).
 - `wsp_policy_circuit.py`, `wsp_hybrid_kasc.py`: earlier attempts (see below). The hybrid file supplies `quantize_int8` and `run_kasc`.
 
 **Run**
 ```
 python research/compile_text_kasc.py            # gates 1-5, writes artifacts
-cd research/kasc_run_rs && cargo build --release
-./target/release/kasc_run ../ticket_triage.int8.kasc ../eval_inputs.bin   # gate 6
+cargo build --release
+./target/release/kascd bench research/ticket_triage.int8.kasc research/eval_inputs.bin   # gate 6
 ```
-Generated `*.kasc`, `eval_inputs.bin`, `target/` are git-ignored.
+Generated `*.kasc` and `eval_inputs.bin` are git-ignored.
+
+The ABI also carries `route_key` (Stage 0 hash of `TRIAGE_SYSTEM_PROMPT`) and `input_schema` (how kascd fills the five meta columns from a request); see docs/KASC_FORMAT.md. Adding them left the tensor payload byte-identical.
 
 **Design**
 - Input `[bge embedding(768), plan one-hot(3), open_incidents/16, sla_breach_mins/128]`.

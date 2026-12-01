@@ -2,3 +2,5 @@ __pycache__/
 *.kasc
 research/eval_inputs.bin
 research/kasc_run_rs/target/
+/target/
+/vendor/
