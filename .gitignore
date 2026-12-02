@@ -20,3 +20,6 @@ traces.jsonl
 libonnxruntime*.so*
 libonnxruntime*.dylib
 onnxruntime*.dll
+
+# Experiment downloads and embeddings (reproducible from pinned sources)
+/experiments/.cache/

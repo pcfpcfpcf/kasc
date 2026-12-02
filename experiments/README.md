@@ -1,0 +1,40 @@
+# Experiments
+
+Offline experiments for kascd v2: which router and which module generation earn their place before any of it reaches the Rust runtime. The design and the pre-registered hypotheses are in [docs/V2_PROPOSAL.md](../docs/V2_PROPOSAL.md) (section 7); results and their interpretation go in [research/RESEARCH_LOG.md](../research/RESEARCH_LOG.md).
+
+Every arm builds its modules with the compiler's own code (`scripts/kasc_build.py`, `scripts/kasc_compile_worker.py`) and scores the INT8 tensors kascd would load. The tests pin the experiment code to the compiler where they overlap.
+
+## Run
+
+After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
+
+```sh
+.venv/bin/python -m unittest discover -s experiments/tests -t .   # the bench's own tests
+.venv/bin/python -m experiments.r1_router                          # R1; writes experiments/results/r1_router.json
+```
+
+The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
+
+## Layout
+
+| Path | Responsibility |
+|---|---|
+| `paths.py` | Repository paths; the one place the compiler's scripts become importable |
+| `datasets.py` | Pinned public datasets (URL + sha256) as one `Dataset` shape: text, upstream reply, domain, split |
+| `embeddings.py` | The compiler's embedder with an on-disk cache keyed by model snapshot and texts |
+| `splits.py` | Seeded, stratified compile subsamples and tune / certify / test roles |
+| `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules |
+| `modules.py` | `embed_head` modules as kascd builds and serves them; v1's library routing |
+| `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") |
+| `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
+| `report.py` | Run records: environment, intervals across seeds, result files |
+| `r1_router.py` | R1: router and structure factorial |
+| `tests/` | Unit tests for all of the above |
+| `results/` | One JSON per run, committed as the evidence behind the research log |
+
+## Rules
+
+- Hypotheses, arms and thresholds are written in the proposal before a run. Changes made after any run are dated and labelled there, and the arms they add are reported as exploratory.
+- A result file records the git commit and whether the tree was dirty. Numbers quoted in the research log come from a clean tree.
+- The certify split is used once per arm; tuning uses the tune split; every metric comes from the test split.
+- Datasets are downloaded from pinned sources and never committed: CLINC150 (CC BY 3.0), BANKING77 (CC BY 4.0), MASSIVE (CC BY 4.0).

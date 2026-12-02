@@ -249,6 +249,11 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - *correctness router*: one-vs-all ridge on c_k, Learn-then-Test on p_k*.
 - *Hypothesis:* certified arms hold their ε on the test set; the correctness router reaches ≥ 10 points more certified coverage than certified score at 10 per class; library beats flat only together with the router.
 - *Decision:* adopt the router if it wins on both datasets. Keep the flat structure unless the library wins by ≥ 5 points.
+- *Amendments after the one-seed smoke run, before the five-seed run (2026-12-02):*
+  1. **Module λ by exact leave-one-out.** v1's leave-one-cluster-out λ collapses on routes with many intents: its 10 clusters hold whole intents, so the held-out folds reward shrinking every output (λ = 31.6 to 100, top scores about 0.06, never above `decide_min`). Every arm now uses exact leave-one-out, and *v1_shipped* arms keep v1's rule to measure the bug.
+  2. **Exploratory arm *router_joint*.** The pre-registered router reads only the embedding, and it ranked errors poorly (AUC 0.79 against 0.92 for the module's own top score). *router_joint* also reads each module's confidence (top score, margin, gate margin). It is reported as exploratory, and the pre-registered hypotheses stay as written.
+  3. **Learn-then-Test starts where the tune split predicts a pass** (after the five-seed dry run, before the reported run). The walk began at the strictest threshold that could ever pass, about 149 answers on the certify split, so its first step needed zero errors there. A region with a true 1% error rate passes that step only 22% of the time, and fixed-sequence testing stops at the first failure. The dry run certified far below what the test labels show was reachable: 11% against 65% on CLINC150 for flat/certified. The walk now starts at the threshold whose tune counts, scaled to the certify size, predict the tightest bound. Router arms score their own tune rows by leave-one-out. The order is still fixed without the certify split, so the guarantee is unchanged. This applies to every scored arm alike.
+
 | ID | Question | Arms | Hypothesis | Decision |
 |---|---|---|---|---|
 | R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
