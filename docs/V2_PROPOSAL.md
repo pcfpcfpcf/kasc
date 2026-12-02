@@ -1,0 +1,326 @@
+# kascd v2 proposal: a generated router over a growing module library
+
+Status: **in progress on branch `v2`** (2026-12-02). Covers the router and module generation, plus one infrastructure item the maintainer asked for: macOS support (step 0). The daemon, lifecycle plumbing and packaging otherwise stay as in v1.0.0 (docs/V1_DESIGN.md) until a later iteration.
+
+**Principle:** the router is a model the compiler generates. It predicts which module, if any, will agree with the upstream on a request, and every local answer it allows has a certified error rate.
+
+## Summary
+
+v2 makes four bets. Each comes with an experiment (section 7) that can prove it wrong before any Rust changes.
+
+1. **The router is a generated classifier over the route's modules plus UPSTREAM.** It is trained on whether each module agreed with the upstream on logged traffic, which makes it a learning-to-defer router with several cheap experts. It uses one closed-form head per module: adding a module adds a column and leaves every other column unchanged, and regenerating the router costs one linear solve.
+2. **Certified thresholds replace hand-set constants.** Today those constants are `decide_min` 0.5, cosine 0.96, the 2nd-percentile τ and the 25/25 shadow rule. v2 deploys a threshold only when an exact binomial bound shows the error rate among answered requests is at most ε.
+3. **Modules split into learned perception and programmed policy.**
+   - Perception (text to latent classes) is fitted in closed form and can be shared across routes.
+   - For policy, the LLM writes a decision table, a deterministic compiler turns it into weights, and the INT8 network is checked against the table.
+   - Chaining two modules means composing them at compile time into one network.
+4. **Modules are not merged into one model.** They already share the expensive part, the encoder. The heads stay separate, so each keeps its own certificate and rollback. Packing heads together gains nothing at current sizes, and a flat joint head is tested as an arm, not assumed.
+
+Experiments run offline in Python on cached embeddings. Finalists are then checked live with the benchmark harness. Both work on Linux and macOS (7.0).
+
+## 1. Where v1.0.0 stands
+
+### Router (`src/router.rs`)
+- **Eligibility:** the Stage 0 hash is now a hard rule. A request's candidates are the active modules on its route plus `scope: "global"` modules, and other routes never see it. This fixed v0's cross-route leak.
+- **Ranking:** with exactly one route module and no global ones, that module decides alone. Otherwise the candidates are ranked by cosine to their centroids, the top 4 are kept, and the first module that answers wins.
+- **Decision:** each module decides alone, using its gate `u·x − τ > 0` and then argmax ≥ `decide_min`. No decision is made jointly across candidates.
+- **Shadow modules** run only when no active module answered.
+
+### Generation (`src/compiler.rs`, `scripts/kasc_compile_worker.py`)
+- **Triggers:**
+  - *cold*: one request (case and whitespace folded) answered alike at least 3 times;
+  - *full*: at least 20 traces, with at least 2 replies that each recur at least 4 times.
+- **Cold path:** one prototype column per repeated request, firing at cosine ≥ 0.96. It has no held-out data.
+- **Full path:**
+  - An optional LLM spec chooses the template, `label_map`, critical outputs, input schema and a WSP script, through four backends.
+  - Templates: `embed_head` (ridge with λ by leave-one-cluster-out), `exact_wsp` and `hybrid`.
+  - LLM-written WSP scripts emit weights directly, inside a sandbox that runs only on Linux.
+- **Reality Gate:**
+  - held-out agreement ≥ 0.93
+  - coverage ≥ 0.50
+  - OOD abstention ≥ 0.95
+  - INT8 parity ≥ 0.99
+  - |ΔNLL| ≤ 0.02
+  - critical error < 0.005
+- **After the gate:** a module is promoted from shadow at n ≥ 25 with ≥ 99% agreement and no critical miss. 2% of HITs are canaried.
+
+### Benchmark branch (`origin/benchmark`, `cbcf509`, work in progress, not merged)
+It adds four things:
+- a learned ABSTAIN column fitted on open-ended traces;
+- `text_classes` for `hybrid`, which recovers a latent text class by running the policy backwards;
+- false-negative-only critical errors;
+- a harness with three benchmarks.
+
+The commit says the ticket triage critical-error definition changed after those results were seen. Treat the numbers below as a baseline, not as certified results.
+
+| Benchmark | Template | Result as recorded |
+|---|---|---|
+| ticket_triage | `hybrid` + latent severity | 17.9 KB, promoted 25/25. On 400 recurring probes: coverage 71.8%, 4 errors in 287 answers (98.6%). Novel slice: coverage 63%, 97.9%. OOD abstention 99.5%. Critical misses 3/244 (1.2%) fail the 0.5% gate. |
+| guardrail | `embed_head` | Refused at compile: agreement 91.9%, OOD abstention 41.7% on obfuscated prompts, critical error 4.8% |
+| claude_router | `embed_head` | Written; no receipt |
+
+### What v1's evidence certifies
+These are exact one-sided 95% Clopper–Pearson bounds, computed from the numbers above:
+- **Shadow promotion** at 25/25 shows agreement ≥ 88.7%, not 99%.
+- **Ticket triage:**
+  - selective risk ≤ 3.2% (4/287);
+  - critical-miss rate ≤ 3.2% (3/244);
+  - the compile-time gate saw 90 answered held-out requests with no error, which shows agreement ≥ 96.7%.
+- **Sample sizes:** certifying error ≤ ε among answered requests takes 59 clean examples at 5%, 149 at 2% and 299 at 1%. With one disagreement, 2% takes 236.
+
+## 2. Problems v2 solves
+
+| # | Problem | Evidence |
+|---|---|---|
+| P1 | No joint decision. Each candidate gates itself and the first to answer wins, so scores are never compared across modules. | Combining "OOD gate OR low score" is the naive rule that Narasimhan et al. (ICLR 2024) show is inadequate. |
+| P2 | The domain gate assumes a narrow domain. A guardrail sees every kind of prompt, so "in domain" is the wrong question; "will the module be right" is the right one. | Guardrail OOD abstention 41.7%. OOD rejection is not learnable from in-domain data alone (Franc et al. 2024). |
+| P3 | Thresholds are constants nobody has calibrated. | Section 1: 25/25 certifies only 88.7%. |
+| P4 | Every route learns perception from scratch and needs 20+ traces. Shared concepts (severity, intent, language) are relearned per route. | The ticket policy is stated in full in its system prompt; only the severity perception needs data. |
+| P5 | LLM-written WSP scripts emit weights, and nothing checks the weights implement the intended rule. Inputs inside a step unit's ramp leak fractional values into the logic: `clip(2·0.5 + 2 − 2.5) = 0.5`. | 2026 preprints: models wrote correct policy code a generation before correct weights (Goworek et al.; Lehmann). |
+| P6 | Critical misses come from perception, and nothing controls them per class. | All 3 ticket critical misses are P0 tickets answered with a lower label (P1_URGENT or SPAM_CLOSE). |
+| P7 | Once a module is active, its route logs only the requests it declined. Errors on HITs show only through 2% canaries, whose sampling rate is not logged. A router trained on logs inherits this bias. | The selective-labels problem (Lakkaraju et al. 2017). |
+| P8 | One route can hold many sub-tasks. An agent harness sends many kinds of request under one system prompt, but v1 compiles one module per route and expects a single reply set. | `bench_claude_router` mixes 4 intents with 12% prose. |
+
+## 3. The v2 router
+
+### 3.1 What it predicts
+Take a request x on a route with eligible modules m₁…m_K. Let c_k(x) = 1 when module k answers x and its answer equals the upstream reply. For each k, the router estimates p_k(x) = P(c_k = 1 | x). It picks k* = argmax p_k and answers locally only when p_{k*}(x) ≥ λ*, a certified threshold. Otherwise the request goes upstream.
+
+This is learning to defer with several experts. The modules are cheap experts that can be wrong, and the upstream is the expensive expert the system defers to (Mozannar & Sontag, ICML 2020). A one-vs-all formulation gives calibrated per-expert correctness (Verma & Nalisnick, ICML 2022), and it is what makes exact incremental updates possible (3.3). With one module on a route, the router is a learned selector; with several, it also chooses between them.
+
+The router asks "will this module be right?" instead of "is this in the module's domain?". That one change addresses P1, P2 and part of P6.
+
+### 3.2 Data flow
+```
+request ─► Stage 0: route_key hash ─► eligible = route modules ∪ global modules     (unchanged, exact)
+        ─► embed the user text once
+        ─► router r(x) = [p_1 … p_K]           one clipped-ReLU layer, stored as a .kasc
+              p_k* ≥ λ* ─► module k* ─► answer (HIT), or its own ABSTAIN ─► upstream
+              p_k* < λ* ─► upstream (traced; the trace records every module's would-be answer)
+```
+The router is a `.kasc` that today's runner already executes:
+- its output columns are module names plus `UPSTREAM` (the abstain column);
+- `decide_min` = λ*;
+- its "answer" is the module to run.
+
+A shadow module gets a router column fitted from the logs, and promotion becomes certifying that column.
+
+### 3.3 How it is generated and updated
+**Correctness matrix.** For every logged trace x_i on the route, with upstream reply y_i, the compiler replays every module offline: C[i, k] = 1[module k's answer = y_i]. A module run takes 9–40 µs, so 512 traces × 10 modules takes under 0.25 s.
+
+**Features.** The embedding is centred on a background mean, as in SimpleShot and relative Mahalanobis distance. Arm R6 tests Ledoit–Wolf whitening and adding the system-prompt embedding.
+
+**Model.** One-vs-all ridge from features to C, with λ chosen by leave-one-cluster-out as in v1. Column k depends only on the shared Gram matrix and column k of ΦᵀC. Therefore:
+- adding module j computes one new column, and every other column stays bit-for-bit the same (a testable claim, R3);
+- archiving module j deletes its column;
+- new traces refit every column exactly in one solve. That is the n × n dual form while n < 768, as `kasc_build.solve_ridge` does today, or running sums when n ≫ 768.
+
+The router is regenerated, never fine-tuned, so "updating on the go" is exact.
+
+**Certification.** This is Learn-then-Test (Angelopoulos et al. 2021), the same recipe as Trust or Escalate (Jung et al., ICLR 2025):
+- Split the traces by cluster into fit, tune and certify sets.
+- Fix a grid of λ values before looking at the certify set.
+- Walk the grid from strict to lenient while the Clopper–Pearson upper bound on P(c_{k*} = 0 | answered) stays ≤ ε, and deploy the last λ that passes.
+
+Proposed defaults are ε = 2% and δ = 5%, which needs at least 149 answered certify examples with no disagreement.
+
+**Binding.** Each router column records its module's artifact sha256, so replacing a module invalidates its column.
+
+### 3.4 Bias in the training data
+The router learns only from traffic that went upstream (P7). Two small fixes:
+- Log each canary's sampling probability, and train on canaried HITs with importance weights (Li et al. 2011).
+- Keep a frozen random sample of each route's traffic from before its first mount, as the reference for certification.
+
+These touch the trace record. They are the only infrastructure change v2 needs.
+
+### 3.5 Route identity
+Keep the hash as the hard partition. It gives exact task identity, the case where isolated modules cannot interfere (van de Ven et al. 2022; Kim et al. 2022).
+
+Measure before changing it. Agent harnesses put the working directory, git status and tool lists into their system prompts, so one harness may produce many route keys. If R5 finds more than 10 keys per harness per day, test a learned route matcher on the system-prompt embedding. Chua et al. (2024) found that raw bge cosine between system prompt and user prompt reaches only 0.42 recall, so such a matcher must be certified too.
+
+## 4. Chaining is compile-time composition
+Some requests need two modules, for example "read the severity, then apply this route's SLA policy". v2 composes the two when it compiles them; it does not call them one after the other.
+- A **perception module** P maps text to latent scores: severity, intent, language, sentiment.
+- A **policy module** Q reads P's scores and the request's fields.
+- Both are clipped-ReLU stacks over the same input, so Q∘P is one feed-forward network: P's layers, then Q's, with the fields carried through identity units. The v1 `hybrid` template is already this composition, built for a single route.
+
+What v2 adds is reuse:
+- A perception library keyed by concept name and embedder hash, shared across routes.
+- Policies written per route, often from the system prompt alone.
+- An end-to-end certificate on the composed module, so error compounding is measured rather than assumed.
+- A route whose perception already exists needs data only for its certificate. G4 measures how many traces that saves.
+
+Chaining across requests (module A's answer in turn n feeding module B in turn n + 1) is out of scope.
+
+## 5. Should the modules be combined into one model?
+They already share the expensive part: one frozen 110M-parameter encoder (20–80 ms per request) feeds K tiny heads (10–30 KB, 9–40 µs each). The question is only about the heads.
+
+| Option | What it is | Verdict |
+|---|---|---|
+| Pack | Concatenate the heads into one wide network (block-diagonal deeper layers) | Outputs are identical; it saves at most K × ~30 µs against ≥ 20 ms of embedding (< 2% at K = 10). Defer until a route holds thousands of modules. |
+| Flat joint head | One classifier over every answer string plus UPSTREAM; a new reply set means recompiling the route's single head | Test it as R1's *structure* factor. It loses per-module certificates, rollback and lifecycle, and identical answer strings on different routes collide. |
+| Parameter merging | Task arithmetic, TIES-merging | Reject. Merging brings interference back (Yadav et al. 2023), and these heads cost nothing to keep apart. |
+
+Recommendation: keep the router with separate heads unless R1 shows the flat head gains ≥ 5 points of certified coverage at the same ε.
+
+## 6. Module generation in v2
+
+### 6.1 Perception: learned, closed form
+G1 compares five learners:
+- ridge to one-hot labels (v1);
+- LDA with a Ledoit–Wolf covariance shared from background traffic;
+- centred nearest centroid (SimpleShot);
+- kNN;
+- ridge on a fixed random-feature expansion (RanPAC).
+
+All are closed form and fit in one or two `.kasc` layers. kNN is a stored-prototype layer, like the cold path. The λ grid extends toward zero, because with few samples in 768 dimensions the best penalty can be zero (Kobak et al. 2020). Perception stays data-fitted: in both 2026 comparisons the review found, LLM-written perceptual weights lost to fitted ones (digit classifiers 50% vs 82%; medical CNNs AUC 0.719 vs 0.828; unreviewed preprints).
+
+### 6.2 Policy: programmed and checked
+- **The LLM writes a decision table** (conditions on fields and latent classes, mapped to answers in priority order), not Python that emits weights. The LLM writes code but never weights.
+- **A deterministic compiler emits the layers.** This is the KBANN/Sethi construction that `kasc_wsp.py` provides by hand today.
+- **An equivalence check runs the table and the INT8 network side by side.** It covers every combination of boolean facts, plus probes at each threshold and at the edges of each ramp. Any mismatch refuses the module. Inputs inside a ramp get an explicit abstain unit.
+- **The v1 WSP-script path stays only as G3's comparison arm,** so the sandbox is needed only to run that arm.
+
+### 6.3 Abstention: three sources, one certificate
+- *Policy ambiguity:* the plausible latent classes lead to different answers (the Proof Gate 1 rule in `research/compile_text_kasc.py`).
+- *Perception margin.*
+- *The router's p_k(x).*
+
+Learn-then-Test certifies the combined selector end to end. Critical outputs get thresholds computed per class (G5).
+
+### 6.4 When to compile
+- **Generalising modules** compile once the route can fill a certify split big enough for ε: 149 answered examples at 2%.
+- **The cold path stays, labelled as an exact-repeat cache.** Cosine cannot tell a paraphrase (0.90 in v0's log) from a one-word flip with a different answer (0.93).
+
+## 7. Experiments
+
+### 7.0 Step 0: macOS support
+The bench and kascd must run on the maintainer's Mac as well as on Linux:
+- ONNX Runtime fetched per platform;
+- kascd finds it and `.venv` with no exports;
+- a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests;
+- no `/proc` in tests.
+
+Done when the whole test suite and the acceptance run pass on macOS. Linux must keep passing too, checked in a Linux container.
+
+### 7.1 Bench (E0)
+- `experiments/`, a Python package that imports the compiler's own code (`scripts/kasc_build.py`), so every arm builds the tensors kascd would run.
+- Datasets downloaded from pinned URLs and checked by sha256 into a git-ignored cache. Embeddings are computed once per text with the compiler's embedder and cached beside them.
+- `certify`: exact Clopper–Pearson bounds, the Learn-then-Test walk, risk–coverage curves and AURC, unit-tested against known values.
+- One entry point per experiment. Each writes a JSON result recording the configuration, seeds, git commit and host. The summary goes in `research/RESEARCH_LOG.md`.
+
+### 7.2 Datasets
+| ID | Dataset | Why |
+|---|---|---|
+| D1 | Ticket triage: `research/ticket_dataset.py` plus the benchmark seed | text plus fields under a written policy |
+| D2 | Guardrail: benchmark branch generator plus public injection sets | a route whose domain is every prompt |
+| D3 | Coding-agent turn router: benchmark branch | several intents plus 12% prose answers |
+| D4 | CLINC150 (Larson et al. 2019): 150 intents in 10 domains plus out-of-scope | several modules on one route (one per domain), and out-of-scope traffic the modules must leave upstream |
+| D5 | BANKING77 (Casanueva et al. 2020) | one fine-grained route; the published comparator OCaTS (Stogiannidis et al. 2023) used it |
+| D6 | The maintainer's own local traffic | measurement only (R5); never committed |
+
+D1–D3 come from the benchmark branch when their experiments start; the branch is not merged as a whole.
+
+### 7.3 Protocol (every experiment)
+- **Data roles.** For each seed the data is cut into four disjoint roles:
+  - *compile*: what the compiler sees; modules are fitted here;
+  - *tune*: later traffic; routers and selectors are fitted here, and threshold grids are drawn from here;
+  - *certify*: used once, by Learn-then-Test;
+  - *test*: seen by no fit; every metric is reported on it.
+- **Official splits.** Where a dataset has them, compile comes from the official training split. Tune, certify and test are drawn from the official validation and test splits pooled, so certify and test are exchangeable. A second report on the official test split alone, with its own out-of-scope rate, shows what a certificate is worth under shift.
+- **Seeds.** 5 per configuration. Each seed redraws the compile subsample and the role split. Results are reported as the mean with a 95% interval across seeds, and arms are compared by per-seed paired differences.
+- **Data regimes.** Compile examples per class ∈ {3, 10, 30}, plus the full training split as a ceiling. v1 caps a route at 512 traces, which is about 3 per class for CLINC150.
+- **Primary metric.** Certified coverage: the share of test requests answered locally at the Learn-then-Test threshold for ε = 2%, δ = 5%; ε = 1% and 5% are also reported. Arms with fixed v1 thresholds report their coverage and their test selective risk with its Clopper–Pearson interval.
+- **Validity check.** For every certified arm, the share of seeds whose test selective risk is ≤ ε. With exchangeable certify and test sets this should be about 95% or more, allowing for the test set's own sampling error. A lower rate means a bug or a broken assumption, and the arm's numbers do not count until it is explained.
+- **Secondary metrics.** Out-of-scope acceptance (silent failures on requests no module covers), AURC, coverage per slice, and update and inference cost.
+- **Teacher.** Gold labels stand in for the upstream LLM's replies, a perfectly consistent teacher. Experiments that need teacher noise say so and add it explicitly.
+
+### 7.4 Pre-registered experiments
+The hypothesis thresholds are proposals. Change them before a run, never after.
+
+**R1 is a factorial on D4, replicated on a second multi-domain dataset.**
+- *Structure* (2 levels):
+  - *flat*: one module over every intent, which is what v1 compiles for a route;
+  - *library*: one module per domain, 10 modules, with the domain labels used as the partition. That is the library's best case; a later experiment drops the oracle.
+- *Decision* (4 levels):
+  - *v1*: each module's own gate and `decide_min`, plus cosine top-4 and first answer for the library;
+  - *v1 + learned ABSTAIN*: the benchmark branch's column, fitted on CLINC's out-of-scope training split as the open-ended traffic;
+  - *certified score*: Learn-then-Test on the chosen module's top score;
+  - *correctness router*: one-vs-all ridge on c_k, Learn-then-Test on p_k*.
+- *Hypothesis:* certified arms hold their ε on the test set; the correctness router reaches ≥ 10 points more certified coverage than certified score at 10 per class; library beats flat only together with the router.
+- *Decision:* adopt the router if it wins on both datasets. Keep the flat structure unless the library wins by ≥ 5 points.
+| ID | Question | Arms | Hypothesis | Decision |
+|---|---|---|---|---|
+| R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
+| R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
+| R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
+| R6 | Router features | raw; centred; Ledoit–Wolf whitened; plus system-prompt embedding | Centring + whitening gain ≥ 3 points | Use the best |
+| G1 | Best closed-form perception | ridge; LDA (Ledoit–Wolf); centred centroid; kNN; random features; at 3/10/30 per class | LDA ≥ ridge on the paraphrase and novel slices | Choose by data size |
+| G2 | Abstention on routes that see every prompt | background gate; learned ABSTAIN column; joint selector | The joint selector certifies D2, which v1 refuses | — |
+| G3 | Policy synthesis | v1 WSP script; table → compiler → check, for ≥ 20 policies written from system prompts by a real LLM | The table path matches or beats v1 on compile rate, check pass rate and certified coverage | Adopt the table path if so |
+| G4 | Shared perception | route B (same tickets, different SLA policy) from scratch vs reusing route A's perception | Reuse needs ≤ half the traces to reach a certificate | — |
+| G5 | Critical outputs | global λ; per-class λ; asymmetric margins | Per-class λ brings the D1 critical-miss bound below 2% for ≤ 10 points of coverage | — |
+| G6 | Cold path | cosine ≥ 0.96; per-entry learned thresholds (vCache, Schroeder et al. 2025); cross-encoder check | Cosine gives ≥ 2% false hits on near misses | Add per-entry thresholds if so |
+
+### 7.5 Order
+1. Step 0 (macOS), then E0 with the `certify` library and D4/D5.
+2. R1, then R3 and G1, then G2.
+3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
+4. R6, G6, R5.
+
+### 7.6 Rules
+- Write hypotheses, arms and thresholds here before running anything. The benchmark branch changed a metric after seeing results; v2 does not.
+- Each arm touches the certify split once. Tuning uses the tune split.
+- Fix the seeds, give every number its interval, and report failed arms and broken certificates.
+- Results go in `research/RESEARCH_LOG.md`; decisions go in `docs/LOG.md`.
+
+## 8. Format and runtime changes (after the experiments, kept small)
+- `kasc.abi.role`: `module` (default) or `router`. Router columns bind to module artifact hashes.
+- `kasc.receipt.certificate`: ε, δ, n_certify, disagreements, λ, certified coverage with its interval, the slice table, and the upstream model id that labelled the data.
+- `kasc.abi.imports`: the perception modules (by sha256) folded in at compile time. The runtime still sees one network.
+- **Trace:** each canary's sampling probability, and a HIT ledger without message text (3.4).
+- **`src/router.rs`:** Stage 0, then the route's router module, then the chosen module. Per-module gates stay until R2 decides.
+
+## 9. Out of scope
+- The daemon, packaging and multi-node, beyond macOS support (7.0).
+- Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.
+- A second reflex backend and replacing the encoder.
+- Chaining across requests and sharing modules across tenants.
+
+## 10. Decisions taken
+The maintainer delegated these; they stand until changed here.
+1. **Benchmark branch:** not merged as a whole. Its generators, specs and compiler changes come over piece by piece when the experiments that need them start (D1–D3, G2, G5).
+2. **Certification defaults:** ε = 2%, δ = 5%; ε = 1% and 5% are also reported.
+3. **G3:** open. The LLM and budget are chosen before G3 starts.
+4. **Embeddings:** experiments cache embeddings of public datasets in a git-ignored directory. Embeddings of real traffic (D6) never leave the machine.
+5. **Hypothesis thresholds:** as written in 7.4 until changed before a run.
+
+## References
+Backed by a local literature review (`reports/LLM traffic compilation literature review.md`, git-ignored). Entries marked † are unreviewed preprints.
+
+- Angelopoulos, Bates, Candès, Jordan, Lei (2021). Learn then Test. [arXiv:2110.01052](https://arxiv.org/abs/2110.01052)
+- Casanueva et al. (2020). Efficient Intent Detection with Dual Sentence Encoders (BANKING77). [arXiv:2003.04807](https://arxiv.org/abs/2003.04807)
+- Chua, Chan, Khoo (2024). Off-topic prompt detection. [arXiv:2411.12946](https://arxiv.org/abs/2411.12946)
+- Franc, Paplham, Prusa (2024). SCOD: From Heuristics to Theory. [arXiv:2403.16916](https://arxiv.org/abs/2403.16916)
+- Goworek et al. (2026)†. [arXiv:2611.21449](https://arxiv.org/abs/2611.21449); Lehmann (2026)†. [arXiv:2611.16981](https://arxiv.org/abs/2611.16981)
+- Jung, Brahman, Choi (2025). Trust or Escalate. ICLR 2025. [arXiv:2407.18370](https://arxiv.org/abs/2407.18370)
+- Kim, Xiao, Konishi, Ke, Liu (2022). A Theoretical Study on Solving Continual Learning. [arXiv:2211.02633](https://arxiv.org/abs/2211.02633)
+- Kobak, Lomond, Sanchez (2020). The optimal ridge penalty can be zero or negative. JMLR. [arXiv:1805.10939](https://arxiv.org/abs/1805.10939)
+- Lakkaraju et al. (2017). The Selective Labels Problem. KDD. [doi:10.1145/3097983.3098066](https://doi.org/10.1145/3097983.3098066)
+- Larson et al. (2019). An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction (CLINC150). [arXiv:1909.02027](https://arxiv.org/abs/1909.02027)
+- Ledoit, Wolf (2004). A well-conditioned estimator for large-dimensional covariance matrices. [doi:10.1016/S0047-259X(03)00096-4](https://doi.org/10.1016/S0047-259X(03)00096-4)
+- Li, Chu, Langford, Wang (2011). Unbiased offline evaluation of contextual-bandit algorithms. [arXiv:1003.5956](https://arxiv.org/abs/1003.5956)
+- McDonnell et al. (2023). RanPAC. NeurIPS. [arXiv:2307.02251](https://arxiv.org/abs/2307.02251)
+- Morris et al. (2023). Text Embeddings Reveal (Almost) As Much As Text. [arXiv:2310.06816](https://arxiv.org/abs/2310.06816)
+- Mozannar, Sontag (2020). Consistent Estimators for Learning to Defer to an Expert. ICML. [arXiv:2006.01862](https://arxiv.org/abs/2006.01862)
+- Narasimhan, Menon, Jitkrittum, Kumar (2024). Plugin estimators for selective classification with OOD detection. ICLR. [arXiv:2301.12386](https://arxiv.org/abs/2301.12386)
+- Ostapenko et al. (2024). Towards Modular LLMs by Building and Reusing a Library of LoRAs. ICML. [arXiv:2405.11157](https://arxiv.org/abs/2405.11157)
+- Ren et al. (2021). A Simple Fix to Mahalanobis Distance (relative Mahalanobis). [arXiv:2106.09022](https://arxiv.org/abs/2106.09022)
+- Schroeder et al. (2025). vCache: Verified Semantic Prompt Caching. [arXiv:2502.03771](https://arxiv.org/abs/2502.03771)
+- Sethi (1990). Entropy nets. Proc. IEEE. [doi:10.1109/5.58346](https://doi.org/10.1109/5.58346); Towell, Shavlik (1994). KBANN. [doi:10.1016/0004-3702(94)90105-8](https://doi.org/10.1016/0004-3702(94)90105-8)
+- Stogiannidis et al. (2023). OCaTS: Cache me if you can. Findings of EMNLP. [arXiv:2310.13395](https://arxiv.org/abs/2310.13395)
+- van de Ven, Tuytelaars, Tolias (2022). Three types of incremental learning. Nature Machine Intelligence. [doi:10.1038/s42256-022-00568-3](https://doi.org/10.1038/s42256-022-00568-3)
+- Verma, Nalisnick (2022). Calibrated Learning to Defer with One-vs-All Classifiers. ICML. [arXiv:2202.03673](https://arxiv.org/abs/2202.03673)
+- Wang, Chao, Weinberger, van der Maaten (2019). SimpleShot. [arXiv:1911.04623](https://arxiv.org/abs/1911.04623)
+- Waudby-Smith, Ramdas (2020). Estimating means of bounded random variables by betting. [arXiv:2010.09686](https://arxiv.org/abs/2010.09686)
+- Yadav et al. (2023). TIES-Merging. [arXiv:2306.01708](https://arxiv.org/abs/2306.01708)

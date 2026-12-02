@@ -10,6 +10,10 @@ research/kasc_run_rs/target/
 /modules/
 traces.jsonl
 
+# Local literature reviews and the research notes behind them
+/reports/
+/research_notes/
+
 # ONNX Runtime (scripts/fetch_onnxruntime.sh)
 /vendor/
 libonnxruntime*.so*
