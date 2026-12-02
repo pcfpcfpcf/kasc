@@ -6,81 +6,82 @@
 
 *Never pay twice for verified work.*
 
-![release](https://img.shields.io/badge/release-v0.1.0-111111)
+![release](https://img.shields.io/badge/release-v1.0.0-111111)
 ![runtime](https://img.shields.io/badge/runtime-Rust-b7410e)
 ![ingress](https://img.shields.io/badge/ingress-ONNX_Runtime_1.23.2-blue)
 ![format](https://img.shields.io/badge/format-SafeTensors-222222)
+![license](https://img.shields.io/badge/license-Apache--2.0-555555)
 
 </div>
 
-`kascd` is a local inference proxy for LLM traffic (Anthropic `/v1/messages`, OpenAI `/v1/chat/completions`).
-Requests that match a mounted `.kasc` binary with sufficient confidence are resolved **locally in microseconds** with zero upstream calls.
-All other traffic streams transparently to the upstream provider and is logged off the hot path, enabling recurring workloads to be compiled into new local modules.
+`kascd` is a local daemon that sits between your LLM clients and the provider (Anthropic `/v1/messages`, OpenAI `/v1/chat/completions`). Recurring requests that it has already learned are answered **locally, in microseconds of compute, with zero upstream calls**. Everything else streams through to the provider unchanged.
+
+Learning is automatic. kascd logs the traffic it passes through, compiles routes that keep repeating into small `.kasc` weight files (50 KB–5 MB, SafeTensors), and lets each new module earn traffic in stages:
+
+1. **Gated offline.** A candidate must pass the Reality Gate on held-out traces, or it is never written.
+2. **Shadowed live.** It answers nothing. Every request it would have answered still goes upstream, and kascd compares the two answers. After 25 agreements at ≥ 99% it is promoted.
+3. **Canaried while active.** It answers clients. A 2% sample of its answers is replayed upstream in the background and checked.
+4. **Archived in O(1).** It is unmounted as soon as the evidence turns against it: failed canaries, or failure reports from your app.
+
+No step needs a person. kascd is one Rust binary with no Python on the request path.
 
 | Outcome     | Behavior                                                         | Upstream call |
 |-------------|------------------------------------------------------------------|:-------------:|
-| **HIT**     | Mounted module resolved the request within calibrated confidence | No            |
+| **HIT**     | An active module on the request's route answered within calibrated confidence | No |
 | **MISS**    | No active module on the request's route, or none can read it      | Yes (traced)  |
-| **ABSTAIN** | Module evaluated the request and declined (OOD or low margin)    | Yes (traced)  |
-
-## Economics & Benchmarks
-
-A `HIT` eliminates the upstream round-trip entirely: zero tokens billed (`usage: 0`) and single-digit microsecond reflex execution. Cost reduction on any given route scales directly with its local hit rate. The default compiler backend is purely analytical and consumes zero API tokens; an LLM can be plugged in to write policy layers (see *Background Compiler*).
-
-| Benchmark                                      | Local Coverage        | Agreement / Accuracy | Latency                                       |
-|------------------------------------------------|:---------------------:|:--------------------:|-----------------------------------------------|
-| Support ticket triage (500 held-out tickets)   | **85.0%** (15% abstain) | 93.4%              | Reflex p50: **8.6 µs** · Embedder p50: ~24 ms |
-| E2E acceptance suite ¹                         | 6 / 6 held-out        | 100.0%               | Local HIT: **~20 ms** vs. Upstream MISS: 407 ms |
-
-On recurring classification, routing, or triage workloads at ~85% coverage, `kascd` removes roughly **85% of upstream API spend** for that route. Open-ended generation and novel queries never hit and pass through at baseline cost. All figures are measured from reproducible research and acceptance benchmarks, not production billing.
-
-*Sources: [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md) · [`docs/LOG.md`](docs/LOG.md)*
-
-<sub>¹ Measured against a local mock upstream with 200 ms simulated latency; the E2E ridge validation set contains 6 held-out requests (see the 500-ticket benchmark above for primary statistical coverage).</sub>
+| **ABSTAIN** | A module evaluated the request and declined (out of domain or low margin) | Yes (traced) |
 
 <p align="center">
   <img src="docs/SYSTEM_DIAGRAM.png" alt="kascd architecture: 3-stage router, reflex backend, async compiler, and upstream LLM" width="100%">
 </p>
 
-**Documentation:** [Architecture & Direction](docs/GENERAL_DIRECTION.md) · [`.kasc` Format Specification](docs/KASC_FORMAT.md) · [Engineering Log](docs/LOG.md) · [Research Benchmarks](research/RESEARCH_LOG.md)
+## Results
+
+A HIT bills zero tokens (`usage: 0`), so savings on a route equal its local hit rate, less the canary share. By default the compiler is purely analytical and calls no LLM.
+
+| Measurement | Local coverage | Agreement | Latency |
+|---|:-:|:-:|---|
+| Support-ticket triage, 500 held-out tickets ¹ | **85.0%** (15% abstain) | 93.4% | Reflex p50 **8.6 µs** · p99 26.8 µs · embedder p50 ~24 ms |
+| Self-compiled module, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **18.3–21.7 ms** end to end |
+| Acceptance suite (`verify_v0_e2e.py`) ³ | 6 / 6 held-out | 100% | HIT ~20 ms vs upstream MISS 407 ms |
+
+On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. Nearly all HIT latency is the CPU embedder (bge-base); the module itself runs in microseconds.
+
+<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs on a shared host; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. All figures come from reproducible benchmarks and tests, not production billing.</sub>
+
+**Documentation:** [Architecture & Direction](docs/GENERAL_DIRECTION.md) · [v1 Design](docs/V1_DESIGN.md) · [`.kasc` Format](docs/KASC_FORMAT.md) · [Engineering Log](docs/LOG.md) · [Research](research/RESEARCH_LOG.md) · [Changelog](CHANGELOG.md)
 
 ## Setup
+
+Linux, with `cargo`, `python3`, `curl` and `unzip`.
 
 ```sh
 scripts/setup.sh
 ```
 
-`scripts/setup.sh` is idempotent and executes the following steps:
+The script is idempotent. It:
 
-1. Verifies system dependencies (`cargo`, `python3`, `curl`, `unzip`).
-2. Installs required Python packages (`numpy`, `safetensors`, `onnxruntime`, `tokenizers`, `huggingface_hub`) if absent. Use a virtual environment to isolate from system Python.
-3. Fetches the pinned ONNX Runtime `1.23.2` shared library into `vendor/onnxruntime/` (SHA-256 verified).
-4. Caches `BAAI/bge-base-en-v1.5` (`tokenizer.json`, `onnx/model.onnx`) in the local Hugging Face cache.
-5. Compiles `kascd` in release mode (`cargo build --release`).
-6. Generates reference artifacts (`research/*.kasc`, `eval_inputs.bin`; ~70 s on first run).
+1. Checks the system dependencies.
+2. Installs the Python packages the compiler needs (`numpy`, `safetensors`, `onnxruntime`, `tokenizers`, `huggingface_hub`) if they are missing. Use a virtual environment to keep them out of system Python.
+3. Fetches the pinned ONNX Runtime `1.23.2` shared library into `vendor/onnxruntime/` (SHA-256 checked).
+4. Caches the embedder `BAAI/bge-base-en-v1.5` (`tokenizer.json`, `onnx/model.onnx`) in the Hugging Face cache.
+5. Builds `kascd` in release mode.
+6. Builds the reference research module (`research/*.kasc`, `eval_inputs.bin`; ~70 s on first run).
 
-Upon completion, the script prints the two commands that start the daemon and mount the research module.
-
-## Build & Verification
-
-```sh
-cargo build --release
-cargo test                         # unit tests, live-kascd E2E (proxy, daemon CLI, lifecycle, background compiler) and the sandbox's fail-closed tests
-python3 scripts/verify_v0_e2e.py   # 8-scenario E2E acceptance suite (non-zero exit on any failure)
-```
-
-kascd finds ONNX Runtime and the embedder by itself (see *State directory* below), so no environment exports are needed.
+kascd finds ONNX Runtime and the embedder by itself (see *State directory*), so no environment variables are needed.
 
 ## Quickstart
 
-**1. Start the daemon** and point Claude Code (or any Anthropic/OpenAI SDK) at it. `--upstream` is saved, so later starts need no flags:
+**1. Start the daemon** and point Claude Code (or any Anthropic or OpenAI SDK) at it. `--upstream` is saved, so later starts need no flags:
 
 ```sh
 target/release/kascd start --upstream https://api.anthropic.com
 ANTHROPIC_BASE_URL=http://127.0.0.1:8080 claude
 ```
 
-**2. Mount a module and verify a local HIT** (`X-Kasc-Status: HIT`, `X-Kasc-Stage: 0`, zero upstream calls):
+**2. Use it.** There is nothing else to run. kascd traces every request it passes upstream, compiles routes that repeat, and mounts each new module in shadow. `kascd modules` shows each module's mode and evidence as it builds up.
+
+**3. See a HIT now** with the reference triage module (`X-Kasc-Status: HIT`, `X-Kasc-Stage: 0`, no upstream call):
 
 ```sh
 cp research/ticket_triage.int8.kasc ~/.kasc/modules/ && target/release/kascd reload
@@ -89,83 +90,63 @@ curl -si http://127.0.0.1:8080/v1/messages -H 'content-type: application/json' \
     -d '{"model":"any","max_tokens":16,"system":"Triage the support ticket under the SLA policy. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.","messages":[{"role":"user","content":"hello, the slack integration stopped posting notifications our ops team is losing hours to this"}]}'
 ```
 
-**3. Let it compile.** Nothing to run: the background compiler watches the trace log, compiles routes that repeat, and mounts each new module in shadow until the upstream has confirmed it 25 times (`kascd modules` shows the mode). To compile one route by hand instead (the module mounts active at once):
-
-```sh
-python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
-    --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
-```
+A module copied in by hand has no `mode` in its ABI, so it mounts **active** at once. Modules that kascd compiles itself start in shadow.
 
 **4. Inspect, observe, stop:**
 
 ```sh
-target/release/kascd status          # pid, uptime, upstream, modules, hit rate, p50 hit latency
-target/release/kascd modules         # one row per mounted module
+target/release/kascd status          # pid, uptime, upstream, modules by mode, hit rate, p50 hit latency
+target/release/kascd modules         # one row per mounted module: mode, route, template, hits, canary agreement
 target/release/kascd logs -f         # follow ~/.kasc/kascd.log
 target/release/kascd inspect ~/.kasc/modules/rk-<key>.int8.kasc
 target/release/kascd stop            # finishes in-flight requests, flushes traces, exits
 ```
 
-**Rollback** is atomic and $O(1)$: `rm ~/.kasc/modules/rk-<key>.int8.kasc && kascd reload`. kascd also does it by itself when the evidence turns against a module (below).
+**Rollback** by hand is one file deletion: `rm ~/.kasc/modules/<name>.kasc && kascd reload`. kascd also does this itself when a module's evidence turns bad (see *Module lifecycle*).
 
-## Module Lifecycle
+## How kascd learns a route
 
-A module only ever sees requests on its own route: those whose system prompt and response format hash to its `route_key` (`scope: "global"` modules see every route). It lives in one of two modes, kept in `modules/<name>.state.json` beside it:
+### Routes and isolation
 
-| Mode | Answers clients | Evidence it collects | Leaves the mode when |
-|---|:-:|---|---|
-| `shadow` | No: every request goes upstream | its answer vs the upstream reply, on each request it would have answered | 25+ observations at $\geq$ 99% agreement with no critical miss: **promoted** to `active`. 15+ at < 95%: **archived** |
-| `active` | Yes | a `canary_rate` share of HITs (default 2%) is replayed upstream after the answer is sent, with the client's own headers; `X-Kasc-Outcome` reports | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived** |
+A route is everything that shares one system prompt and response format. Its `route_key` is the SHA-256 of the normalised system prompt (timestamps, UUIDs and whitespace runs folded) plus the canonical response-format schema. A module only sees requests on its own route. A module with `scope: "global"` sees every route. A request on a route with no active module is a MISS before any embedding is computed. A module therefore cannot answer another prompt's traffic, and adding one never changes how another behaves.
 
-Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, and unmounts it in one registry swap. Reloads and restarts keep each module's mode and counters. A canary costs what one normal request costs; `canary_rate = 0` in `config.toml` (or `serve --canary-rate 0`) turns canaries off. Thresholds and file layout: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#lifecycle-sidecar-modulesnamestatejson).
+Within a route, the router runs three stages:
 
-## CLI
+* **Stage 0, fast lane:** exactly one module owns the route, so it alone decides.
+* **Stage 1, recall:** several candidates (globals included) are ranked by centroid cosine on the request embedding; the top 4 are tried.
+* **Stage 2, verify or abstain:** a module answers only if its calibrated gate `u·x − τ > 0` passes and its decision clears its margin. Otherwise it is an ABSTAIN, and the request goes upstream.
 
-| Command | Does |
-|---|---|
-| `kascd start [--upstream URL] [--listen ADDR] [--no-compile]` | Creates the state directory if needed, starts the daemon detached (`setsid`, output to `kascd.log`), waits until `/health` answers, prints where it runs. `--upstream` is saved to `config.toml`. |
-| `kascd stop` | SIGTERM to the verified pid; the daemon drains in-flight requests and the trace queue, then exits. |
-| `kascd status` | Pid, uptime, upstream, active/shadow module counts, hit rate, p50 hit latency. |
-| `kascd logs [-f] [-n LINES]` | Shows or follows `kascd.log`. |
-| `kascd reload` | `POST /v1/reload` on the running daemon. |
-| `kascd modules` | Table: name, mode, route_key, regime, hits, abstains, canary agreement, size. `/v1/modules` rows also carry `template`. |
-| `kascd serve [...]` | Foreground server (what `start` runs; also for containers and tests). |
-| `kascd inspect FILE.kasc` / `kascd bench FILE.kasc EVAL.bin` | Artifact metadata; parity and µs latency. |
+### Background compiler
 
-Every daemon command takes `--home DIR`. A pid file whose process is gone, or whose address answers as another process, is stale and is removed by `start` and `status`.
-
-## State directory
-
-Everything lives under `$KASC_HOME` (default `~/.kasc`), created on first use:
-
-| Path | Contents |
-|---|---|
-| `config.toml` | `listen`, `upstream_url`, `embedder_dir`, `canary_rate`, `compile_enabled`, `[compiler]` (`backend`, `python`, `url`, `model`, `api_key_env`, `argv`, `timeout_s`). Flags override it for one run. |
-| `modules/` | Mounted `.kasc` artifacts |
-| `archive/` | Unmounted artifacts and their failure receipts; refused candidates' receipts |
-| `compile/` | The background worker's job file while it runs |
-| `traces.jsonl` | Append-only trace log |
-| `kascd.pid` | `{"pid", "listen", "started_at"}` of the running daemon |
-| `kascd.log` | Daemon output |
-
-**Discovery.** ONNX Runtime: `$ORT_DYLIB_PATH`, `./vendor/onnxruntime/`, `vendor/onnxruntime/` above the executable, `$KASC_HOME/lib/`, `$LD_LIBRARY_PATH`, system library directories. Embedder: `embedder_dir` in `config.toml` or `--embedder-dir`, `$KASC_EMBEDDER_DIR`, then the newest complete `BAAI/bge-base-en-v1.5` snapshot in the Hugging Face cache. A miss lists every place searched.
-
-## Trace Capture
-
-Every `MISS` and `ABSTAIN` is appended to `traces.jsonl` asynchronously after the upstream response completes. Each JSONL record captures `route_key`, system prompt, user text, message history, upstream HTTP status, and reassembled reply text (with `gzip`/`deflate` decompressed and SSE deltas reconstructed off the hot path). On traced requests, `kascd` narrows `Accept-Encoding` to decodable encodings (`gzip, deflate`); all other headers and payloads pass through unmodified. Schema reference: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#trace-log).
-
-## Background Compiler
-
-Unless started with `--no-compile`, kascd tails `traces.jsonl` (every 2 s) and keeps the newest 512 compilable traces of up to 256 routes (64 MiB of text in all). A route with no mounted module is **due** when:
+Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s. It keeps the newest 512 compilable traces for each of up to 256 routes, with 64 MiB of text in all. A route with no mounted module becomes **due** on one of two paths:
 
 | Path | Trigger | What it builds |
 |---|---|---|
-| cold | one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine $\geq$ 0.96); asks no LLM |
-| full | 20+ traces with 2+ replies that each recur 4+ times | a module whose template the synthesis backend picks: `embed_head` (ridge on the embedding), `exact_wsp` (a rule over JSON fields of the user message) or `hybrid` (both) |
+| cold | one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
+| full | 20+ traces with 2+ distinct replies that each recur 4+ times | a module from one of three templates, chosen by the synthesis backend (below) |
 
-One worker runs at a time (`scripts/kasc_compile_worker.py`, 300 s limit, killed with its children on shutdown). The candidate passes the Reality Gate on held-out traces or is refused: held-out agreement $\geq$ 93% with the upstream's own replies, coverage $\geq$ 50%, OOD abstention $\geq$ 95%, INT8 parity $\geq$ 99%, $|\Delta\text{nLL}| \leq 0.02$, critical errors < 0.5%. A passing module is written **in shadow** and mounted; the lifecycle above decides the rest. A refused candidate leaves `archive/<name>.refused.<utc>.json`, and the route waits until its trace count doubles (4 tries per run). An archived module counts the same way, and its traces are dropped. A candidate identical to one that already failed is refused. `/v1/stats` reports the compiler under `compiler`.
+| Template | What it is |
+|---|---|
+| `embed_head` | closed-form ridge readout on the request embedding (λ by leave-one-cluster-out) |
+| `exact_wsp` | a rule over JSON fields of the user message, written as weights by a sandboxed weight-space-programming script |
+| `hybrid` | ridge text scores and field rules in one multi-layer module |
 
-**Synthesis backends** (`[compiler]` in `config.toml`). kascd has no vendor driver; it hands this table to the worker:
+One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8, read back from disk the way kascd reads it, and checked by the **Reality Gate** on held-out traces:
+
+| Gate | Threshold |
+|---|---|
+| held-out agreement with the upstream's own replies | ≥ 93% |
+| held-out coverage | ≥ 50% |
+| out-of-domain abstention | ≥ 95% |
+| FP32/INT8 parity | ≥ 99% |
+| calibration drift \|ΔnLL\| | ≤ 0.02 |
+| critical errors | < 0.5% |
+
+A candidate that passes is written in shadow and mounted. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, with at most 4 tries per daemon run, and the next attempt sees the earlier failures. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
+
+### Synthesis backends
+
+The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: the template, the label merges, the critical outputs, the input fields, and for WSP templates a script. kascd has no driver for any vendor. It hands the table to the worker.
 
 | `backend` | Talks to | Settings |
 |---|---|---|
@@ -174,61 +155,150 @@ One worker runs at a time (`scripts/kasc_compile_worker.py`, 300 s limit, killed
 | `openai_compat` | `POST {url}/v1/chat/completions` (Ollama, llama.cpp, vLLM, ...) | `url`, `model`, optional key in the variable named by `api_key_env` |
 | `anthropic_api` | `POST {url}/v1/messages` | `model`, key in `$KASC_COMPILER_API_KEY` |
 
-If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker strips every environment variable naming kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd. `python = "..."` picks the worker's interpreter (it needs `numpy`, `safetensors`, `onnxruntime`, `tokenizers`).
+If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker removes every environment variable that names kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd.
 
-**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a weight-space-programming script that the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND, OR units). `scripts/kasc_sandbox.py` runs it with no network (`unshare --net`), Landlock read-only access to the Python installation and nothing else, write access only to its temp dir, 30 s CPU, 1 GiB memory, 16 MiB files and an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, it is rejected and the worker falls back to `embed_head`.
+**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a script the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND and OR units). `scripts/kasc_sandbox.py` runs it with no network (`unshare --net`). Landlock allows reads of the Python installation and nothing else, and writes only to its temp dir. Limits are 30 s CPU, 1 GiB memory and 16 MiB files, with an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, the script is rejected and the worker falls back to `embed_head`. A `.kasc` file itself holds only tensors, with no code.
 
-### Manual compiler (`scripts/kasc_build.py`)
+### Module lifecycle
 
-`scripts/kasc_build.py` is the `v0.1.0` analytical trace compiler (**zero backpropagation, zero LLM calls**). For a target `route_key` (`auto` selects the most recent uncompiled route), it selects a compilation regime:
+Each module's mode and evidence live beside it in `modules/<name>.state.json`. The `.kasc` bytes never change. Reloads and restarts keep every module's mode and counters. Sidecar format: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#lifecycle-sidecar-modulesnamestatejson).
 
-| Regime           | Trigger Condition                                      | Synthesis Method                                                                                                  |
-|------------------|--------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------|
-| `cold_prototype` | `< 16` traces                                          | Single-prototype projection; fires only on near-verbatim matches (cosine $\ge 0.95$). Paraphrases remain upstream. |
-| `ridge`          | $\ge 16$ traces, $\ge 2$ replies recurring $\ge 4$ times | Closed-form Ridge readout ($\lambda$ via exact LOO); Stage 2 OOD gate calibrated along route-minus-background axis. |
+| Mode | Answers clients | Evidence it collects | Leaves the mode when |
+|---|:-:|---|---|
+| `shadow` | No: every request goes upstream | its answer vs the upstream reply, on each request it would have answered | 25+ observations at ≥ 99% agreement with no critical miss: **promoted** to `active`. 15+ at < 95%: **archived** |
+| `active` | Yes | a `canary_rate` share of HITs (default 2%) replayed upstream after the answer is sent, with the client's own headers; failure reports via `X-Kasc-Outcome` | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived** |
 
-Every candidate per-channel INT8 `.kasc` binary is reloaded from disk and verified against the **Reality Gate** (held-out agreement and coverage, OOD abstention recall, FP32/INT8 parity, and calibration $\Delta\text{nLL}$). Artifacts failing any gate are rejected and never written.
+Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, and unmounts it in one registry swap. In-flight requests finish on the registry they started with. The route's traces are dropped, because they taught the failed hypothesis, and the route backs off before it is compiled again.
 
-Exit codes: `0` compiled · `1` rejected by Reality Gate · `2` invalid input. Its functions are also the background worker's library.
+A canary costs what one normal request costs. Set `canary_rate = 0` in `config.toml` (or pass `serve --canary-rate 0`) to turn canaries off.
 
-## HTTP Surface
+Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) on any later request.
 
-| Endpoint                                       | Behavior                                                        |
-|------------------------------------------------|-----------------------------------------------------------------|
-| `POST /v1/messages`, `/v1/chat/completions`    | Routed inference endpoints. Responses include `X-Kasc-*` headers. |
-| `GET /health`, `GET /v1/stats`                 | Liveness probe (with pid) and runtime telemetry counters, including the compiler's. |
-| `GET /v1/modules`                              | One row per mounted module with its mode and evidence (what `kascd modules` prints). |
-| `POST /v1/reload`                              | Atomic hot-reload of `modules/` (add to mount, `rm` to unmount). |
-| All other paths                                | Proxied to the upstream unmodified.                             |
+### Manual compiler
 
-* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on `MISS`/`ABSTAIN`) · `X-Kasc-Id` (on `HIT`).
-* **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured metadata declared by a module's `kasc.abi.input_schema`. `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) reports how an earlier local answer worked out.
+`scripts/kasc_build.py` compiles one route on demand, with no backpropagation and no LLM calls. Its module mounts **active** at once, skipping shadow:
 
-## Repository Layout
+```sh
+python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
+    --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
+```
 
-| Path                       | Responsibility                                                 |
-|----------------------------|----------------------------------------------------------------|
-| `src/main.rs`              | CLI entrypoint: flags, config overrides, `serve` wiring        |
-| `src/daemon.rs`            | `start`, `stop`, `status`, `logs`, `reload`, `modules` (std only, no async runtime) |
-| `src/home.rs`              | State directory layout, `config.toml`, pid file               |
-| `src/discover.rs`          | Finds `libonnxruntime` and the bge-base-en-v1.5 snapshot       |
-| `src/kasc.rs`              | `.kasc` loader, per-channel INT8 dequantization, Stage 2 gate, dense loop |
-| `src/backend.rs`           | Seam 3: `ReflexBackend` trait and `NativeCpu` implementation   |
-| `src/embed.rs`             | Pooled ONNX Runtime ingress embedder (CLS, L2-normalized)      |
-| `src/features.rs`          | Request-to-tensor projection per `kasc.abi.input_schema`       |
-| `src/router.rs`            | Route-scoped candidates, Stage 0 fast lane, Stage 1 centroid recall, Stage 2 verdicts, shadow pass |
-| `src/lifecycle.rs`         | Mode and evidence per module, `state.json` sidecars, promote/archive decisions, canary sampler |
-| `src/outcome.rs`           | `X-Kasc-Id` ledger and `X-Kasc-Outcome` parsing                |
-| `src/protocol.rs`          | Anthropic/OpenAI protocol parsing and JSON/SSE serialization   |
-| `src/proxy.rs`             | Seams 1 & 2: `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
-| `src/trace.rs`             | Non-blocking JSONL trace observer                              |
-| `src/compiler.rs`          | Background compiler: trace tailer, bounded route buckets, triggers, worker runs, backoff, negative receipts |
-| `src/bench.rs`             | Parity and microsecond latency benchmark (`KASCEVAL`)          |
-| `src/inspect.rs`           | Artifact metadata and tensor inspection                        |
-| `scripts/kasc_build.py`    | Analytical trace compiler (`traces.jsonl` $\rightarrow$ gated INT8 `.kasc`); library of the worker |
+`--route-key auto` picks the most recent uncompiled route. Under 16 traces it builds a `cold_prototype` that answers near-verbatim repeats only (cosine ≥ 0.95). From 16 traces with 2+ replies that each recur 4+ times, it builds a `ridge` head with exact leave-one-out λ. The Reality Gate applies as above, and a refused artifact is never written. Exit codes: `0` compiled · `1` refused by the Reality Gate · `2` invalid input. The background worker uses the same functions.
+
+## CLI
+
+| Command | Does |
+|---|---|
+| `kascd start [--upstream URL] [--listen ADDR] [--no-compile]` | Creates the state directory if needed and starts the daemon detached (`setsid`, output to `kascd.log`). Waits until `/health` answers, then prints where it runs. `--upstream` is saved to `config.toml`. |
+| `kascd stop` | Sends SIGTERM to the verified pid. The daemon drains in-flight requests, stops the compiler worker, flushes the trace queue and exits. |
+| `kascd status` | Pid, uptime, upstream, active/shadow module counts, hit rate, p50 hit latency. |
+| `kascd logs [-f] [-n LINES]` | Shows or follows `kascd.log`. |
+| `kascd reload` | Re-reads `modules/` (`POST /v1/reload`). |
+| `kascd modules` | Table: name, mode, route_key, regime, hits, abstains, canary agreement, size. |
+| `kascd serve [...]` | Runs in the foreground: what `start` runs, and the form for containers and tests. Extra flags: `--embedder-dir`, `--embedder-sessions`, `--canary-rate`, `--compile-interval-ms`. |
+| `kascd inspect FILE.kasc` | Artifact metadata and tensors. |
+| `kascd bench FILE.kasc EVAL.bin` | Parity and µs latency against the Python reference outputs. |
+
+Every daemon command takes `--home DIR`. Settings come from flags first, then `config.toml`, then built-in defaults. `start` and `status` remove a stale pid file: one whose process is gone, or whose address answers as another process.
+
+## State directory
+
+Everything lives under `$KASC_HOME` (default `~/.kasc`), created on first use:
+
+| Path | Contents |
+|---|---|
+| `config.toml` | Settings (below). Unknown keys are an error, so a typo never silently falls back to a default. |
+| `modules/` | Mounted `.kasc` artifacts and their `.state.json` sidecars |
+| `archive/` | Unmounted artifacts with their evidence receipts; receipts of refused candidates |
+| `compile/` | The background worker's job file while it runs |
+| `traces.jsonl` | Append-only trace log |
+| `kascd.pid` | `{"pid", "listen", "started_at"}` of the running daemon |
+| `kascd.log` | Daemon output |
+
+```toml
+listen = "127.0.0.1:8080"
+upstream_url = "https://api.anthropic.com"   # set by `kascd start --upstream`
+embedder_dir = ""                            # empty: auto-discover
+canary_rate = 0.02
+compile_enabled = true
+
+[compiler]
+backend = "analytic"                         # analytic | command | openai_compat | anthropic_api
+python = "python3"                           # worker interpreter: needs numpy, safetensors, onnxruntime, tokenizers
+url = ""
+model = ""
+api_key_env = ""
+argv = []                                    # e.g. ["claude", "-p", "--tools", ""]
+timeout_s = 180
+```
+
+**Discovery.** kascd looks for ONNX Runtime in `$ORT_DYLIB_PATH`, `./vendor/onnxruntime/`, `vendor/onnxruntime/` above the executable, `$KASC_HOME/lib/`, `$LD_LIBRARY_PATH`, then the system library directories. It looks for the embedder in `embedder_dir` (or `--embedder-dir`), then `$KASC_EMBEDDER_DIR`, then the newest complete `BAAI/bge-base-en-v1.5` snapshot in the Hugging Face cache. If either is missing, the error lists every place searched.
+
+## Trace capture
+
+Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the upstream response completes. A record holds the `route_key`, system prompt, user text, message history, upstream HTTP status and the reassembled reply text. kascd decompresses `gzip`/`deflate` bodies and rebuilds streamed replies from their SSE deltas. On traced requests it narrows `Accept-Encoding` to the encodings it can decode (`gzip, deflate`). All other headers and payloads pass through unmodified. Schema: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#trace-log-tracesjsonl).
+
+## HTTP surface
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /v1/messages`, `/v1/chat/completions` | Routed inference, JSON or SSE. Responses carry `X-Kasc-*` headers. |
+| `GET /health` | Liveness, with pid. |
+| `GET /v1/stats` | Counters: outcomes, latency, traces, canaries, modules by mode, compiler state. |
+| `GET /v1/modules` | One row per mounted module with its mode, template and evidence. |
+| `POST /v1/reload` | Atomic hot reload of `modules/`. Copy a file in to mount it; `rm` it to unmount. |
+| Any other path | Proxied upstream unmodified. |
+
+* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on MISS and ABSTAIN) · `X-Kasc-Id` (on HIT).
+* **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured fields a module declares in `kasc.abi.input_schema`. `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) reports how an earlier local answer worked out.
+
+## Limits of v1.0
+
+* Linux only (`setsid`, `unshare`, Landlock). Single node.
+* One reflex backend: native CPU. The embedder is bge-base on CPU, so a HIT takes ~20 ms end to end, though the module itself takes µs.
+* Modules answer with one label from a fixed set: classification, routing, triage, rule checks. Free-form generation always goes upstream.
+* Agreement means the exact reply text, after trimming whitespace. A route whose upstream rewords the same answer each time does not compile.
+* A failed tool call that follows a local answer (`tool_result`) is not read as a failure signal yet, because no template emits tool calls.
+* `archive/` is never pruned. It grows by at most 4 refusal receipts per route per run, plus one per archived module.
+* The benchmark suite planned in [docs/V1_DESIGN.md](docs/V1_DESIGN.md#7-benchmarks-wave-3) is not in this release.
+
+## Build & test
+
+```sh
+cargo build --release
+cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; sandbox fail-closed tests
+python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
+```
+
+## Repository layout
+
+| Path | Responsibility |
+|---|---|
+| `src/main.rs` | CLI entrypoint: flags, config overrides, `serve` wiring |
+| `src/daemon.rs` | `start`, `stop`, `status`, `logs`, `reload`, `modules` (std only, no async runtime) |
+| `src/home.rs` | State directory layout, `config.toml`, pid file |
+| `src/discover.rs` | Finds `libonnxruntime` and the bge-base-en-v1.5 snapshot |
+| `src/proxy.rs` | `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
+| `src/protocol.rs` | Anthropic/OpenAI parsing and JSON/SSE rendering |
+| `src/router.rs` | Route-scoped candidates, Stages 0–2, shadow pass |
+| `src/lifecycle.rs` | Mode and evidence per module, sidecars, promote/archive decisions, canary sampler |
+| `src/outcome.rs` | `X-Kasc-Id` ledger and `X-Kasc-Outcome` parsing |
+| `src/compiler.rs` | Background compiler: trace tailer, bounded route buckets, triggers, worker runs, backoff |
+| `src/trace.rs` | Non-blocking JSONL trace writer |
+| `src/embed.rs` | Pooled ONNX Runtime embedder (CLS, L2-normalised) |
+| `src/features.rs` | Request-to-tensor projection per `kasc.abi.input_schema` |
+| `src/kasc.rs` | `.kasc` loader, per-channel INT8 dequantisation, Stage 2 gate, dense loop |
+| `src/backend.rs` | `ReflexBackend` trait and its `NativeCpu` implementation |
+| `src/bench.rs`, `src/inspect.rs` | `kascd bench` and `kascd inspect` |
 | `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, Reality Gate, shadow install |
-| `scripts/kasc_synth.py`    | The four synthesis backends behind one `synthesize()` call     |
-| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox and the helper WSP scripts build layers with |
-| `scripts/verify_v0_e2e.py` | 8-scenario E2E acceptance suite (mock upstream + live release `kascd`) |
-| `scripts/test_kasc_sandbox.py` | Sandbox fail-closed tests (run by `cargo test` via `tests/sandbox.rs`) |
-| `tests/`                   | Live-kascd E2E: proxy, daemon CLI, lifecycle, background compiler (`tests/fixtures/mock_compiler_llm.py` is its stand-in LLM) |
+| `scripts/kasc_synth.py` | The four synthesis backends behind one `synthesize()` call |
+| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox, and the helper WSP scripts build layers with |
+| `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
+| `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh` | One-shot setup; pinned ONNX Runtime fetch |
+| `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
+| `tests/` | Live-daemon E2E tests and the sandbox test runner; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
+| `research/` | Proof Gate 1: the hand-written triage module and its research log |
+
+## License
+
+Apache-2.0.

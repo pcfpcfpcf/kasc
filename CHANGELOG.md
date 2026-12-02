@@ -2,7 +2,9 @@
 
 Newest first. Versions follow the `version` in Cargo.toml.
 
-## Unreleased (v1.0.0 in progress, see docs/V1_DESIGN.md)
+## v1.0.0 (2026-12-02)
+
+Daemon, route isolation, shadow/canary module lifecycle and the background compiler (docs/V1_DESIGN.md, Waves 1A, 1B and 2). The Wave 3 benchmark suite (design section 7) is not in this release.
 
 ### Added
 - Daemon CLI: `kascd start`, `stop`, `status`, `logs`, `reload`, `modules`.

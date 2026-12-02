@@ -1,6 +1,6 @@
 [package]
 name = "kascd"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Cognitive JIT runtime: serves verified .kasc reflexes locally, passes everything else upstream"
 license = "Apache-2.0"
