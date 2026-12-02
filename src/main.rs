@@ -194,7 +194,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     let compiler = match (config.compile_enabled, discover::compile_worker()) {
         (false, _) => None,
         (true, Ok(worker)) => Some(compiler::Settings {
-            python: config.compiler.python.clone(),
+            python: discover::python(&config.compiler.python),
             worker,
             home: home.clone(),
             embedder_dir: embedder_dir.clone(),

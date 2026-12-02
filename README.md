@@ -53,22 +53,22 @@ On a recurring classification, routing or triage workload with ~85% coverage, ka
 
 ## Setup
 
-Linux, with `cargo`, `python3`, `curl` and `unzip`.
+Linux (x86_64, aarch64) or macOS (arm64, x86_64), with `cargo`, a Python 3.10–3.13, `curl` and `unzip`.
 
 ```sh
-scripts/setup.sh
+scripts/setup.sh                      # or: PYTHON=python3.12 scripts/setup.sh
 ```
 
 The script is idempotent. It:
 
 1. Checks the system dependencies.
-2. Installs the Python packages the compiler needs (`numpy`, `safetensors`, `onnxruntime`, `tokenizers`, `huggingface_hub`) if they are missing. Use a virtual environment to keep them out of system Python.
-3. Fetches the pinned ONNX Runtime `1.23.2` shared library into `vendor/onnxruntime/` (SHA-256 checked).
+2. Creates `.venv` from the first Python 3.10–3.13 it finds (onnxruntime 1.23.2 publishes wheels for those) and installs the pinned `requirements.txt` into it.
+3. Fetches the pinned ONNX Runtime `1.23.2` shared library for this platform into `vendor/onnxruntime/` (SHA-256 checked).
 4. Caches the embedder `BAAI/bge-base-en-v1.5` (`tokenizer.json`, `onnx/model.onnx`) in the Hugging Face cache.
 5. Builds `kascd` in release mode.
 6. Builds the reference research module (`research/*.kasc`, `eval_inputs.bin`; ~70 s on first run).
 
-kascd finds ONNX Runtime and the embedder by itself (see *State directory*), so no environment variables are needed.
+kascd finds ONNX Runtime, the embedder and `.venv/bin/python3` by itself (see *State directory*), so no environment variables are needed. Run the Python tools with `.venv/bin/python3`.
 
 ## Quickstart
 
@@ -157,7 +157,7 @@ The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: t
 
 If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker removes every environment variable that names kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd.
 
-**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a script the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND and OR units). `scripts/kasc_sandbox.py` runs it with no network (`unshare --net`). Landlock allows reads of the Python installation and nothing else, and writes only to its temp dir. Limits are 30 s CPU, 1 GiB memory and 16 MiB files, with an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, the script is rejected and the worker falls back to `embed_head`. A `.kasc` file itself holds only tensors, with no code.
+**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a script the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND and OR units). `scripts/kasc_sandbox.py` runs it with no network, reads of the Python installation and nothing else, and writes only to its temp dir: on Linux through `unshare --net` and Landlock, on macOS through a `sandbox-exec` profile that also forbids new processes. Limits are 30 s CPU, 16 MiB files and, on Linux, 1 GiB memory (macOS enforces no address-space limit), with an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, the script is rejected and the worker falls back to `embed_head`. A `.kasc` file itself holds only tensors, with no code.
 
 ### Module lifecycle
 
@@ -179,7 +179,7 @@ Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-
 `scripts/kasc_build.py` compiles one route on demand, with no backpropagation and no LLM calls. Its module mounts **active** at once, skipping shadow:
 
 ```sh
-python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
+.venv/bin/python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
     --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
 ```
 
@@ -224,7 +224,7 @@ compile_enabled = true
 
 [compiler]
 backend = "analytic"                         # analytic | command | openai_compat | anthropic_api
-python = "python3"                           # worker interpreter: needs numpy, safetensors, onnxruntime, tokenizers
+python = ""                                  # worker interpreter (needs requirements.txt); empty: .venv, else python3
 url = ""
 model = ""
 api_key_env = ""
@@ -254,7 +254,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 
 ## Limits of v1.0
 
-* Linux only (`setsid`, `unshare`, Landlock). Single node.
+* Linux and macOS. Single node.
 * One reflex backend: native CPU. The embedder is bge-base on CPU, so a HIT takes ~20 ms end to end, though the module itself takes µs.
 * Modules answer with one label from a fixed set: classification, routing, triage, rule checks. Free-form generation always goes upstream.
 * Agreement means the exact reply text, after trimming whitespace. A route whose upstream rewords the same answer each time does not compile.
@@ -267,7 +267,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 ```sh
 cargo build --release
 cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; sandbox fail-closed tests
-python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
+.venv/bin/python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
 ```
 
 ## Repository layout
@@ -277,7 +277,7 @@ python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live re
 | `src/main.rs` | CLI entrypoint: flags, config overrides, `serve` wiring |
 | `src/daemon.rs` | `start`, `stop`, `status`, `logs`, `reload`, `modules` (std only, no async runtime) |
 | `src/home.rs` | State directory layout, `config.toml`, pid file |
-| `src/discover.rs` | Finds `libonnxruntime` and the bge-base-en-v1.5 snapshot |
+| `src/discover.rs` | Finds `libonnxruntime`, the bge-base-en-v1.5 snapshot, the compile worker and its Python |
 | `src/proxy.rs` | `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
 | `src/protocol.rs` | Anthropic/OpenAI parsing and JSON/SSE rendering |
 | `src/router.rs` | Route-scoped candidates, Stages 0–2, shadow pass |
@@ -294,7 +294,7 @@ python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live re
 | `scripts/kasc_synth.py` | The four synthesis backends behind one `synthesize()` call |
 | `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox, and the helper WSP scripts build layers with |
 | `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
-| `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh` | One-shot setup; pinned ONNX Runtime fetch |
+| `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh`, `requirements.txt` | One-shot setup; pinned ONNX Runtime fetch per platform; pinned Python packages |
 | `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
 | `tests/` | Live-daemon E2E tests and the sandbox test runner; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
 | `research/` | Proof Gate 1: the hand-written triage module and its research log |

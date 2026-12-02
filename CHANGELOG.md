@@ -2,6 +2,17 @@
 
 Newest first. Versions follow the `version` in Cargo.toml.
 
+## Unreleased (branch `v2`)
+
+### Added
+- macOS: ONNX Runtime fetched per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64), `libonnxruntime.dylib` discovery, and a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests.
+- `requirements.txt`, pinned for Python 3.10–3.13. `scripts/setup.sh` creates `.venv` and installs it.
+
+### Changed
+- `[compiler] python` defaults to empty: the repository's `.venv/bin/python3`, else `python3` (was `python3`).
+- `.cargo/config.toml` is removed; `cargo run` and `cargo test` find ONNX Runtime by discovery.
+- On macOS the WSP sandbox has no memory limit (macOS enforces no `RLIMIT_AS`); the CPU and wall-clock limits apply on every platform.
+
 ## v1.0.0 (2026-12-02)
 
 Daemon, route isolation, shadow/canary module lifecycle and the background compiler (docs/V1_DESIGN.md, Waves 1A, 1B and 2). The Wave 3 benchmark suite (design section 7) is not in this release.

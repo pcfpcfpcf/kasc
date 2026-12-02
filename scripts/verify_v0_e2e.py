@@ -33,7 +33,8 @@ REPO = Path(__file__).resolve().parent.parent
 KASCD = REPO / "target" / "release" / "kascd"
 TRIAGE_MODULE = REPO / "research" / "ticket_triage.int8.kasc"
 EVAL_INPUTS = REPO / "research" / "eval_inputs.bin"
-ORT_LIBRARY = REPO / "vendor" / "onnxruntime" / "libonnxruntime.so"
+ORT_LIBRARY = REPO / "vendor" / "onnxruntime" / ("libonnxruntime.dylib" if sys.platform == "darwin"
+                                                else "libonnxruntime.so")
 EMBEDDER_CACHE = Path.home() / ".cache/huggingface/hub/models--BAAI--bge-base-en-v1.5/snapshots"
 CARGO = Path.home() / ".cargo" / "bin"
 

@@ -19,7 +19,6 @@ const LOG_FILE: &str = "kascd.log";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 pub const DEFAULT_CANARY_RATE: f64 = 0.02;
 const DEFAULT_COMPILER_TIMEOUT_S: u64 = 180;
-const DEFAULT_PYTHON: &str = "python3";
 
 /// Resolved state directory. Holds no open files; every accessor is a path.
 #[derive(Debug, Clone)]
@@ -116,7 +115,8 @@ impl Default for Config {
 #[serde(default, deny_unknown_fields)]
 pub struct CompilerConfig {
     pub backend: SynthesisBackend,
-    /// Interpreter for the worker; it needs numpy, safetensors, onnxruntime and tokenizers.
+    /// Interpreter for the worker; it needs the packages in requirements.txt. Empty means
+    /// auto-discover (see `discover::python`).
     pub python: String,
     pub url: String,
     pub model: String,
@@ -129,7 +129,7 @@ impl Default for CompilerConfig {
     fn default() -> CompilerConfig {
         CompilerConfig {
             backend: SynthesisBackend::Analytic,
-            python: DEFAULT_PYTHON.to_string(),
+            python: String::new(),
             url: String::new(),
             model: String::new(),
             api_key_env: String::new(),

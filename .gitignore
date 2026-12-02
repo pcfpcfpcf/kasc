@@ -1,5 +1,6 @@
 __pycache__/
 /target/
+/.venv/
 research/kasc_run_rs/target/
 
 # Generated: modules and their builder's scratch files, eval inputs, live traffic

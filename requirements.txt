@@ -1,0 +1,10 @@
+# Python packages for the compiler (scripts/), the research scripts and the experiments.
+# scripts/setup.sh installs them into .venv, which kascd finds on its own.
+# onnxruntime stays at the version scripts/fetch_onnxruntime.sh fetches for kascd, so the
+# compiler and the runtime compute the same embeddings. Every pin supports Python 3.10-3.13,
+# the versions onnxruntime publishes wheels for.
+huggingface_hub==2.5.0
+numpy==2.2.6
+onnxruntime==1.23.2
+safetensors==0.8.0
+tokenizers==0.23.3

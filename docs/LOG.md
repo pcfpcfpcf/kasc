@@ -2,6 +2,37 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-02: macOS support (v2 step 0)
+
+kascd, its setup, its tests and the WSP sandbox run on macOS as well as Linux (docs/V2_PROPOSAL.md section 7.0).
+
+**Verified**
+- macOS 15.4 on an Apple M4, with a fresh `.venv` (Python 3.12):
+  - `scripts/setup.sh` end to end, then `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`: 60 unit tests and every integration test. That includes `e2e_compile.rs`, whose `exact_wsp` route now runs its LLM-written script through the macOS sandbox.
+  - `scripts/test_kasc_sandbox.py`: 10 pass, 1 skipped (Linux only).
+  - `verify_v0_e2e.py` 8/8. HITs take 8–13 ms, against 407 ms for an upstream MISS.
+  - `kascd bench`: 700/700 Rust/Python decision parity, reflex p50 4.5 µs.
+  - `research/compile_text_kasc.py` reproduces the research log exactly (93.41% accuracy, 15.00% abstain, 98.50% OOD abstain, INT8 699/700). Embedder p50 is 12.6 ms.
+- Linux, in a clean Debian bookworm aarch64 container (Python 3.11, kernel 7.0): `setup.sh` end to end (it fetched the `aarch64` library), the same research numbers, `cargo fmt`, `clippy -D warnings` (which lints the Linux-only branches), `cargo test` including `e2e_compile.rs` through `unshare` and Landlock, `verify_v0_e2e.py` 8/8, and `kascd bench` 700/700.
+
+**Decisions**
+- *One ONNX Runtime release on every platform.* `fetch_onnxruntime.sh` takes 1.23.2 from its PyPI wheel for Linux x86_64 and aarch64 and macOS arm64 and x86_64, each pinned by sha256. The macOS library links only system frameworks and is signed, so it loads from `vendor/` as it is.
+- *`.cargo/config.toml` is gone.* Its only job was setting `ORT_DYLIB_PATH` to a `.so`, and cargo's `[env]` cannot vary by platform. Discovery already finds `vendor/onnxruntime` from the repository root and above `target/*/kascd`, which covers `cargo run` and `cargo test`. Discovery now looks for the platform's file name and search-path variable (`DYLD_LIBRARY_PATH` on macOS).
+- *The compiler's Python is a pinned `.venv`.*
+  - `requirements.txt` pins every package, and each pin supports Python 3.10–3.13, the range onnxruntime 1.23.2 has wheels for. numpy is held at 2.2.6 because 2.5 needs 3.12, which broke setup on Debian's 3.11.
+  - `setup.sh` makes `.venv` from the first 3.10–3.13 interpreter it finds; `PYTHON=` overrides it.
+  - `[compiler] python` now defaults to empty, meaning the repository's `.venv/bin/python3`, else `python3`. On this Mac `python3` is Apple's 3.9 and Homebrew's is 3.15, and neither has onnxruntime 1.23.2.
+- *macOS sandbox: `sandbox-exec` with a profile written per run.* It denies everything by default. It allows running and reading the interpreter's installation, reading the system library trees the loader maps (`/usr/lib`, `/System`), and reading and writing the temp dir. Network and new processes stay denied. Three findings made it work:
+  - Seatbelt checks resolved paths, and a venv's `python3` is a chain of symlinks through `/opt/homebrew`. The sandbox therefore runs the interpreter's real binary; `-I -S` needs nothing from the venv.
+  - The loader lists `/` while Python starts. Without `file-read-data` on `/` itself, Python aborts.
+  - The bootstrap checks `sandbox_check(getpid(), NULL, 0) == 1` before it loads the script and exits 70 otherwise. A test starts it outside `sandbox-exec` and checks that the script never ran.
+- *macOS has no memory cap for WSP scripts.* `setrlimit(RLIMIT_AS)` raises `ValueError` there. CPU (30 s) and wall clock (60 s) still bound a script, the script is still gated, and a runaway allocation can only hurt the compile worker's own machine.
+- *`kill(pid, 0)` replaces `/proc/<pid>`* in the daemon test.
+
+**Not done**
+- macOS x86_64 and Linux x86_64 were not run in this change. The Linux x86_64 fetch branch is v1's, unchanged.
+- `sandbox-exec` is deprecated by Apple but still ships in macOS 15. If it disappears, the sandbox fails closed and the worker builds `embed_head` only.
+
 ## 2026-12-01: v1 Wave 2, background compiler and sandboxed synthesis
 
 docs/V1_DESIGN.md section 6: kascd compiles its own modules from live traffic. Approved with three guardrails, all met: new modules are written in shadow (sidecar plus atomic reload; the `.kasc` is never rewritten); a refusal or an archive leaves a negative receipt and backs the route off until its traces double; a test proves the sandbox fails closed.
