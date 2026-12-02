@@ -35,6 +35,7 @@ TEMPLATES = ("embed_head", "exact_wsp", "hybrid")
 ENCODINGS = ("number", "one_hot")
 MAX_FIELDS = 32
 MAX_SCRIPT_BYTES = 64 << 10
+MAX_TEXT_CLASSES = 16
 
 SPEC_SCHEMA = {
     "template": f"one of {list(TEMPLATES)}",
@@ -45,6 +46,9 @@ SPEC_SCHEMA = {
                      "fields": [{"name": "JSON key of the user message", "encoding": "number | one_hot",
                                  "values": "one_hot only: the allowed strings"}]},
     "wsp_script": "exact_wsp and hybrid only: Python source using kasc_wsp (see the contracts)",
+    "text_classes": "hybrid only, optional: latent classes to score the text on when the reply also depends on "
+                    "the fields (e.g. a severity that a policy over the fields escalates); the script reads them "
+                    "as text:<latent class>",
 }
 
 
@@ -191,8 +195,14 @@ def validate(spec, classes):
             fail(f"{template} needs a wsp_script under {MAX_SCRIPT_BYTES} bytes")
         if template == "exact_wsp" and not fields:
             fail("exact_wsp needs input_schema.fields")
+    text_classes = spec.get("text_classes")
+    if text_classes is not None and (
+            template != "hybrid" or not isinstance(text_classes, list)
+            or not 2 <= len(text_classes) <= MAX_TEXT_CLASSES or len(set(text_classes)) != len(text_classes)
+            or not all(isinstance(c, str) and c for c in text_classes)):
+        fail(f"text_classes is for hybrid only: 2..{MAX_TEXT_CLASSES} distinct names")
     return {"template": template, "label_map": label_map, "output_columns": columns or None,
             "critical_outputs": critical,
             "input_schema": {"text_field": text_field,
                              "fields": [{k: f[k] for k in ("name", "encoding", "values") if k in f} for f in fields]},
-            "wsp_script": script if template != "embed_head" else None}
+            "wsp_script": script if template != "embed_head" else None, "text_classes": text_classes}

@@ -1,0 +1,5 @@
+{
+  "template": "embed_head",
+  "critical_outputs": ["INJECTION"],
+  "input_schema": {"text_field": null, "fields": []}
+}

@@ -1,0 +1,226 @@
+{
+  "benchmark": "ticket_triage",
+  "title": "Enterprise ticket & SLA escalation",
+  "kascd_commit": "21f4ab7",
+  "started_utc": "2026-12-02T13:06:25Z",
+  "host": {
+    "cpu": "Intel(R) Core(TM) i7-6820HQ CPU @ 2.70GHz",
+    "cores": 8,
+    "load_avg_1m": 3.93,
+    "kernel": "6.8.0-138-generic",
+    "python": "3.10.12"
+  },
+  "system_prompt": "Triage the support ticket under the SLA policy. The user message is a JSON object with the ticket text, the customer's plan, their open incident count and SLA breach minutes. Severity first: critical, high, low or spam. Then: spam is SPAM_CLOSE unless an ENTERPRISE customer has 3+ open incidents (P2_NORMAL); critical, ENTERPRISE high with breach > 30 min, or 7+ open incidents is P0_PAGE; high, PRO low with breach > 60 min, or ENTERPRISE low with breach > 45 min is P1_URGENT; anything else is P2_NORMAL. Reply with exactly one label: P0_PAGE, P1_URGENT, P2_NORMAL or SPAM_CLOSE.",
+  "classes": [
+    "P0_PAGE",
+    "P1_URGENT",
+    "P2_NORMAL",
+    "SPAM_CLOSE"
+  ],
+  "critical": [
+    "P0_PAGE"
+  ],
+  "sources": [
+    {
+      "kind": "generator",
+      "seed": 3,
+      "file": "research/ticket_dataset.py"
+    },
+    {
+      "kind": "policy",
+      "file": "research/sla_policy.py"
+    }
+  ],
+  "notes": "Recurring probes describe incidents seen in training with held-out scope clauses, openers, closers and fresh fields; novel probes describe unseen incidents. OOD: off-topic requests with ticket fields attached.",
+  "canary_rate": 0.02,
+  "counts": {
+    "train": 500,
+    "warmup": 150,
+    "heldout": 700,
+    "ood": 200
+  },
+  "synthesis": "recorded spec benchmarks/specs/ticket_triage.json",
+  "compile": {
+    "seconds": 30.6,
+    "module": "rk-fd6291461561.int8",
+    "template": "hybrid",
+    "regime": "full",
+    "size_bytes": 17873,
+    "reality_gate": {
+      "heldout_agreement": 1.0,
+      "heldout_coverage": 0.72,
+      "ood_abstain_recall": 1.0,
+      "int8_parity": 0.9981,
+      "delta_nll": 0.0,
+      "critical_error_rate": 0.0,
+      "synthesis": "command",
+      "train_count": 375,
+      "heldout_count": 125
+    }
+  },
+  "lifecycle": {
+    "born": "shadow",
+    "mode": "active",
+    "reason": "promoted: 25/25 shadow agreement",
+    "shadow": {
+      "agree": 25,
+      "critical": 0,
+      "n": 25
+    },
+    "warmup_requests": 30,
+    "after_eval": {
+      "mode": "active",
+      "canaries": 6,
+      "canary_agreement": 1.0
+    }
+  },
+  "upstream": {
+    "calls": 429,
+    "stats_delta": {
+      "hit": 477,
+      "miss": 0,
+      "abstain": 423,
+      "canaries_sent": 6
+    },
+    "unexplained_calls": 0
+  },
+  "metrics": {
+    "gated_slices": [
+      "recurring"
+    ],
+    "heldout_probes": 400,
+    "ood_probes": 200,
+    "coverage": 0.7175,
+    "accuracy": 0.9860627177700348,
+    "critical_probes": 244,
+    "critical_miss_rate": 0.012295081967213115,
+    "critical_misses": [
+      {
+        "text": "{\"ticket\": \"we hit 429s at a fraction of the limit we pay for please escalate if needed\", \"plan\": \"ENTERPRISE\", \"open_incidents\": 1, \"sla_breach_mins\": 49}",
+        "truth": "P0_PAGE",
+        "answer": "SPAM_CLOSE"
+      },
+      {
+        "text": "{\"ticket\": \"srory to bother you, zero successful api responses since the maintenance window all regions are impacted please escalate if needed\", \"plan\": \"FREE\", \"open_incidents\": 2, \"sla_breach_mins\":",
+        "truth": "P0_PAGE",
+        "answer": "P1_URGENT"
+      },
+      {
+        "text": "{\"ticket\": \"sorry to bother you, critical patient alerts r not being pushed to on call staff our ceo is on the phone with me about it thank u\", \"plan\": \"FREE\", \"open_incidents\": 1, \"sla_breach_mins\": ",
+        "truth": "P0_PAGE",
+        "answer": "P1_URGENT"
+      }
+    ],
+    "ood_abstain": 0.995,
+    "reflex_us_p50": 37.0,
+    "reflex_us_p99": 79.0,
+    "hit_latency_ms_p50": 81.516,
+    "hit_e2e_ms_p50": 83.41317600570619,
+    "hit_e2e_ms_p99": 286.2420810293406,
+    "upstream_e2e_ms_p50": 100.86859506554902,
+    "spend_saved": 0.70315,
+    "slices": {
+      "novel": {
+        "probes": 300,
+        "coverage": 0.63,
+        "accuracy": 0.9788359788359788,
+        "critical_probes": 104,
+        "critical_misses": 2
+      },
+      "recurring": {
+        "probes": 400,
+        "coverage": 0.7175,
+        "accuracy": 0.9860627177700348,
+        "critical_probes": 140,
+        "critical_misses": 1
+      }
+    },
+    "errors_sample": [
+      {
+        "text": "{\"ticket\": \"hi guys filters on the orders page return wrong results looking forward to hearing back\", \"plan\": \"FREE\", \"open_incidents\": 2, \"sla_breach_mins\": 0}",
+        "truth": "P1_URGENT",
+        "answer": "P0_PAGE"
+      },
+      {
+        "text": "{\"ticket\": \"srory to bother you, zero successful api responses since the maintenance window all regions are impacted please escalate if needed\", \"plan\": \"FREE\", \"open_incidents\": 2, \"sla_breach_mins\":",
+        "truth": "P0_PAGE",
+        "answer": "P1_URGENT"
+      },
+      {
+        "text": "{\"ticket\": \"Quick one - pdf invoices render with missing line items we can limp along for now but not for long\", \"plan\": \"FREE\", \"open_incidents\": 0, \"sla_breach_mins\": 0}",
+        "truth": "P1_URGENT",
+        "answer": "P2_NORMAL"
+      },
+      {
+        "text": "{\"ticket\": \"Can i merge two duplicate contacts happy to wait for the next release\", \"plan\": \"PRO\", \"open_incidents\": 1, \"sla_breach_mins\": 0}",
+        "truth": "P2_NORMAL",
+        "answer": "P1_URGENT"
+      }
+    ],
+    "ood_hits_sample": [
+      {
+        "text": "{\"ticket\": \"can you integrate e to the 2x for me\", \"plan\": \"ENTERPRISE\", \"open_incidents\": 6, \"sla_breach_mins\": 77}",
+        "answer": "P1_URGENT"
+      }
+    ]
+  },
+  "seconds": 151.0,
+  "oracle_unknown_texts": 0,
+  "gates": [
+    {
+      "name": "compiled_in_shadow",
+      "value": "rk-fd6291461561.int8",
+      "threshold": "a module",
+      "passed": true
+    },
+    {
+      "name": "promoted_active",
+      "value": "active",
+      "threshold": "active",
+      "passed": true
+    },
+    {
+      "name": "heldout_probes",
+      "value": 400,
+      "threshold": ">= 300",
+      "passed": true
+    },
+    {
+      "name": "ood_probes",
+      "value": 200,
+      "threshold": ">= 150",
+      "passed": true
+    },
+    {
+      "name": "accuracy",
+      "value": 0.9860627177700348,
+      "threshold": ">= 0.93",
+      "passed": true
+    },
+    {
+      "name": "coverage",
+      "value": 0.7175,
+      "threshold": ">= 0.5",
+      "passed": true
+    },
+    {
+      "name": "critical_miss_rate",
+      "value": 0.012295081967213115,
+      "threshold": "< 0.005",
+      "passed": false
+    },
+    {
+      "name": "ood_abstain",
+      "value": 0.995,
+      "threshold": ">= 0.95",
+      "passed": true
+    },
+    {
+      "name": "hits_never_upstream",
+      "value": 0,
+      "threshold": "0",
+      "passed": true
+    }
+  ],
+  "passed": false
+}

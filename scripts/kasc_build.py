@@ -221,15 +221,22 @@ def load_embedder(directory):
     input_names = {i.name for i in session.get_inputs()}
 
     def embed(texts):
+        # Batches of similar length: a batch pads to its longest text, so mixing one 512-token
+        # prompt into a batch of short ones would cost 32 full-length passes.
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
         vectors = []
         for start in range(0, len(texts), EMBED_BATCH):
-            encodings = tokenizer.encode_batch(texts[start:start + EMBED_BATCH])
+            encodings = tokenizer.encode_batch([texts[i] for i in order[start:start + EMBED_BATCH]])
             ids = np.array([e.ids for e in encodings], dtype=np.int64)
             feed = {"input_ids": ids, "attention_mask": np.array([e.attention_mask for e in encodings], dtype=np.int64),
                     "token_type_ids": np.zeros_like(ids)}
             cls = session.run(None, {k: v for k, v in feed.items() if k in input_names})[0][:, 0]
             vectors.append(cls / np.linalg.norm(cls, axis=1, keepdims=True))
-        return np.concatenate(vectors).astype(np.float64)
+        if not vectors:
+            return np.zeros((0, EMBEDDER["dim"]))
+        out = np.empty((len(texts), EMBEDDER["dim"]))
+        out[order] = np.concatenate(vectors)
+        return out
 
     return embed
 

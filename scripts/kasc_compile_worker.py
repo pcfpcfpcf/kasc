@@ -8,7 +8,9 @@ embedder snapshot. The worker:
 
 1. picks `cold` (the same request answered the same way >= 3 times) or `full` (>= 2 replies that
    each recur >= 4 times over >= 16 requests);
-2. `full` only: asks the compiler LLM for a synthesis spec (scripts/kasc_synth.py); a backend
+2. `full` only: requests answered in prose (a reply seen once) are kept as examples of what the
+   module must leave upstream: `embed_head` learns its ABSTAIN column from them, and the Reality
+   Gate's OOD probes include the held-out part. Then asks the compiler LLM for a synthesis spec (scripts/kasc_synth.py); a backend
    that cannot answer degrades to analytic synthesis (template `embed_head`);
 3. builds the template: `embed_head` (ridge, lambda by leave-one-cluster-out), `exact_wsp` (layers
    from the spec's WSP script, run in scripts/kasc_sandbox.py, over the schema fields) or `hybrid`
@@ -67,7 +69,10 @@ embed_head: one clipped-ReLU layer from the request embedding (bge-base-en-v1.5)
 exact_wsp: the reply is a rule over structured fields of the user message (a JSON object). Give
   input_schema.fields and a wsp_script that builds the rule from threshold/AND/OR units.
 hybrid: the reply depends on both: ridge text scores (features named "text:<class>", in [0, 1])
-  come first, then the schema fields; the wsp_script combines them.
+  come first, then the schema fields; the wsp_script combines them. If the text decides a latent
+  class rather than the reply itself (a severity that a policy over the fields escalates), name the
+  latent classes in text_classes: the script then reads text:<latent class>, its examples are empty,
+  and the worker learns the text scores from the traces the script's policy explains.
 wsp_script contract: plain Python run with no network, no files outside its temp dir and only the
   standard library plus kasc_wsp:
 """ + kasc_sandbox.HELPER.read_text(encoding="utf-8").split('"""')[1]
@@ -243,8 +248,10 @@ def wsp_layers(script, features, classes, train_rows, train_labels):
     return arrays
 
 
-def build_full(spec, x_text, x_fields, field_scale, field_shift, features, labels, train, classes, background_mean):
-    """Tensors and fit facts for `spec['template']`, trained on the `train` rows only."""
+def build_full(spec, x_text, x_fields, field_scale, field_shift, features, labels, train, classes, background_mean,
+               x_open):
+    """Tensors and fit facts for `spec['template']`, trained on the `train` rows only. `x_open` holds
+    the training part of the route's open-ended requests: `embed_head` fits its ABSTAIN column to them."""
     dim, field_width = x_text.shape[1], x_fields.shape[1]
     router, fit = router_tensors(x_text[train], background_mean, field_width)
     scale = np.concatenate([np.ones(dim), field_scale])
@@ -252,28 +259,77 @@ def build_full(spec, x_text, x_fields, field_scale, field_shift, features, label
     tensors = {"input_scale": scale, "input_shift": shift} | router
     template = spec["template"]
     if template == "embed_head":
-        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
-        w0, b0 = with_abstain(np.concatenate([weights, np.zeros((field_width, len(classes)))]), bias)
+        if len(x_open):
+            columns = len(classes) + 1  # the last is ABSTAIN, fitted like any other class
+            weights, bias, ridge_fit = kb.ridge_readout(
+                np.concatenate([x_text[train], x_open]),
+                np.concatenate([labels[train], np.full(len(x_open), len(classes))]), columns, loco_penalty)
+            w0, b0 = np.concatenate([weights, np.zeros((field_width, columns))]), bias
+        else:
+            weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
+            w0, b0 = with_abstain(np.concatenate([weights, np.zeros((field_width, len(classes)))]), bias)
         return tensors | {"w0": w0, "b0": b0}, fit | ridge_fit, kb.RIDGE_DECIDE_MIN
     if template == "exact_wsp":
         wsp_in = x_fields * field_scale + field_shift
         layers = wsp_layers(spec["wsp_script"], features, classes, wsp_in[train], labels[train])
         layers[0] = (np.concatenate([np.zeros((dim, layers[0][0].shape[1])), layers[0][0]]), layers[0][1])
     else:  # hybrid: layer 0 = [ridge text scores | fields passed through], then the script's layers
-        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
-        fit |= ridge_fit
-        perceive = np.zeros((dim + field_width, len(classes) + field_width))
-        perceive[:dim, :len(classes)] = weights
-        perceive[dim:, len(classes):] = np.eye(field_width)
-        first = (perceive, np.append(bias, np.zeros(field_width)))
-        text_scores = np.clip(x_text @ weights + bias, 0, 1)
-        wsp_in = np.concatenate([text_scores, np.clip(x_fields * field_scale + field_shift, 0, 1)], axis=1)
-        named = [{"name": f"text:{c}", "kind": "score"} for c in classes] + features
-        layers = [first] + wsp_layers(spec["wsp_script"], named, classes, wsp_in[train], labels[train])
+        fields01 = np.clip(x_fields * field_scale + field_shift, 0, 1)
+        latent = spec.get("text_classes")
+        if latent:
+            named = [{"name": f"text:{c}", "kind": "score"} for c in latent] + features
+            policy = wsp_layers(spec["wsp_script"], named, classes, np.zeros((0, len(named))), [])
+            targets, latent_fit = latent_targets(policy, fields01[train], labels[train], len(latent))
+            explained = targets.sum(axis=1) > 0
+            weights, bias, ridge_fit = soft_ridge(x_text[train][explained], targets[explained])
+            fit |= ridge_fit | latent_fit
+            after = policy
+        else:
+            latent = classes
+            weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
+            fit |= ridge_fit
+            wsp_in = np.concatenate([np.clip(x_text @ weights + bias, 0, 1), fields01], axis=1)
+            named = [{"name": f"text:{c}", "kind": "score"} for c in classes] + features
+            after = wsp_layers(spec["wsp_script"], named, classes, wsp_in[train], labels[train])
+        perceive = np.zeros((dim + field_width, len(latent) + field_width))
+        perceive[:dim, :len(latent)] = weights
+        perceive[dim:, len(latent):] = np.eye(field_width)
+        layers = [(perceive, np.append(bias, np.zeros(field_width)))] + after
     layers[-1] = with_abstain(*layers[-1])
     for i, (w, b) in enumerate(layers):
         tensors[f"w{i}"], tensors[f"b{i}"] = w, b
     return tensors, fit, WSP_DECIDE_MIN
+
+
+def run_layers(layers, x):
+    for w, b in layers:
+        x = np.clip(x @ w + b, 0, 1)
+    return x
+
+
+def latent_targets(policy, fields01, labels, latent_count):
+    """Each trace's latent text class, recovered by running the policy backwards: latent class z
+    explains a trace if the policy, given a certain z and the trace's fields, answers its reply.
+    Targets spread evenly over every class that explains the trace; a trace none explains is left out."""
+    n = len(labels)
+    explains = np.zeros((n, latent_count), dtype=bool)
+    for z in range(latent_count):
+        onehot = np.zeros((n, latent_count))
+        onehot[:, z] = 1.0
+        out = run_layers(policy, np.concatenate([onehot, fields01], axis=1))
+        decided = np.where(out.max(axis=1) >= WSP_DECIDE_MIN, out.argmax(axis=1), -1)
+        explains[:, z] = decided == labels
+    counts = explains.sum(axis=1, keepdims=True)
+    targets = np.divide(explains, counts, out=np.zeros(explains.shape), where=counts > 0)
+    return targets, {"latent_explained": int((counts > 0).sum()), "latent_unique": int((counts == 1).sum()),
+                     "latent_unexplained": int((counts == 0).sum())}
+
+
+def soft_ridge(x, targets):
+    """Ridge to (possibly soft) targets, lambda by leave-one-cluster-out."""
+    penalty, fit = loco_penalty(x, targets, targets.argmax(axis=1))
+    weights, bias, _ = kb.solve_ridge(x, targets, penalty)
+    return weights, bias, fit
 
 
 # --- Reality Gate ------------------------------------------------------------------------------
@@ -289,8 +345,9 @@ def full_gates(x, replies, answer_of, heldout, x_ood, fp32, int8, decide_min, cr
     agree = [g == t for g, t in zip(given, truth)]
     coverage = float(np.mean(answered))
     agreement = float(np.mean([a for a, ans in zip(agree, answered) if ans])) if answered.any() else 0.0
-    critical_errors = [ans and not a and (g in critical or t in critical)
-                       for g, t, a, ans in zip(given, truth, agree, answered)]
+    # A critical error is a false negative: the upstream replied a critical answer and the module
+    # answered something else (the lifecycle's definition). Abstaining is never one.
+    critical_errors = [ans and not a and t in critical for t, a, ans in zip(truth, agree, answered)]
     critical_rate = float(np.mean(critical_errors))
     ood_abstain = float(np.mean(kb.decide(x_ood, int8, decide_min) == abstain))
     every = np.concatenate([x[train], x[heldout], x_ood])
@@ -412,7 +469,7 @@ def ask_for_spec(job, texts, replies, classes, train):
     config = job["compiler"]
     backend = config.get("backend", "analytic")
     analytic = {"template": "embed_head", "label_map": {}, "output_columns": None, "critical_outputs": [],
-                "input_schema": {"text_field": None, "fields": []}, "wsp_script": None}
+                "input_schema": {"text_field": None, "fields": []}, "wsp_script": None, "text_classes": None}
     if backend == "analytic":
         return analytic, "analytic"
     rng = np.random.default_rng(kb.SPLIT_SEED)
@@ -445,6 +502,10 @@ def compile_full(job, embed, ood_texts, base_receipt):
     if classes is None:
         raise Refused(f"{len(texts)} distinct requests but no 2 replies recur >= {MIN_PER_REPLY} times "
                       f"over >= {FULL_MIN_TRACES} requests")
+    counts = Counter(replies)
+    open_ended = [t for t, r in zip(texts, replies) if counts[r] == 1]
+    open_ended = open_ended if len(open_ended) >= MIN_PER_REPLY else []
+    open_train = np.random.default_rng(kb.SPLIT_SEED).random(len(open_ended)) >= kb.HELDOUT_FRACTION
     keep = [i for i, r in enumerate(replies) if r in classes]
     texts, replies = [texts[i] for i in keep], [replies[i] for i in keep]
     by_reply = sorted(classes)
@@ -469,6 +530,10 @@ def compile_full(job, embed, ood_texts, base_receipt):
 
     embed_texts = [parsed[i][0] for i in rows]
     x_text = embed(embed_texts)
+    open_parsed = parse_inputs(open_ended, {"text_field": schema["text_field"], "fields": []})
+    open_rows = [i for i, p in enumerate(open_parsed) if p is not None]
+    x_open_all = embed([open_parsed[i][0] for i in open_rows]) if open_rows else np.zeros((0, x_text.shape[1]))
+    open_train = open_train[open_rows]
     x_fields, field_scale, field_shift, features = encode_fields([parsed[i][1] for i in rows], schema["fields"])
     background_mean = embed(list(kb.BACKGROUND_TEXTS)).mean(axis=0)
     wsp_refused = None
@@ -480,7 +545,7 @@ def compile_full(job, embed, ood_texts, base_receipt):
             x_fields, field_scale, field_shift, features = x_fields[:, :0], field_scale[:0], field_shift[:0], []
         try:
             tensors, fit, decide_min = build_full(attempt, x_text, x_fields, field_scale, field_shift, features,
-                                                  labels, train, columns, background_mean)
+                                                  labels, train, columns, background_mean, x_open_all[open_train])
             spec = attempt
             break
         except kasc_sandbox.SandboxRefused as error:
@@ -488,8 +553,8 @@ def compile_full(job, embed, ood_texts, base_receipt):
             wsp_refused = str(error)
     x = np.concatenate([x_text, x_fields], axis=1)
     rng = np.random.default_rng(OOD_FIELD_SEED)
-    x_ood_text = embed(ood_texts)
-    x_ood = np.concatenate([x_ood_text, x_fields[rng.integers(0, len(x_fields), len(ood_texts))]], axis=1)
+    x_ood_text = np.concatenate([embed(ood_texts), x_open_all[~open_train]])
+    x_ood = np.concatenate([x_ood_text, x_fields[rng.integers(0, len(x_fields), len(x_ood_text))]], axis=1)
 
     num_layers = sum(1 for k in tensors if kb.LAYER_WEIGHT.fullmatch(k))
     abi = abi_for(job["route_key"], spec["template"], num_layers, x.shape[1], schema, columns, decide_min,
@@ -498,6 +563,7 @@ def compile_full(job, embed, ood_texts, base_receipt):
         "regime": "full", "template": spec["template"], "synthesis": synthesis, "label_map": label_map,
         "train_count": int(train.sum()), "heldout_count": int(heldout.sum()),
         "dropped_inconsistent": conflicting, "reply_counts": dict(Counter(replies)),
+        "open_ended": {"train": int(open_train.sum()), "heldout_as_ood": int((~open_train).sum())},
     }
     if wsp_refused:
         receipt["wsp_refused"] = wsp_refused

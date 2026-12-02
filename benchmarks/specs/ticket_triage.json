@@ -1,0 +1,14 @@
+{
+  "template": "hybrid",
+  "text_classes": ["SEV_CRIT", "SEV_HIGH", "SEV_LOW", "SPAM"],
+  "critical_outputs": ["P0_PAGE"],
+  "input_schema": {
+    "text_field": "ticket",
+    "fields": [
+      {"name": "plan", "encoding": "one_hot", "values": ["FREE", "PRO", "ENTERPRISE"]},
+      {"name": "open_incidents", "encoding": "number"},
+      {"name": "sla_breach_mins", "encoding": "number"}
+    ]
+  },
+  "wsp_script_file": "ticket_triage_wsp.py"
+}
