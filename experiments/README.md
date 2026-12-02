@@ -11,6 +11,7 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 ```sh
 .venv/bin/python -m unittest discover -s experiments/tests -t .   # the bench's own tests
 .venv/bin/python -m experiments.r1_router                          # R1; writes experiments/results/r1_router.json
+.venv/bin/python -m experiments.r1_router --markdown               # R1's tables for the research log, from that file
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.

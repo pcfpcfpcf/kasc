@@ -53,6 +53,7 @@ def write(name, record):
     RESULTS.mkdir(parents=True, exist_ok=True)
     path = RESULTS / f"{name}.json"
     partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(record, indent=1, sort_keys=False) + "\n", encoding="utf-8")
+    # Compact: a result is read by tools (`--markdown`, jq), and a one-line file keeps diffs small.
+    partial.write_text(json.dumps(record, separators=(",", ":")) + "\n", encoding="utf-8")
     partial.replace(path)
     return path

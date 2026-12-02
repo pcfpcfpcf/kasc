@@ -256,6 +256,14 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 | ID | Question | Arms | Hypothesis | Decision |
 |---|---|---|---|---|
+**R1 outcome** (research/RESEARCH_LOG.md): certification holds (211 certificates, none significantly violated); the pre-registered router is refuted; the library is not adopted; the exploratory confidence-aware router won every comparison and goes to R1b.
+
+**R1b, pre-registered 2026-12-02 before any run: does the confidence-aware router beat the certified score on data R1 did not see?**
+- *Arms:* flat/certified against flat/router_joint, exactly as in commit `59b9e05`, with module λ by the rule G1 adopts.
+- *Data:* BANKING77, D1 ticket triage and D3 coding-agent router (from the benchmark branch), plus CLINC150 and MASSIVE with fresh seeds 5–9.
+- *Hypothesis:* router_joint certifies ≥ 3 points more coverage than certified at ε = 5% on at least 4 of the 5 datasets (all-data compile size), with no significant violation.
+- *Decision:* if it holds, the confidence-aware router becomes v2's selector; otherwise the certified top score does.
+
 | R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
@@ -268,8 +276,8 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 | G6 | Cold path | cosine ≥ 0.96; per-entry learned thresholds (vCache, Schroeder et al. 2025); cross-encoder check | Cosine gives ≥ 2% false hits on near misses | Add per-entry thresholds if so |
 
 ### 7.5 Order
-1. Step 0 (macOS), then E0 with the `certify` library and D4/D5.
-2. R1, then R3 and G1, then G2.
+1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
+2. R1. *Done.* Then G1 (v1's λ rule is broken; R1 finding 1), R1b, R3, then G2.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 

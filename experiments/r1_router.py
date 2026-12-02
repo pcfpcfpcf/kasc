@@ -298,26 +298,49 @@ def print_table(summary):
               f"{percent(e['oracle_coverage']):>9}")
 
 
-def print_markdown(record):
+def validity(rows):
+    """Per decision and epsilon: certificates issued, those whose test risk stayed <= epsilon, and
+    significant violations (the test risk's one-sided 95% lower bound above epsilon). Test risk
+    is itself a sample, so a sound certificate near epsilon exceeds it often, but rarely
+    significantly."""
+    table = {}
+    for row in rows:
+        if row["epsilon"] is None or not row["certified"]:
+            continue
+        lower = 1.0 - certify.upper_bound(row["answered"] - row["errors"], row["answered"], DELTA)
+        entry = table.setdefault((row["arm"].split("/")[1], row["epsilon"]), [0, 0, 0])
+        entry[0] += 1
+        entry[1] += row["risk"] <= row["epsilon"]
+        entry[2] += lower > row["epsilon"]
+    return table
+
+
+def print_markdown(record, epsilons):
     """The research log's tables, generated from a result file so no number is copied by hand."""
     environment = record["environment"]
     print(f"Commit `{environment['git_commit'][:7]}`{' (dirty tree)' if environment['git_dirty'] else ''}, "
           f"{environment['platform']}, {record['protocol']['seeds']} seeds, delta {record['protocol']['delta']}.")
+    print("\n**Certificate validity** (all datasets and compile sizes)\n")
+    print("| decision | epsilon | certificates | test risk <= epsilon | significant violations |")
+    print("|---|---|---|---|---|")
+    for (decision, epsilon), (issued, held, violated) in sorted(validity(record["rows"]).items()):
+        print(f"| {decision} | {epsilon:.0%} | {issued} | {held} | {violated} |")
     for dataset in record["protocol"]["datasets"]:
         shots_levels = sorted({e["shots"] or 0 for e in record["summary"] if e["dataset"] == dataset})
-        print(f"\n**{dataset}: certified coverage at epsilon {PRIMARY_EPSILON:.0%}** (mean ± 95% interval over "
-              f"seeds; valid = seeds whose test risk stayed <= epsilon, of seeds certified)\n")
-        print("| arm | " + " | ".join(str(s or "all") + " per intent" for s in shots_levels) + " |")
-        print("|---|" + "---|" * len(shots_levels))
-        arms = [f"{st}/{d}" for st in STRUCTURES for d in DECISIONS if d in SCORED]
-        for arm in arms:
-            cells = []
-            for shots in shots_levels:
-                e = next(e for e in record["summary"] if (e["dataset"], e["shots"] or 0, e["arm"], e["epsilon"])
-                         == (dataset, shots, arm, PRIMARY_EPSILON))
-                cells.append(f"{percent(e['coverage']).strip()} (risk {percent(e['risk']).strip()}, "
-                             f"valid {e['valid_seeds']}/{e['certified_seeds']})")
-            print(f"| {arm}{' (exploratory)' if arm.split('/')[1] in EXPLORATORY else ''} | " + " | ".join(cells) + " |")
+        for epsilon in epsilons:
+            print(f"\n**{dataset}: certified coverage % at epsilon {epsilon:.0%}** (mean ± 95% interval over "
+                  f"seeds; in brackets the test-label oracle, then seeds certified)\n")
+            print("| arm | " + " | ".join(str(s or "all") + " per intent" for s in shots_levels) + " |")
+            print("|---|" + "---|" * len(shots_levels))
+            for arm in [f"{st}/{d}" for st in STRUCTURES for d in DECISIONS if d in SCORED]:
+                cells = []
+                for shots in shots_levels:
+                    e = next(e for e in record["summary"] if (e["dataset"], e["shots"] or 0, e["arm"], e["epsilon"])
+                             == (dataset, shots, arm, epsilon))
+                    cells.append(f"{percent(e['coverage']).strip()} [{100 * e['oracle_coverage']['mean']:.1f}, "
+                                 f"{e['certified_seeds']}/{record['protocol']['seeds']}]")
+                label = arm + (" (exploratory)" if arm.split("/")[1] in EXPLORATORY else "")
+                print(f"| {label} | " + " | ".join(cells) + " |")
         print(f"\n**{dataset}: v1 decision rules** (coverage % / test risk % / prose answered %)\n")
         print("| arm | " + " | ".join(str(s or "all") + " per intent" for s in shots_levels) + " |")
         print("|---|" + "---|" * len(shots_levels))
@@ -346,9 +369,11 @@ def main():
     parser.add_argument("--seeds", type=int, default=SEEDS)
     parser.add_argument("--out", default="r1_router", help="result file name under experiments/results/")
     parser.add_argument("--markdown", action="store_true", help="print the tables of an existing result file")
+    parser.add_argument("--epsilons", default=f"{PRIMARY_EPSILON},0.05", help="certified tables to print")
     args = parser.parse_args()
     if args.markdown:
-        print_markdown(json.loads((RESULTS / f"{args.out}.json").read_text(encoding="utf-8")))
+        record = json.loads((RESULTS / f"{args.out}.json").read_text(encoding="utf-8"))
+        print_markdown(record, [float(e) for e in args.epsilons.split(",")])
         return
     names = args.datasets.split(",")
     # numpy's Accelerate BLAS on macOS raises divide/overflow flags inside matmul on finite data;
