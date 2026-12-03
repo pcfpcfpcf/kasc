@@ -334,7 +334,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 **G2 outcome** (research/RESEARCH_LOG.md): H1–H4 refuted. **The router is shelved, and R2 and R3 are dropped.**
 - *abstain_refit*, the module recompiled on the same later traffic the router is fitted on, certifies more than every selector: 76% on coding-agent turns, 79% on CLINC150 and 73% on D2, at 5%.
 - Data-matched, *joint* never beats it by 3 points, and it trails by 11–58 points at 10 per intent.
-- D2 is certified, by the recompiled module, not the router. No certified arm answered an obfuscated probe; v1 answers them all.
+- D2 is certified, by the recompiled module, not the router. No certified arm answered an obfuscated probe; v1 answers them all. Both results rest on labelling those probes "no module may answer"; a real upstream would label them, which G5 must cover.
 - No ABSTAIN column from compile traces by default. The gate stays: it adds 45 points on coding-agent turns.
 - Still open, and G2b's question: how much of the recompiled module's win is the extra traffic, and how much is the ABSTAIN column fitted on later prose?
 

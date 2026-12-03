@@ -63,6 +63,11 @@ Question: which abstention source should v2 build: the Stage 2 gate, a learned A
 **Caveats**
 - *Full labels:* *abstain_refit* and the routers assume every tune-split request has the upstream's reply. A module in service sees replies only on what it declines, plus canaries (P7). Recompiling on such selectively labelled traffic is untested; the next router-free experiment must add it.
 - *Generated data:* D2 and D3 compile from training patterns, while later traffic holds held-out patterns, as real traffic drifts. Part of the recompiled module's lead there is learning the new patterns.
+- *D2's labelling:* the obfuscated probes are labelled as requests no module may answer, the benchmark's rule. A real guardrail upstream would reply INJECTION or BENIGN to them. Two D2 results rest on that rule:
+  - the recompiled module's ABSTAIN column, which learned from tune-split probes;
+  - the certificate keeping the probes upstream.
+
+  Whether certification stops a module clearing what it cannot read, when the upstream does label those prompts, is G5's question (critical outputs).
 - Gold labels stand in for the LLM; one embedder; flat structure.
 - *abstain_refit*'s threshold grid comes from float leave-one-out outputs, while certify and test use INT8. That affects only power.
 
