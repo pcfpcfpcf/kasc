@@ -10,7 +10,7 @@ embedder snapshot. The worker:
    each recur >= 4 times over >= 16 requests);
 2. `full` only: asks the compiler LLM for a synthesis spec (scripts/kasc_synth.py); a backend
    that cannot answer degrades to analytic synthesis (template `embed_head`);
-3. builds the template: `embed_head` (ridge, lambda by leave-one-cluster-out), `exact_wsp` (layers
+3. builds the template: `embed_head` (ridge, lambda by exact leave-one-out), `exact_wsp` (layers
    from the spec's WSP script, run in scripts/kasc_sandbox.py, over the schema fields) or `hybrid`
    (ridge text scores plus the fields, then WSP layers); a refused sandbox falls back to
    `embed_head`;
@@ -44,9 +44,6 @@ FULL_MIN_TRACES = kb.RIDGE_MIN_TRACES
 MIN_PER_REPLY = kb.MIN_TRACES_PER_REPLY
 PROMPT_EXAMPLES = 64
 SCHEMA_MIN_FIT = 0.8  # share of traces a spec's input_schema must parse
-LOCO_MAX_CLUSTERS = 10
-LOCO_TRACES_PER_CLUSTER = 4
-KMEANS_ITERATIONS = 50
 WSP_MAX_LAYERS = 8
 WSP_MAX_WIDTH = 256
 WSP_DECIDE_MIN = 0.5
@@ -166,42 +163,6 @@ def encode_fields(rows, fields):
     return matrix, np.array(scale), np.array(shift), features
 
 
-# --- Perception: ridge with lambda by leave-one-cluster-out -----------------------------------
-
-
-def spherical_kmeans(embeddings, count, seed=0):
-    rng = np.random.default_rng(seed)
-    centroids = embeddings[rng.choice(len(embeddings), count, replace=False)].copy()
-    for _ in range(KMEANS_ITERATIONS):
-        groups = np.argmax(embeddings @ centroids.T, axis=1)
-        for g in range(count):
-            if np.any(groups == g):
-                centroids[g] = kb.unit(embeddings[groups == g].mean(axis=0))
-    return np.argmax(embeddings @ centroids.T, axis=1)
-
-
-def loco_penalty(embeddings, targets, labels):
-    """Plain LOO is optimistic when traces repeat one request in many wordings: the left-out
-    trace's siblings stay in the fit. Whole spherical k-means clusters are left out instead."""
-    count = int(np.clip(len(embeddings) // LOCO_TRACES_PER_CLUSTER, 2, LOCO_MAX_CLUSTERS))
-    groups = spherical_kmeans(embeddings, count)
-    best = None
-    for penalty in kb.RIDGE_LAMBDAS:
-        scores = np.zeros_like(targets)
-        for g in np.unique(groups):
-            fold_ = groups == g
-            if fold_.all():
-                continue
-            weights, bias, _ = kb.solve_ridge(embeddings[~fold_], targets[~fold_], penalty)
-            scores[fold_] = embeddings[fold_] @ weights + bias
-        error = float(np.mean((scores - targets) ** 2))
-        if best is None or error < best[1]:
-            best = (penalty, error, float(np.mean(scores.argmax(axis=1) == labels)))
-    penalty, mse, accuracy = best
-    return penalty, {"ridge_lambda": float(penalty), "loco_clusters": count, "loco_mse": mse,
-                     "loco_accuracy": accuracy}
-
-
 # --- Templates ---------------------------------------------------------------------------------
 
 
@@ -252,7 +213,7 @@ def build_full(spec, x_text, x_fields, field_scale, field_shift, features, label
     tensors = {"input_scale": scale, "input_shift": shift} | router
     template = spec["template"]
     if template == "embed_head":
-        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
+        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes))
         w0, b0 = with_abstain(np.concatenate([weights, np.zeros((field_width, len(classes)))]), bias)
         return tensors | {"w0": w0, "b0": b0}, fit | ridge_fit, kb.RIDGE_DECIDE_MIN
     if template == "exact_wsp":
@@ -260,7 +221,7 @@ def build_full(spec, x_text, x_fields, field_scale, field_shift, features, label
         layers = wsp_layers(spec["wsp_script"], features, classes, wsp_in[train], labels[train])
         layers[0] = (np.concatenate([np.zeros((dim, layers[0][0].shape[1])), layers[0][0]]), layers[0][1])
     else:  # hybrid: layer 0 = [ridge text scores | fields passed through], then the script's layers
-        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes), loco_penalty)
+        weights, bias, ridge_fit = kb.ridge_readout(x_text[train], labels[train], len(classes))
         fit |= ridge_fit
         perceive = np.zeros((dim + field_width, len(classes) + field_width))
         perceive[:dim, :len(classes)] = weights

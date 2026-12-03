@@ -2,7 +2,7 @@
 
 Arms are lambda rules for one flat `embed_head` per route, scored by its certified top score:
 
-  loco     v1's leave-one-cluster-out (`kasc_compile_worker.loco_penalty`)
+  loco     v1.0.0's leave-one-cluster-out (the worker's rule until G1a; `ridge.loco_penalty`)
   loo      exact leave-one-out (v0, `kasc_build.loo_penalty`)
   grouped  5-fold cross-validation over near-duplicate groups formed inside each class
            (`ridge.grouped_penalty`)

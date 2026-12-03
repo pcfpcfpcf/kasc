@@ -127,7 +127,7 @@ Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s. It kee
 
 | Template | What it is |
 |---|---|
-| `embed_head` | closed-form ridge readout on the request embedding (λ by leave-one-cluster-out) |
+| `embed_head` | closed-form ridge readout on the request embedding (λ by exact leave-one-out) |
 | `exact_wsp` | a rule over JSON fields of the user message, written as weights by a sandboxed weight-space-programming script |
 | `hybrid` | ridge text scores and field rules in one multi-layer module |
 

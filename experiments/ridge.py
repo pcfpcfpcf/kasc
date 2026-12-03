@@ -4,7 +4,8 @@ The compiler (scripts/kasc_build.py) solves ridge in its n x n dual form, which 
 bucket of <= 512 traces but needs an n x n matrix per solve. Here the same estimator is solved
 through the d x d primal (d = 768), with one eigendecomposition per fold covering every lambda,
 so experiments can fit thousands of examples. `tests/test_ridge.py` pins both functions to the
-compiler's own `solve_ridge` and `loco_penalty`.
+compiler's own `solve_ridge` and `loo_penalty`, and v1.0.0's leave-one-cluster-out rule (which
+the compiler dropped after G1a) to the choices it made.
 """
 
 import numpy as np
@@ -63,14 +64,20 @@ class LeaveOneOut:
         return (fitted - leverage * self.targets) / (1.0 - leverage)
 
 
+# v1.0.0's leave-one-cluster-out rule (kasc_compile_worker.loco_penalty until G1a): clusters over
+# all traces, about this many traces each, at most this many clusters.
+V1_TRACES_PER_CLUSTER = 4
+V1_MAX_CLUSTERS = 10
+KMEANS_ITERATIONS = 50
+
+
 def loco_penalty(x, targets, labels):
-    """The background compiler's lambda selection (`kasc_compile_worker.loco_penalty`): leave
-    each spherical k-means cluster out, pick the lambda with the lowest held-out squared error.
-    Same clusters, same grid, same criterion; returns the same (lambda, fit facts)."""
-    worker = compiler_module("kasc_compile_worker")
+    """v1.0.0's lambda selection, kept to reproduce the v1_shipped arms: leave each spherical
+    k-means cluster out, pick the lambda with the lowest held-out squared error. Its clusters
+    span classes, so on a route with many intents it shrinks every output (R1, G1a)."""
     x, targets = np.asarray(x, dtype=np.float64), np.asarray(targets, dtype=np.float64)
-    count = int(np.clip(len(x) // worker.LOCO_TRACES_PER_CLUSTER, 2, worker.LOCO_MAX_CLUSTERS))
-    penalty, mse, accuracy = best_penalty(held_out_predictions(x, targets, worker.spherical_kmeans(x, count)),
+    count = int(np.clip(len(x) // V1_TRACES_PER_CLUSTER, 2, V1_MAX_CLUSTERS))
+    penalty, mse, accuracy = best_penalty(held_out_predictions(x, targets, spherical_kmeans(x, count)),
                                           targets, labels)
     return penalty, {"ridge_lambda": float(penalty), "loco_clusters": count, "loco_mse": mse,
                      "loco_accuracy": accuracy}
@@ -92,7 +99,7 @@ def grouped_penalty(x, targets, labels):
                      "cv_groups": int(len(np.unique(groups))), "cv_mse": mse, "cv_accuracy": accuracy}
 
 
-# grouped_penalty: about this many traces per near-duplicate group (v1's LOCO_TRACES_PER_CLUSTER).
+# grouped_penalty: about this many traces per near-duplicate group (as v1's clusters).
 GROUP_SIZE = 4
 CV_FOLDS = 5
 
@@ -100,16 +107,28 @@ CV_FOLDS = 5
 def class_groups(x, labels, group_size=GROUP_SIZE):
     """A group id per row: spherical k-means inside each class into about one group per
     `group_size` traces, and at least 2 groups for a class with 2 or more traces."""
-    worker = compiler_module("kasc_compile_worker")
     groups = np.empty(len(x), dtype=int)
     next_id = 0
     for label in np.unique(labels):
         members = np.flatnonzero(labels == label)
         count = 1 if len(members) < 2 else max(2, len(members) // group_size)
-        local = np.zeros(len(members), dtype=int) if count == 1 else worker.spherical_kmeans(x[members], count)
+        local = np.zeros(len(members), dtype=int) if count == 1 else spherical_kmeans(x[members], count)
         groups[members] = local + next_id
         next_id += count
     return groups
+
+
+def spherical_kmeans(x, count, seed=0):
+    """Cluster ids of unit vectors by spherical k-means (v1.0.0's worker, unchanged)."""
+    kb = compiler_module("kasc_build")
+    rng = np.random.default_rng(seed)
+    centroids = x[rng.choice(len(x), count, replace=False)].copy()
+    for _ in range(KMEANS_ITERATIONS):
+        groups = np.argmax(x @ centroids.T, axis=1)
+        for g in range(count):
+            if np.any(groups == g):
+                centroids[g] = kb.unit(x[groups == g].mean(axis=0))
+    return np.argmax(x @ centroids.T, axis=1)
 
 
 def group_folds(groups, labels, folds=CV_FOLDS):

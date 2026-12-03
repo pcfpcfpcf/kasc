@@ -276,7 +276,8 @@ def solve_ridge(x, targets, penalty):
 
 
 def loo_penalty(embeddings, targets, labels):
-    """Lambda by exact leave-one-out (V0)."""
+    """Lambda by exact leave-one-out: V0's rule, and the background compiler's since experiment
+    G1a (research/RESEARCH_LOG.md)."""
     best = None
     for penalty in RIDGE_LAMBDAS:
         _, _, loo = solve_ridge(embeddings, targets, penalty)

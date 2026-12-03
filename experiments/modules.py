@@ -1,7 +1,7 @@
 """`embed_head` modules exactly as kascd's background compiler builds and serves them, and v1's
 way of choosing among several on one route.
 
-A module is fitted with the compiler's own functions (ridge with lambda by leave-one-cluster-out,
+A module is fitted with the compiler's own functions (ridge with lambda by exact leave-one-out,
 Stage 2 gate along the route mean minus the background mean, an ABSTAIN column), written as an
 INT8 `.kasc` and read back, so every experiment scores the weights kascd would load.
 """
@@ -65,13 +65,13 @@ class Module:
         return np.stack([ranked[:, -1], ranked[:, -1] - runner_up, gate], axis=1)
 
 
-def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, select_penalty=ridge.loco_penalty):
+def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, select_penalty=ridge.loo_penalty):
     """The background compiler's `embed_head` for these examples (`labels` index `classes`).
 
     With `x_open` (requests the upstream answered in prose), ABSTAIN is fitted like any other
     class instead of being a column of zeros: the benchmark branch's variant (commit cbcf509).
-    `select_penalty` picks lambda: the worker's leave-one-cluster-out by default, or e.g.
-    `ridge.loo_penalty`.
+    `select_penalty` picks lambda: exact leave-one-out by default, as the compiler does since
+    G1a, or e.g. `ridge.loco_penalty` for v1.0.0's rule.
     """
     kb = compiler_module("kasc_build")
     x = np.asarray(x, dtype=np.float64)

@@ -1,5 +1,6 @@
 """The primal ridge must be the compiler's ridge: same weights as `kasc_build.solve_ridge` and the
-same lambda as `kasc_compile_worker.loco_penalty`, or the experiments would test another model."""
+same lambda as `kasc_build.loo_penalty` (the compiler's rule), and v1.0.0's leave-one-cluster-out
+rule must make the choices v1.0.0 made, or the experiments would test other models."""
 
 import unittest
 
@@ -44,16 +45,18 @@ class RidgeMatchesTheCompilerTest(unittest.TestCase):
             self.assertAlmostEqual(fit["loo_mse"], expected_fit["loo_mse"], places=10)
             self.assertAlmostEqual(fit["loo_accuracy"], expected_fit["loo_accuracy"])
 
-    def test_loco_picks_the_compilers_lambda(self):
-        worker = compiler_module("kasc_compile_worker")
-        for seed in range(3):
+    def test_loco_makes_v1s_choices(self):
+        # (lambda, held-out MSE, clusters, held-out accuracy) that v1.0.0's
+        # kasc_compile_worker.loco_penalty returned for these inputs, recorded before G1a removed it.
+        v1_choices = {0: (1.0, 0.1314110954930956, 10, 0.7375), 1: (0.001, 0.10871316975198812, 10, 0.7625),
+                      2: (1.7782794100389228, 0.16991503009107403, 10, 0.6)}
+        for seed, (penalty, mse, clusters, accuracy) in v1_choices.items():
             x, labels, targets = clustered_data(seed)
-            penalty, fit = ridge.loco_penalty(x, targets, labels)
-            expected_penalty, expected_fit = worker.loco_penalty(x, targets, labels)
-            self.assertEqual(penalty, expected_penalty)
-            self.assertAlmostEqual(fit["loco_mse"], expected_fit["loco_mse"], places=10)
-            self.assertEqual(fit["loco_clusters"], expected_fit["loco_clusters"])
-            self.assertAlmostEqual(fit["loco_accuracy"], expected_fit["loco_accuracy"])
+            chosen, fit = ridge.loco_penalty(x, targets, labels)
+            self.assertEqual(chosen, penalty)
+            self.assertAlmostEqual(fit["loco_mse"], mse, places=10)
+            self.assertEqual(fit["loco_clusters"], clusters)
+            self.assertAlmostEqual(fit["loco_accuracy"], accuracy)
 
 
 class GroupedPenaltyTest(unittest.TestCase):

@@ -2,6 +2,22 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-03: the compiler picks λ by exact leave-one-out
+
+`scripts/kasc_compile_worker.py` fits `embed_head` and `hybrid` ridge heads with λ from `kasc_build.loo_penalty`, V0's exact leave-one-out. v1's leave-one-cluster-out (`loco_penalty`, `spherical_kmeans`, the `LOCO_*` constants) is deleted.
+
+**Why**
+- R1 and G1a (research/RESEARCH_LOG.md) showed v1's rule breaking on routes with many intents. Its at most 10 clusters span classes, so a held-out cluster takes whole intents with it, and the cross-validation rewards shrinking every output. It picked λ = 31.6 to 100, top scores around 0.06, so no answer ever reached `decide_min` (0% answered on CLINC150).
+- Exact leave-one-out was the best rule, or within 2 points of it, in every G1a condition except one, a 2.1-point gap that is not significant. That includes CLINC150 with noisy duplicates, the case v1's rule was introduced for.
+- Cross-validation over near-duplicate groups inside each class (G1a's third arm) over-shrank at small compile sizes, losing up to 17 points on BANKING77, and stays in the experiments only.
+
+**Verified**
+- `cargo test`: all suites pass. `e2e_compile.rs` still compiles its WSP and cold routes and refuses the route whose replies are unrelated to the text.
+- The experiments keep v1's rule as `experiments/ridge.py`'s `loco_penalty`, pinned by a test to choices recorded from the deleted worker function. R1's and G1a's CLINC150 seed-0 rows recompute identically afterwards (96 and 36 rows).
+
+**Not done**
+- On macOS, numpy's Accelerate BLAS prints spurious divide/overflow warnings from the worker's matrix products into `kascd.log`. The products are correct (checked against plain summation); the noise is not silenced yet.
+
 ## 2026-12-02: macOS support (v2 step 0)
 
 kascd, its setup, its tests and the WSP sandbox run on macOS as well as Linux (docs/V2_PROPOSAL.md section 7.0).

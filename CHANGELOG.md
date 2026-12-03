@@ -13,6 +13,7 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `[compiler] python` defaults to empty: the repository's `.venv/bin/python3`, else `python3` (was `python3`).
 - `.cargo/config.toml` is removed; `cargo run` and `cargo test` find ONNX Runtime by discovery.
 - On macOS the WSP sandbox has no memory limit (macOS enforces no `RLIMIT_AS`); the CPU and wall-clock limits apply on every platform.
+- The background compiler picks its ridge heads' λ by exact leave-one-out instead of leave-one-cluster-out, which shrank every output on routes with many intents (experiment G1a). Receipts carry `loo_mse` and `loo_accuracy` instead of `loco_clusters`, `loco_mse` and `loco_accuracy`.
 
 ## v1.0.0 (2026-12-02)
 
