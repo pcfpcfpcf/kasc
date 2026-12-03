@@ -264,6 +264,22 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *Hypothesis:* router_joint certifies ≥ 3 points more coverage than certified at ε = 5% on at least 4 of the 5 datasets (all-data compile size), with no significant violation.
 - *Decision:* if it holds, the confidence-aware router becomes v2's selector; otherwise the certified top score does.
 
+**G1a, pre-registered 2026-12-03 before any run: which λ rule should the compiler use?** R1 found that v1's rule collapses on routes with many intents. The research log found plain leave-one-out optimistic when traces repeat near-duplicates. A rule has to survive both.
+- *Arms:* the λ rule of a flat `embed_head`, scored by its certified top score.
+  - *loco:* v1's leave-one-cluster-out, at most 10 clusters over all traces.
+  - *loo:* exact leave-one-out (v0).
+  - *grouped:* 5-fold cross-validation over near-duplicate groups formed inside each class. A spherical k-means within each class gives groups of about 4 traces, at least 2 per class with 2 or more traces. Groups are dealt to folds class by class, so near-duplicates stay together and every class stays in training.
+- *Conditions:*
+  - CLINC150, MASSIVE and BANKING77 as they are;
+  - *CLINC150 + duplicates:* every compile example joined by 2 noisy copies (typos, case, punctuation), with the same label, as logs repeat a request in slightly different forms. Certify and test stay clean.
+- *Draws:* compile sizes 3, 10, 30 and all per intent, and 5 seeds. The draws are R1's, so loo on CLINC150 and MASSIVE must reproduce R1's flat/certified rows exactly.
+- *Metrics:* certified coverage at ε = 5% (primary; at 2% MASSIVE certifies almost nothing), and 2%; test accuracy of the forced answer; the chosen λ.
+- *Hypotheses:*
+  - **H1:** loco collapses on CLINC150 and MASSIVE: λ ≥ 31.6, and certified coverage ≥ 20 points below the best rule at 30 per intent.
+  - **H2:** on CLINC150 + duplicates, loo picks a smaller λ than grouped and certifies ≥ 3 points less at 30 and all per intent.
+  - **H3:** grouped is within 2 points of the best rule's certified coverage at every condition and compile size where any rule certifies.
+- *Decision:* the compiler adopts the simplest rule that is within 2 points of the best everywhere (loo before grouped). If none qualifies, loo, with the failure documented.
+
 | R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
