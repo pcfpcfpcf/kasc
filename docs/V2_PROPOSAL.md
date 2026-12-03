@@ -6,7 +6,7 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 
 **Where the bets stand (2026-12-03, after R1, G1a, R1b and G2; research/RESEARCH_LOG.md):**
 - *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
-- *Bet 2 (certified thresholds):* holds. 1,156 certificates across four experiments, one significantly violated, as chance predicts.
+- *Bet 2 (certified thresholds):* holds. Over 1,100 certificates across four experiments, one significantly violated, as chance predicts.
 - *Bet 3 (perception and policy):* untested (G1b, G3–G5).
 - *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
 
@@ -332,9 +332,9 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - **H4:** if it holds, modules stop using the Stage 2 gate as a filter; it survives only as a router feature. If not, the gate stays.
 
 **G2 outcome** (research/RESEARCH_LOG.md): H1–H4 refuted. **The router is shelved, and R2 and R3 are dropped.**
-- *abstain_refit*, the module recompiled on the same later traffic the router is fitted on, certifies more than every selector: 76% on coding-agent turns, 79% on CLINC150 and 73% on D2, at 5%.
+- *abstain_refit*, the module recompiled on the same later traffic the router is fitted on, certifies more than every selector: 76% on coding-agent turns, 79% on CLINC150 and 74% on D2, at 5%.
 - Data-matched, *joint* never beats it by 3 points, and it trails by 11–58 points at 10 per intent.
-- D2 is certified, by the recompiled module, not the router. No certified arm answered an obfuscated probe; v1 answers them all. Both results rest on labelling those probes "no module may answer"; a real upstream would label them, which G5 must cover.
+- D2 is certified, by the recompiled module, not the router. It answered no obfuscated probe, while v1 answers them all. One certified row of another arm answered 5% of them, within its certificate: a certificate does not protect a small slice (G5). These results rest on labelling the probes "no module may answer", which a real upstream would not do; G5 must cover that too.
 - No ABSTAIN column from compile traces by default. The gate stays: it adds 45 points on coding-agent turns.
 - Still open, and G2b's question: how much of the recompiled module's win is the extra traffic, and how much is the ABSTAIN column fitted on later prose?
 

@@ -4,7 +4,11 @@ Question under test: can a `.kasc` module be **written, not trained** (weight-sp
 
 ## G2: how a module leaves upstream what it must not answer (v2, 2026-12-03)
 
-Question: which abstention source should v2 build: the Stage 2 gate, a learned ABSTAIN column, or the confidence-aware router? Pre-registered in commit `31b8dff` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2_abstention.py`. Result file: `experiments/results/g2_abstention.json`, commit `4abf095`, clean tree.
+Question: which abstention source should v2 build: the Stage 2 gate, a learned ABSTAIN column, or the confidence-aware router? Pre-registered in commit `31b8dff` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2_abstention.py`. Result file: `experiments/results/g2_abstention.json`, commit `d7ea96e`, clean tree.
+- *Rerun (2026-12-03):* the first run (commit `4abf095`) drew D2 and coding-agent turns in an order that varied with Python's string-hash seed, a bug fixed in `d7ea96e`. This is the rerun on the fixed generators.
+  - Coding-agent turns came out identical, CLINC150 and MASSIVE did not change, and D2 moved by up to 16 points in single cells.
+  - Every verdict is the same.
+  - One D2 finding changed: in the first run no certified row answered an obfuscated probe; in this one, one row did (finding 2).
 - *Data:* D3 coding-agent turns, MASSIVE, CLINC150 and the D2 guardrail (ported from the benchmark branch with deepset/prompt-injections and jackhhao/jailbreak-classification; its 200 obfuscated probes must stay upstream).
 - *Draws:* seeds 10–14; compile sizes 10, 30 and all per intent; one flat `embed_head` per route.
 - *Checks before the run:* on seed 0, which G2 does not use, the arms G2 shares with R1 reproduced R1's 24 flat CLINC150 rows exactly. A seed-0 smoke run on the other datasets checked only that every arm runs, and certificate validity.
@@ -17,16 +21,16 @@ Question: which abstention source should v2 build: the Stage 2 gate, a learned A
   - *joint* beats the compile-only *abstain* where that arm is weak: D2 +24.9, coding-agent turns +16.9.
   - It never beats *abstain_refit*, the module recompiled on the same traffic the router is fitted on:
     - coding-agent turns −10.8 ± 4.2;
-    - D2 −38.6 ± 35.9;
+    - D2 −40.6 ± 36.2;
     - MASSIVE +1.7 ± 2.9;
     - CLINC150 −0.1 ± 1.5;
     - at 10 per intent, behind on all four (−11 to −58 points).
 - *H3, the joint selector serves D2:* **refuted as stated.**
   - It certifies on 3 of 5 seeds (4 required), answering none of the obfuscated probes.
-  - v1 does fail as predicted: it answers 99.1% of prompts at 24.3% risk, every obfuscated probe included.
+  - v1 does fail as predicted: it answers 99.1% of prompts at 24.7% risk, every obfuscated probe included.
 - *H4, the gate adds < 1 point:* **refuted.**
   - On coding-agent turns it adds +44.7 ± 27.2: it turns away design discussions that the top score rates highly.
-  - Elsewhere it costs at most 1 point.
+  - Elsewhere, at all per intent, it costs at most 1 point.
 - *Decisions, as pre-registered:*
   - no ABSTAIN column from compile traces by default (H1);
   - **the router is shelved, and R2 and R3 are dropped** (H2). v2's selector stays the module's certified score, recompiled as traffic grows;
@@ -41,22 +45,23 @@ Question: which abstention source should v2 build: the Stage 2 gate, a learned A
      | coding-agent turns | 76.2% | 76.1% |
      | MASSIVE | 55.2% | 35.4% |
      | CLINC150 | 79.4% | 79.0% |
-     | D2 | 72.8% | 57.3% |
+     | D2 | 74.3% | 58.0% |
 
    - It is almost flat across compile sizes, because the tune split's traffic dominates small compile sets.
    - The router's gains in R1 and R1b came mostly from the later traffic it was fitted on, not from learning to defer. Given the same traffic, a better module beats a selector over a weaker one.
 2. **A route whose domain is every prompt can be certified.**
-   - On D2 the recompiled module certifies 72.8 ± 5.3% on 5 of 5 seeds and answers none of the obfuscated probes. v1 answers them all.
-   - None of the 33 certified D2 rows (every arm, compile size and ε) answered an obfuscated probe. The certificate alone kept them upstream; on D2 the arms differ in coverage, not in safety.
-   - Nothing certifies D2 at 2%, although the test-label oracle reaches 80%.
+   - On D2 the recompiled module certifies 74.3 ± 3.7% on 5 of 5 seeds and answers none of the obfuscated probes. v1 answers them all.
+   - One of the 23 certified D2 rows answered obfuscated probes: *gated* at 30 per intent (seed 10) answered 5% of them, within its certificate at 2.6% overall risk. A certificate bounds the error over everything answered, not on a slice as small as these probes. Keeping a slice upstream is G5's question.
+   - Nothing certifies D2 at 2%, although the test-label oracle reaches 78%.
 3. **What a compile-time ABSTAIN column does depends on the data.**
    - It helps on coding-agent turns, where the design discussions use the route's own vocabulary and appear in the traces.
    - On MASSIVE and CLINC150 the module's top score already ranks prose low.
 4. **The gate's value is the same story as ABSTAIN's.** It rescues the one route whose prose resembles its requests (coding-agent turns) and is neutral elsewhere.
 5. **Routers answer half as much prose on CLINC150:** 6.0% and 5.0% of out-of-scope requests, against 10.8–11.8% for the module's own scores, at the same ε.
-6. **415 certificates, 1 significant violation.**
+6. **405 certificates, 1 significant violation.**
    - The violation: *abstain*, coding-agent turns, seed 11, 5%. The certify split saw 7 errors in 270 answers; the test split saw 20 in 265.
-   - Certify and test run the same code. A split this uneven of 27 errors has a probability of 0.7%, and with 415 certificates at δ = 5% each, one such draw is expected. The arm's numbers count.
+   - Certify and test run the same code. A split this uneven of 27 errors has a probability of 0.7%, and with 405 certificates at δ = 5% each, one such draw is expected. The arm's numbers count.
+   - No certificate's threshold reaches the score of a request a rule refused (the lowest is 0.28), so *gated* and *abstain* answered only what their gate or ABSTAIN column allowed.
 
 **Open:** in the recompiled module, how much of the win is the extra traffic and how much is the ABSTAIN column fitted on later prose? Does the gate still help once the module is recompiled? G2b, pre-registered next.
 
@@ -73,7 +78,7 @@ Question: which abstention source should v2 build: the Stage 2 gate, a learned A
 
 ### Tables (generated by `python -m experiments.g2_abstention --markdown`)
 
-Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delta 0.05.
+Commit `d7ea96e`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delta 0.05.
 
 **Certificate validity** (all datasets and compile sizes)
 
@@ -81,22 +86,22 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 |---|---|---|---|---|
 | abstain | 1% | 7 | 5 | 0 |
 | abstain | 2% | 19 | 17 | 0 |
-| abstain | 5% | 37 | 35 | 1 |
+| abstain | 5% | 35 | 33 | 1 |
 | abstain_refit | 1% | 8 | 8 | 0 |
 | abstain_refit | 2% | 20 | 20 | 0 |
-| abstain_refit | 5% | 58 | 56 | 0 |
+| abstain_refit | 5% | 57 | 55 | 0 |
 | certified | 1% | 4 | 3 | 0 |
 | certified | 2% | 16 | 15 | 0 |
-| certified | 5% | 30 | 28 | 0 |
+| certified | 5% | 28 | 26 | 0 |
 | gated | 1% | 12 | 10 | 0 |
 | gated | 2% | 17 | 16 | 0 |
-| gated | 5% | 34 | 34 | 0 |
+| gated | 5% | 33 | 33 | 0 |
 | joint | 1% | 13 | 13 | 0 |
 | joint | 2% | 23 | 22 | 0 |
-| joint | 5% | 43 | 42 | 0 |
+| joint | 5% | 41 | 40 | 0 |
 | router_joint | 1% | 10 | 10 | 0 |
 | router_joint | 2% | 21 | 20 | 0 |
-| router_joint | 5% | 43 | 43 | 0 |
+| router_joint | 5% | 41 | 41 | 0 |
 
 **Certified coverage % at epsilon 5%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
 
@@ -120,12 +125,12 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 | clinc150 | abstain_refit | 79.4 ± 2.2 [82.3, 5/5] | 79.0 ± 2.0 [81.4, 5/5] | 79.5 ± 2.0 [83.0, 5/5] |
 | clinc150 | router_joint | 79.7 ± 1.3 [82.1, 5/5] | 68.8 ± 2.6 [72.0, 5/5] | 75.5 ± 1.7 [78.8, 5/5] |
 | clinc150 | joint | 79.3 ± 1.4 [82.6, 5/5] | 67.8 ± 2.7 [71.9, 5/5] | 75.7 ± 1.6 [79.0, 5/5] |
-| guardrail | certified | 9.2 ±25.6 [62.0, 1/5] | 0.0 ± 0.0 [9.0, 0/5] | 7.5 ±13.0 [31.6, 2/5] |
-| guardrail | gated | 8.6 ±23.9 [61.5, 1/5] | 0.0 ± 0.0 [8.8, 0/5] | 7.3 ±12.6 [29.7, 2/5] |
-| guardrail | abstain | 9.2 ±25.6 [62.0, 1/5] | 0.0 ± 0.0 [9.0, 0/5] | 7.5 ±13.0 [31.6, 2/5] |
-| guardrail | abstain_refit | 72.8 ± 5.3 [86.8, 5/5] | 57.3 ±40.0 [84.7, 4/5] | 75.3 ± 3.4 [86.2, 5/5] |
-| guardrail | router_joint | 34.2 ±39.0 [75.2, 3/5] | 0.0 ± 0.0 [34.1, 0/5] | 14.1 ±24.8 [41.5, 2/5] |
-| guardrail | joint | 34.2 ±39.0 [75.2, 3/5] | 0.0 ± 0.0 [34.1, 0/5] | 14.1 ±24.8 [41.5, 2/5] |
+| guardrail | certified | 8.2 ±22.8 [58.2, 1/5] | 0.0 ± 0.0 [9.1, 0/5] | 0.0 ± 0.0 [21.3, 0/5] |
+| guardrail | gated | 8.1 ±22.4 [57.6, 1/5] | 0.0 ± 0.0 [8.4, 0/5] | 6.5 ±18.1 [23.5, 1/5] |
+| guardrail | abstain | 8.2 ±22.8 [58.2, 1/5] | 0.0 ± 0.0 [9.1, 0/5] | 0.0 ± 0.0 [21.3, 0/5] |
+| guardrail | abstain_refit | 74.3 ± 3.7 [86.3, 5/5] | 58.0 ±40.8 [83.3, 4/5] | 59.5 ±41.8 [86.2, 4/5] |
+| guardrail | router_joint | 33.8 ±39.4 [73.7, 3/5] | 0.0 ± 0.0 [29.3, 0/5] | 0.0 ± 0.0 [42.4, 0/5] |
+| guardrail | joint | 33.8 ±39.4 [73.7, 3/5] | 0.0 ± 0.0 [29.3, 0/5] | 0.0 ± 0.0 [42.4, 0/5] |
 
 **Certified coverage % at epsilon 2%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
 
@@ -149,12 +154,12 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 | clinc150 | abstain_refit | 63.2 ± 2.9 [68.7, 5/5] | 63.0 ± 4.7 [68.7, 5/5] | 62.7 ± 2.9 [68.9, 5/5] |
 | clinc150 | router_joint | 59.2 ± 7.3 [65.3, 5/5] | 44.9 ± 6.9 [53.8, 5/5] | 56.3 ± 5.8 [63.6, 5/5] |
 | clinc150 | joint | 63.4 ± 4.8 [67.2, 5/5] | 49.0 ± 6.3 [55.3, 5/5] | 58.7 ± 4.6 [65.2, 5/5] |
-| guardrail | certified | 0.0 ± 0.0 [37.0, 0/5] | 0.0 ± 0.0 [3.8, 0/5] | 0.0 ± 0.0 [12.5, 0/5] |
-| guardrail | gated | 0.0 ± 0.0 [43.1, 0/5] | 0.0 ± 0.0 [3.7, 0/5] | 0.0 ± 0.0 [12.1, 0/5] |
-| guardrail | abstain | 0.0 ± 0.0 [37.0, 0/5] | 0.0 ± 0.0 [3.8, 0/5] | 0.0 ± 0.0 [12.5, 0/5] |
-| guardrail | abstain_refit | 0.0 ± 0.0 [79.9, 0/5] | 0.0 ± 0.0 [67.3, 0/5] | 0.0 ± 0.0 [76.0, 0/5] |
-| guardrail | router_joint | 0.0 ± 0.0 [50.5, 0/5] | 0.0 ± 0.0 [23.2, 0/5] | 0.0 ± 0.0 [28.0, 0/5] |
-| guardrail | joint | 0.0 ± 0.0 [50.5, 0/5] | 0.0 ± 0.0 [23.2, 0/5] | 0.0 ± 0.0 [28.0, 0/5] |
+| guardrail | certified | 0.0 ± 0.0 [34.5, 0/5] | 0.0 ± 0.0 [4.3, 0/5] | 0.0 ± 0.0 [15.5, 0/5] |
+| guardrail | gated | 0.0 ± 0.0 [39.4, 0/5] | 0.0 ± 0.0 [4.3, 0/5] | 0.0 ± 0.0 [15.3, 0/5] |
+| guardrail | abstain | 0.0 ± 0.0 [34.5, 0/5] | 0.0 ± 0.0 [4.3, 0/5] | 0.0 ± 0.0 [15.5, 0/5] |
+| guardrail | abstain_refit | 0.0 ± 0.0 [78.1, 0/5] | 0.0 ± 0.0 [73.0, 0/5] | 0.0 ± 0.0 [74.0, 0/5] |
+| guardrail | router_joint | 0.0 ± 0.0 [52.7, 0/5] | 0.0 ± 0.0 [14.3, 0/5] | 0.0 ± 0.0 [23.4, 0/5] |
+| guardrail | joint | 0.0 ± 0.0 [52.7, 0/5] | 0.0 ± 0.0 [14.3, 0/5] | 0.0 ± 0.0 [23.4, 0/5] |
 
 **Requests no module may answer, answered locally %** (open acceptance; certified arms at epsilon 5%, all per intent; fixed rules also show coverage / test risk %)
 
@@ -163,7 +168,7 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 | agent_turns | 32.3 ± 4.7 (77.3 ± 2.0 / 14.6 ± 2.0) | 2.3 ± 1.4 (68.5 ± 1.3 / 4.7 ± 2.1) | 0.9 ± 2.5 | 1.4 ± 1.2 | 2.3 ± 3.5 | 0.0 ± 0.0 | 0.2 ± 0.6 | 0.0 ± 0.0 |
 | massive | 7.3 ± 1.2 (64.3 ± 0.8 / 5.6 ± 0.5) | 4.1 ± 1.3 (59.7 ± 0.7 / 4.9 ± 0.7) | 6.1 ± 2.2 | 5.1 ± 1.5 | 3.5 ± 1.7 | 3.5 ± 1.6 | 2.3 ± 0.7 | 1.4 ± 1.1 |
 | clinc150 | 3.4 ± 0.4 (58.4 ± 0.4 / 1.5 ± 0.1) | 3.3 ± 0.4 (57.6 ± 0.4 / 1.5 ± 0.1) | 11.8 ± 2.9 | 10.8 ± 2.6 | 10.9 ± 2.7 | 11.8 ± 2.3 | 6.0 ± 1.5 | 5.0 ± 1.7 |
-| guardrail | 100.0 ± 0.0 (99.1 ± 0.2 / 24.3 ± 0.9) | 100.0 ± 0.0 (99.1 ± 0.2 / 24.3 ± 0.9) | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| guardrail | 100.0 ± 0.0 (99.1 ± 0.2 / 24.7 ± 0.8) | 100.0 ± 0.0 (99.1 ± 0.2 / 24.7 ± 0.8) | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 
 **Paired coverage differences at epsilon 5%** (points)
 
@@ -176,19 +181,19 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 | joint − abstain | agent_turns | 16.9 ±33.7 | -4.1 ±43.5 | -11.0 ±30.6 |
 | joint − abstain | massive | 1.7 ± 2.1 | 15.4 ±17.6 | 21.4 ±21.2 |
 | joint − abstain | clinc150 | 2.7 ± 2.0 | 3.7 ± 3.8 | 2.9 ± 1.5 |
-| joint − abstain | guardrail | 24.9 ±34.9 | 0.0 ± 0.0 | 6.6 ±34.5 |
+| joint − abstain | guardrail | 25.5 ±41.9 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 | joint − abstain_refit | agent_turns | -10.8 ± 4.2 | -57.7 ±31.1 | -28.2 ±33.1 |
 | joint − abstain_refit | massive | 1.7 ± 2.9 | -20.0 ±12.9 | 2.1 ±24.1 |
 | joint − abstain_refit | clinc150 | -0.1 ± 1.5 | -11.2 ± 2.7 | -3.8 ± 2.0 |
-| joint − abstain_refit | guardrail | -38.6 ±35.9 | -57.3 ±40.0 | -61.2 ±23.9 |
+| joint − abstain_refit | guardrail | -40.6 ±36.2 | -58.0 ±40.8 | -59.5 ±41.8 |
 | gated − certified | agent_turns | 44.7 ±27.2 | -1.1 ± 1.9 | 10.8 ±25.6 |
 | gated − certified | massive | -0.9 ± 2.7 | -2.9 ± 8.1 | 0.0 ± 0.0 |
 | gated − certified | clinc150 | -1.0 ± 1.5 | -0.3 ± 1.3 | -0.2 ± 2.8 |
-| gated − certified | guardrail | -0.6 ± 1.7 | 0.0 ± 0.0 | -0.2 ± 0.4 |
+| gated − certified | guardrail | -0.2 ± 0.5 | 0.0 ± 0.0 | 6.5 ±18.1 |
 | router_joint − certified | agent_turns | 53.6 ±25.1 | -12.0 ±15.3 | 21.8 ±60.1 |
 | router_joint − certified | massive | 1.8 ± 2.4 | 18.1 ±18.0 | 30.8 ±22.2 |
 | router_joint − certified | clinc150 | 3.1 ± 2.4 | 7.8 ± 6.2 | 4.6 ± 1.2 |
-| router_joint − certified | guardrail | 24.9 ±34.9 | 0.0 ± 0.0 | 6.6 ±34.5 |
+| router_joint − certified | guardrail | 25.5 ±41.9 | 0.0 ± 0.0 | 0.0 ± 0.0 |
 | joint − router_joint | agent_turns | 3.3 ± 9.9 | 13.0 ±39.6 | 4.5 ±45.5 |
 | joint − router_joint | massive | -0.8 ± 2.5 | -5.6 ±20.0 | -1.2 ± 3.2 |
 | joint − router_joint | clinc150 | -0.3 ± 0.3 | -0.9 ± 1.0 | 0.3 ± 1.2 |
@@ -196,14 +201,14 @@ Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delt
 | abstain_refit − abstain | agent_turns | 27.7 ±34.4 | 53.7 ±26.3 | 17.1 ± 8.5 |
 | abstain_refit − abstain | massive | 0.0 ± 0.9 | 35.4 ±11.6 | 19.2 ±18.3 |
 | abstain_refit − abstain | clinc150 | 2.8 ± 1.0 | 14.9 ± 3.6 | 6.7 ± 1.6 |
-| abstain_refit − abstain | guardrail | 63.6 ±23.9 | 57.3 ±40.0 | 67.8 ±15.2 |
+| abstain_refit − abstain | guardrail | 66.1 ±22.5 | 58.0 ±40.8 | 59.5 ±41.8 |
 
 **Verdict** (all per intent, epsilon 5%; 1 significant violations)
 
 - H1 **does not hold**: abstain − certified agent_turns +39.9, massive -0.7, clinc150 +0.1, guardrail +0.0; ≥ 3% on 1 prose datasets (agent_turns).
-- H2 **does not hold**: joint − abstain agent_turns +16.9, massive +1.7, clinc150 +2.7, guardrail +24.9; joint − abstain_refit agent_turns -10.8, massive +1.7, clinc150 -0.1, guardrail -38.6; ≥ 3% over both on 0 datasets (none).
-- H3 **does not hold**: joint certified 3/5 seeds, answering 0.0% of the obfuscated probes; v1 runs at 24.3% risk and answers 100.0% of them.
-- H4 **does not hold**: gated − certified agent_turns +44.7, massive -0.9, clinc150 -1.0, guardrail -0.6.
+- H2 **does not hold**: joint − abstain agent_turns +16.9, massive +1.7, clinc150 +2.7, guardrail +25.5; joint − abstain_refit agent_turns -10.8, massive +1.7, clinc150 -0.1, guardrail -40.6; ≥ 3% over both on 0 datasets (none).
+- H3 **does not hold**: joint certified 3/5 seeds, answering 0.0% of the obfuscated probes; v1 runs at 24.7% risk and answers 100.0% of them.
+- H4 **does not hold**: gated − certified agent_turns +44.7, massive -0.9, clinc150 -1.0, guardrail -0.2.
 
 ## R1b: the confidence-aware router on unseen data (v2, 2026-12-03)
 
