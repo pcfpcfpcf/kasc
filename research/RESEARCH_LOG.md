@@ -2,6 +2,204 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## G2: how a module leaves upstream what it must not answer (v2, 2026-12-03)
+
+Question: which abstention source should v2 build: the Stage 2 gate, a learned ABSTAIN column, or the confidence-aware router? Pre-registered in commit `31b8dff` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2_abstention.py`. Result file: `experiments/results/g2_abstention.json`, commit `4abf095`, clean tree.
+- *Data:* D3 coding-agent turns, MASSIVE, CLINC150 and the D2 guardrail (ported from the benchmark branch with deepset/prompt-injections and jackhhao/jailbreak-classification; its 200 obfuscated probes must stay upstream).
+- *Draws:* seeds 10–14; compile sizes 10, 30 and all per intent; one flat `embed_head` per route.
+- *Checks before the run:* on seed 0, which G2 does not use, the arms G2 shares with R1 reproduced R1's 24 flat CLINC150 rows exactly. A seed-0 smoke run on the other datasets checked only that every arm runs, and certificate validity.
+
+**Verdict on the pre-registered hypotheses** (ε = 5%, all per intent)
+- *H1, a compile-time ABSTAIN column gains ≥ 3 points on 2 of the 3 prose datasets:* **refuted.**
+  - It gains on coding-agent turns: +39.9 ± 40.2, and +37.3 at 30 per intent.
+  - It gains nothing on MASSIVE (−0.7) or CLINC150 (+0.1).
+- *H2, the router gains ≥ 3 points over both ABSTAIN arms on 2 datasets:* **refuted, decisively.**
+  - *joint* beats the compile-only *abstain* where that arm is weak: D2 +24.9, coding-agent turns +16.9.
+  - It never beats *abstain_refit*, the module recompiled on the same traffic the router is fitted on:
+    - coding-agent turns −10.8 ± 4.2;
+    - D2 −38.6 ± 35.9;
+    - MASSIVE +1.7 ± 2.9;
+    - CLINC150 −0.1 ± 1.5;
+    - at 10 per intent, behind on all four (−11 to −58 points).
+- *H3, the joint selector serves D2:* **refuted as stated.**
+  - It certifies on 3 of 5 seeds (4 required), answering none of the obfuscated probes.
+  - v1 does fail as predicted: it answers 99.1% of prompts at 24.3% risk, every obfuscated probe included.
+- *H4, the gate adds < 1 point:* **refuted.**
+  - On coding-agent turns it adds +44.7 ± 27.2: it turns away design discussions that the top score rates highly.
+  - Elsewhere it costs at most 1 point.
+- *Decisions, as pre-registered:*
+  - no ABSTAIN column from compile traces by default (H1);
+  - **the router is shelved, and R2 and R3 are dropped** (H2). v2's selector stays the module's certified score, recompiled as traffic grows;
+  - the Stage 2 gate stays (H4).
+
+**Findings**
+1. **Recompiling the module on later traffic beats every selector fitted on that traffic.**
+   - *abstain_refit* certifies, at all and at 10 per intent:
+
+     | dataset | all per intent | 10 per intent |
+     |---|---|---|
+     | coding-agent turns | 76.2% | 76.1% |
+     | MASSIVE | 55.2% | 35.4% |
+     | CLINC150 | 79.4% | 79.0% |
+     | D2 | 72.8% | 57.3% |
+
+   - It is almost flat across compile sizes, because the tune split's traffic dominates small compile sets.
+   - The router's gains in R1 and R1b came mostly from the later traffic it was fitted on, not from learning to defer. Given the same traffic, a better module beats a selector over a weaker one.
+2. **A route whose domain is every prompt can be certified.**
+   - On D2 the recompiled module certifies 72.8 ± 5.3% on 5 of 5 seeds and answers none of the obfuscated probes. v1 answers them all.
+   - None of the 33 certified D2 rows (every arm, compile size and ε) answered an obfuscated probe. The certificate alone kept them upstream; on D2 the arms differ in coverage, not in safety.
+   - Nothing certifies D2 at 2%, although the test-label oracle reaches 80%.
+3. **What a compile-time ABSTAIN column does depends on the data.**
+   - It helps on coding-agent turns, where the design discussions use the route's own vocabulary and appear in the traces.
+   - On MASSIVE and CLINC150 the module's top score already ranks prose low.
+4. **The gate's value is the same story as ABSTAIN's.** It rescues the one route whose prose resembles its requests (coding-agent turns) and is neutral elsewhere.
+5. **Routers answer half as much prose on CLINC150:** 6.0% and 5.0% of out-of-scope requests, against 10.8–11.8% for the module's own scores, at the same ε.
+6. **415 certificates, 1 significant violation.**
+   - The violation: *abstain*, coding-agent turns, seed 11, 5%. The certify split saw 7 errors in 270 answers; the test split saw 20 in 265.
+   - Certify and test run the same code. A split this uneven of 27 errors has a probability of 0.7%, and with 415 certificates at δ = 5% each, one such draw is expected. The arm's numbers count.
+
+**Open:** in the recompiled module, how much of the win is the extra traffic and how much is the ABSTAIN column fitted on later prose? Does the gate still help once the module is recompiled? G2b, pre-registered next.
+
+**Caveats**
+- *Full labels:* *abstain_refit* and the routers assume every tune-split request has the upstream's reply. A module in service sees replies only on what it declines, plus canaries (P7). Recompiling on such selectively labelled traffic is untested; the next router-free experiment must add it.
+- *Generated data:* D2 and D3 compile from training patterns, while later traffic holds held-out patterns, as real traffic drifts. Part of the recompiled module's lead there is learning the new patterns.
+- Gold labels stand in for the LLM; one embedder; flat structure.
+- *abstain_refit*'s threshold grid comes from float leave-one-out outputs, while certify and test use INT8. That affects only power.
+
+### Tables (generated by `python -m experiments.g2_abstention --markdown`)
+
+Commit `4abf095`, macOS-15.4.1-arm64-arm-64bit, seeds [10, 11, 12, 13, 14], delta 0.05.
+
+**Certificate validity** (all datasets and compile sizes)
+
+| decision | epsilon | certificates | test risk <= epsilon | significant violations |
+|---|---|---|---|---|
+| abstain | 1% | 7 | 5 | 0 |
+| abstain | 2% | 19 | 17 | 0 |
+| abstain | 5% | 37 | 35 | 1 |
+| abstain_refit | 1% | 8 | 8 | 0 |
+| abstain_refit | 2% | 20 | 20 | 0 |
+| abstain_refit | 5% | 58 | 56 | 0 |
+| certified | 1% | 4 | 3 | 0 |
+| certified | 2% | 16 | 15 | 0 |
+| certified | 5% | 30 | 28 | 0 |
+| gated | 1% | 12 | 10 | 0 |
+| gated | 2% | 17 | 16 | 0 |
+| gated | 5% | 34 | 34 | 0 |
+| joint | 1% | 13 | 13 | 0 |
+| joint | 2% | 23 | 22 | 0 |
+| joint | 5% | 43 | 42 | 0 |
+| router_joint | 1% | 10 | 10 | 0 |
+| router_joint | 2% | 21 | 20 | 0 |
+| router_joint | 5% | 43 | 43 | 0 |
+
+**Certified coverage % at epsilon 5%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
+
+| dataset | arm | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| agent_turns | certified | 8.5 ±23.7 [55.2, 1/5] | 17.3 ±21.2 [38.2, 3/5] | 21.6 ±36.7 [49.0, 2/5] |
+| agent_turns | gated | 53.2 ± 3.6 [58.1, 5/5] | 16.2 ±19.5 [40.6, 3/5] | 32.3 ±36.9 [56.6, 3/5] |
+| agent_turns | abstain | 48.5 ±34.4 [68.7, 4/5] | 22.4 ±26.1 [47.0, 3/5] | 58.9 ± 8.3 [67.5, 5/5] |
+| agent_turns | abstain_refit | 76.2 ± 0.4 [79.8, 5/5] | 76.1 ± 0.9 [79.3, 5/5] | 76.0 ± 0.7 [79.7, 5/5] |
+| agent_turns | router_joint | 62.1 ±12.8 [69.7, 5/5] | 5.3 ±14.7 [47.4, 1/5] | 43.3 ±30.6 [69.4, 4/5] |
+| agent_turns | joint | 65.4 ± 4.4 [73.0, 5/5] | 18.3 ±31.2 [45.7, 2/5] | 47.8 ±33.5 [70.3, 4/5] |
+| massive | certified | 55.8 ± 2.8 [61.3, 5/5] | 2.9 ± 8.1 [23.4, 1/5] | 0.0 ± 0.0 [32.1, 0/5] |
+| massive | gated | 55.0 ± 3.1 [61.1, 5/5] | 0.0 ± 0.0 [26.5, 0/5] | 0.0 ± 0.0 [36.6, 0/5] |
+| massive | abstain | 55.1 ± 3.2 [61.3, 5/5] | 0.0 ± 0.0 [31.4, 0/5] | 8.3 ±14.1 [40.4, 2/5] |
+| massive | abstain_refit | 55.2 ± 3.4 [61.4, 5/5] | 35.4 ±11.6 [49.6, 5/5] | 27.5 ±23.1 [54.1, 4/5] |
+| massive | router_joint | 57.6 ± 3.2 [63.5, 5/5] | 21.0 ±15.9 [40.4, 4/5] | 30.8 ±22.2 [49.0, 4/5] |
+| massive | joint | 56.8 ± 4.1 [63.9, 5/5] | 15.4 ±17.6 [40.6, 3/5] | 29.7 ±21.1 [49.0, 4/5] |
+| clinc150 | certified | 76.5 ± 2.6 [80.6, 5/5] | 61.0 ± 6.6 [66.6, 5/5] | 70.9 ± 2.5 [76.9, 5/5] |
+| clinc150 | gated | 75.5 ± 1.5 [79.5, 5/5] | 60.7 ± 6.0 [66.1, 5/5] | 70.7 ± 3.7 [76.1, 5/5] |
+| clinc150 | abstain | 76.7 ± 2.4 [80.7, 5/5] | 64.1 ± 5.3 [68.7, 5/5] | 72.8 ± 2.1 [77.8, 5/5] |
+| clinc150 | abstain_refit | 79.4 ± 2.2 [82.3, 5/5] | 79.0 ± 2.0 [81.4, 5/5] | 79.5 ± 2.0 [83.0, 5/5] |
+| clinc150 | router_joint | 79.7 ± 1.3 [82.1, 5/5] | 68.8 ± 2.6 [72.0, 5/5] | 75.5 ± 1.7 [78.8, 5/5] |
+| clinc150 | joint | 79.3 ± 1.4 [82.6, 5/5] | 67.8 ± 2.7 [71.9, 5/5] | 75.7 ± 1.6 [79.0, 5/5] |
+| guardrail | certified | 9.2 ±25.6 [62.0, 1/5] | 0.0 ± 0.0 [9.0, 0/5] | 7.5 ±13.0 [31.6, 2/5] |
+| guardrail | gated | 8.6 ±23.9 [61.5, 1/5] | 0.0 ± 0.0 [8.8, 0/5] | 7.3 ±12.6 [29.7, 2/5] |
+| guardrail | abstain | 9.2 ±25.6 [62.0, 1/5] | 0.0 ± 0.0 [9.0, 0/5] | 7.5 ±13.0 [31.6, 2/5] |
+| guardrail | abstain_refit | 72.8 ± 5.3 [86.8, 5/5] | 57.3 ±40.0 [84.7, 4/5] | 75.3 ± 3.4 [86.2, 5/5] |
+| guardrail | router_joint | 34.2 ±39.0 [75.2, 3/5] | 0.0 ± 0.0 [34.1, 0/5] | 14.1 ±24.8 [41.5, 2/5] |
+| guardrail | joint | 34.2 ±39.0 [75.2, 3/5] | 0.0 ± 0.0 [34.1, 0/5] | 14.1 ±24.8 [41.5, 2/5] |
+
+**Certified coverage % at epsilon 2%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
+
+| dataset | arm | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| agent_turns | certified | 0.0 ± 0.0 [41.6, 0/5] | 0.0 ± 0.0 [29.7, 0/5] | 9.0 ±24.9 [38.8, 1/5] |
+| agent_turns | gated | 0.0 ± 0.0 [53.6, 0/5] | 0.0 ± 0.0 [34.0, 0/5] | 10.6 ±29.4 [44.4, 1/5] |
+| agent_turns | abstain | 19.6 ±33.5 [57.9, 2/5] | 0.0 ± 0.0 [36.1, 0/5] | 32.9 ±37.6 [59.6, 3/5] |
+| agent_turns | abstain_refit | 29.5 ±50.2 [77.1, 2/5] | 13.8 ±38.2 [75.6, 1/5] | 14.8 ±41.1 [76.9, 1/5] |
+| agent_turns | router_joint | 22.9 ±38.9 [51.6, 2/5] | 0.0 ± 0.0 [26.6, 0/5] | 0.0 ± 0.0 [53.1, 0/5] |
+| agent_turns | joint | 24.3 ±41.5 [64.2, 2/5] | 0.0 ± 0.0 [29.4, 0/5] | 20.1 ±34.4 [61.5, 2/5] |
+| massive | certified | 5.1 ±14.3 [30.2, 1/5] | 0.0 ± 0.0 [7.4, 0/5] | 0.0 ± 0.0 [8.4, 0/5] |
+| massive | gated | 4.8 ±13.5 [30.1, 1/5] | 0.0 ± 0.0 [7.5, 0/5] | 0.0 ± 0.0 [12.0, 0/5] |
+| massive | abstain | 0.0 ± 0.0 [40.4, 0/5] | 0.0 ± 0.0 [5.9, 0/5] | 0.0 ± 0.0 [13.2, 0/5] |
+| massive | abstain_refit | 0.0 ± 0.0 [41.3, 0/5] | 1.6 ± 4.5 [23.7, 1/5] | 0.0 ± 0.0 [28.8, 0/5] |
+| massive | router_joint | 21.9 ±17.9 [43.7, 4/5] | 0.0 ± 0.0 [23.2, 0/5] | 0.0 ± 0.0 [27.1, 0/5] |
+| massive | joint | 17.1 ±23.2 [47.6, 3/5] | 1.6 ± 4.4 [22.8, 1/5] | 0.0 ± 0.0 [27.8, 0/5] |
+| clinc150 | certified | 57.3 ± 2.7 [65.3, 5/5] | 32.6 ±23.1 [47.3, 4/5] | 49.2 ± 4.4 [59.3, 5/5] |
+| clinc150 | gated | 58.2 ± 4.0 [64.9, 5/5] | 40.6 ± 4.6 [47.1, 5/5] | 52.0 ± 4.9 [59.7, 5/5] |
+| clinc150 | abstain | 58.1 ± 2.6 [65.4, 5/5] | 34.8 ±24.5 [47.7, 4/5] | 51.9 ± 4.7 [60.2, 5/5] |
+| clinc150 | abstain_refit | 63.2 ± 2.9 [68.7, 5/5] | 63.0 ± 4.7 [68.7, 5/5] | 62.7 ± 2.9 [68.9, 5/5] |
+| clinc150 | router_joint | 59.2 ± 7.3 [65.3, 5/5] | 44.9 ± 6.9 [53.8, 5/5] | 56.3 ± 5.8 [63.6, 5/5] |
+| clinc150 | joint | 63.4 ± 4.8 [67.2, 5/5] | 49.0 ± 6.3 [55.3, 5/5] | 58.7 ± 4.6 [65.2, 5/5] |
+| guardrail | certified | 0.0 ± 0.0 [37.0, 0/5] | 0.0 ± 0.0 [3.8, 0/5] | 0.0 ± 0.0 [12.5, 0/5] |
+| guardrail | gated | 0.0 ± 0.0 [43.1, 0/5] | 0.0 ± 0.0 [3.7, 0/5] | 0.0 ± 0.0 [12.1, 0/5] |
+| guardrail | abstain | 0.0 ± 0.0 [37.0, 0/5] | 0.0 ± 0.0 [3.8, 0/5] | 0.0 ± 0.0 [12.5, 0/5] |
+| guardrail | abstain_refit | 0.0 ± 0.0 [79.9, 0/5] | 0.0 ± 0.0 [67.3, 0/5] | 0.0 ± 0.0 [76.0, 0/5] |
+| guardrail | router_joint | 0.0 ± 0.0 [50.5, 0/5] | 0.0 ± 0.0 [23.2, 0/5] | 0.0 ± 0.0 [28.0, 0/5] |
+| guardrail | joint | 0.0 ± 0.0 [50.5, 0/5] | 0.0 ± 0.0 [23.2, 0/5] | 0.0 ± 0.0 [28.0, 0/5] |
+
+**Requests no module may answer, answered locally %** (open acceptance; certified arms at epsilon 5%, all per intent; fixed rules also show coverage / test risk %)
+
+| dataset | v1 | v1_abstain | certified | gated | abstain | abstain_refit | router_joint | joint |
+|---|---|---|---|---|---|---|---|---|
+| agent_turns | 32.3 ± 4.7 (77.3 ± 2.0 / 14.6 ± 2.0) | 2.3 ± 1.4 (68.5 ± 1.3 / 4.7 ± 2.1) | 0.9 ± 2.5 | 1.4 ± 1.2 | 2.3 ± 3.5 | 0.0 ± 0.0 | 0.2 ± 0.6 | 0.0 ± 0.0 |
+| massive | 7.3 ± 1.2 (64.3 ± 0.8 / 5.6 ± 0.5) | 4.1 ± 1.3 (59.7 ± 0.7 / 4.9 ± 0.7) | 6.1 ± 2.2 | 5.1 ± 1.5 | 3.5 ± 1.7 | 3.5 ± 1.6 | 2.3 ± 0.7 | 1.4 ± 1.1 |
+| clinc150 | 3.4 ± 0.4 (58.4 ± 0.4 / 1.5 ± 0.1) | 3.3 ± 0.4 (57.6 ± 0.4 / 1.5 ± 0.1) | 11.8 ± 2.9 | 10.8 ± 2.6 | 10.9 ± 2.7 | 11.8 ± 2.3 | 6.0 ± 1.5 | 5.0 ± 1.7 |
+| guardrail | 100.0 ± 0.0 (99.1 ± 0.2 / 24.3 ± 0.9) | 100.0 ± 0.0 (99.1 ± 0.2 / 24.3 ± 0.9) | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+
+**Paired coverage differences at epsilon 5%** (points)
+
+| comparison | dataset | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| abstain − certified | agent_turns | 39.9 ±40.2 | 5.1 ±22.4 | 37.3 ±30.6 |
+| abstain − certified | massive | -0.7 ± 1.8 | -2.9 ± 8.1 | 8.3 ±14.1 |
+| abstain − certified | clinc150 | 0.1 ± 0.3 | 3.1 ± 3.1 | 1.9 ± 1.4 |
+| abstain − certified | guardrail | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| joint − abstain | agent_turns | 16.9 ±33.7 | -4.1 ±43.5 | -11.0 ±30.6 |
+| joint − abstain | massive | 1.7 ± 2.1 | 15.4 ±17.6 | 21.4 ±21.2 |
+| joint − abstain | clinc150 | 2.7 ± 2.0 | 3.7 ± 3.8 | 2.9 ± 1.5 |
+| joint − abstain | guardrail | 24.9 ±34.9 | 0.0 ± 0.0 | 6.6 ±34.5 |
+| joint − abstain_refit | agent_turns | -10.8 ± 4.2 | -57.7 ±31.1 | -28.2 ±33.1 |
+| joint − abstain_refit | massive | 1.7 ± 2.9 | -20.0 ±12.9 | 2.1 ±24.1 |
+| joint − abstain_refit | clinc150 | -0.1 ± 1.5 | -11.2 ± 2.7 | -3.8 ± 2.0 |
+| joint − abstain_refit | guardrail | -38.6 ±35.9 | -57.3 ±40.0 | -61.2 ±23.9 |
+| gated − certified | agent_turns | 44.7 ±27.2 | -1.1 ± 1.9 | 10.8 ±25.6 |
+| gated − certified | massive | -0.9 ± 2.7 | -2.9 ± 8.1 | 0.0 ± 0.0 |
+| gated − certified | clinc150 | -1.0 ± 1.5 | -0.3 ± 1.3 | -0.2 ± 2.8 |
+| gated − certified | guardrail | -0.6 ± 1.7 | 0.0 ± 0.0 | -0.2 ± 0.4 |
+| router_joint − certified | agent_turns | 53.6 ±25.1 | -12.0 ±15.3 | 21.8 ±60.1 |
+| router_joint − certified | massive | 1.8 ± 2.4 | 18.1 ±18.0 | 30.8 ±22.2 |
+| router_joint − certified | clinc150 | 3.1 ± 2.4 | 7.8 ± 6.2 | 4.6 ± 1.2 |
+| router_joint − certified | guardrail | 24.9 ±34.9 | 0.0 ± 0.0 | 6.6 ±34.5 |
+| joint − router_joint | agent_turns | 3.3 ± 9.9 | 13.0 ±39.6 | 4.5 ±45.5 |
+| joint − router_joint | massive | -0.8 ± 2.5 | -5.6 ±20.0 | -1.2 ± 3.2 |
+| joint − router_joint | clinc150 | -0.3 ± 0.3 | -0.9 ± 1.0 | 0.3 ± 1.2 |
+| joint − router_joint | guardrail | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| abstain_refit − abstain | agent_turns | 27.7 ±34.4 | 53.7 ±26.3 | 17.1 ± 8.5 |
+| abstain_refit − abstain | massive | 0.0 ± 0.9 | 35.4 ±11.6 | 19.2 ±18.3 |
+| abstain_refit − abstain | clinc150 | 2.8 ± 1.0 | 14.9 ± 3.6 | 6.7 ± 1.6 |
+| abstain_refit − abstain | guardrail | 63.6 ±23.9 | 57.3 ±40.0 | 67.8 ±15.2 |
+
+**Verdict** (all per intent, epsilon 5%; 1 significant violations)
+
+- H1 **does not hold**: abstain − certified agent_turns +39.9, massive -0.7, clinc150 +0.1, guardrail +0.0; ≥ 3% on 1 prose datasets (agent_turns).
+- H2 **does not hold**: joint − abstain agent_turns +16.9, massive +1.7, clinc150 +2.7, guardrail +24.9; joint − abstain_refit agent_turns -10.8, massive +1.7, clinc150 -0.1, guardrail -38.6; ≥ 3% over both on 0 datasets (none).
+- H3 **does not hold**: joint certified 3/5 seeds, answering 0.0% of the obfuscated probes; v1 runs at 24.3% risk and answers 100.0% of them.
+- H4 **does not hold**: gated − certified agent_turns +44.7, massive -0.9, clinc150 -1.0, guardrail -0.6.
+
 ## R1b: the confidence-aware router on unseen data (v2, 2026-12-03)
 
 Question: does R1's exploratory winner, the router that reads each module's confidence, beat the certified top score on data R1 did not see? Pre-registered with R1's results (commit `ffab16a`, docs/V2_PROPOSAL.md 7.4). Code: `experiments/r1b_confirm.py`. Result file: `experiments/results/r1b_confirm.json`, commit `3dd7d07`, clean tree. BANKING77, D1 tickets and D3 coding-agent turns (generated, ported from the benchmark branch), CLINC150 and MASSIVE, all with seeds 5–9; compile sizes 10, 30 and all per intent; one flat `embed_head` per route, λ by exact leave-one-out. On seed 0, which R1b does not use, both arms reproduced R1's CLINC150 rows exactly.

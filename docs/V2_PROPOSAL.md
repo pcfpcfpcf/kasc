@@ -4,6 +4,14 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 
 **Principle:** the router is a model the compiler generates. It predicts which module, if any, will agree with the upstream on a request, and every local answer it allows has a certified error rate.
 
+**Where the bets stand (2026-12-03, after R1, G1a, R1b and G2; research/RESEARCH_LOG.md):**
+- *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
+- *Bet 2 (certified thresholds):* holds. 1,156 certificates across four experiments, one significantly violated, as chance predicts.
+- *Bet 3 (perception and policy):* untested (G1b, G3–G5).
+- *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
+
+The principle that survives: one module per route, recompiled as traffic grows, answering only above a certified threshold.
+
 ## Summary
 
 v2 makes four bets. Each comes with an experiment (section 7) that can prove it wrong before any Rust changes.
@@ -323,8 +331,15 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
     - If not, the router is shelved and R2 and R3 are dropped. v2's selector stays the module's certified top score, recompiled as traffic grows.
   - **H4:** if it holds, modules stop using the Stage 2 gate as a filter; it survives only as a router feature. If not, the gate stays.
 
-| R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
-| R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
+**G2 outcome** (research/RESEARCH_LOG.md): H1–H4 refuted. **The router is shelved, and R2 and R3 are dropped.**
+- *abstain_refit*, the module recompiled on the same later traffic the router is fitted on, certifies more than every selector: 76% on coding-agent turns, 79% on CLINC150 and 73% on D2, at 5%.
+- Data-matched, *joint* never beats it by 3 points, and it trails by 11–58 points at 10 per intent.
+- D2 is certified, by the recompiled module, not the router. No certified arm answered an obfuscated probe; v1 answers them all.
+- No ABSTAIN column from compile traces by default. The gate stays: it adds 45 points on coding-agent turns.
+- Still open, and G2b's question: how much of the recompiled module's win is the extra traffic, and how much is the ABSTAIN column fitted on later prose?
+
+| R2 | *Dropped after G2 (router shelved).* Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
+| R3 | *Dropped after G2 (router shelved).* Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
 | R6 | Router features | raw; centred; Ledoit–Wolf whitened; plus system-prompt embedding | Centring + whitening gain ≥ 3 points | Use the best |
 | G1 | Best closed-form perception | ridge; LDA (Ledoit–Wolf); centred centroid; kNN; random features; at 3/10/30 per class | LDA ≥ ridge on the paraphrase and novel slices | Choose by data size |
@@ -335,7 +350,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2 (pre-registered above). Then G1b, and R3 if G2 keeps the router.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). Then G2b (what makes the recompiled module win: the extra traffic or the ABSTAIN column on later prose, and whether the gate still helps), recompiling on selectively labelled traffic (P7), G1b.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
@@ -346,11 +361,10 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - Results go in `research/RESEARCH_LOG.md`; decisions go in `docs/LOG.md`.
 
 ## 8. Format and runtime changes (after the experiments, kept small)
-- `kasc.abi.role`: `module` (default) or `router`. Router columns bind to module artifact hashes.
 - `kasc.receipt.certificate`: ε, δ, n_certify, disagreements, λ, certified coverage with its interval, the slice table, and the upstream model id that labelled the data.
 - `kasc.abi.imports`: the perception modules (by sha256) folded in at compile time. The runtime still sees one network.
 - **Trace:** each canary's sampling probability, and a HIT ledger without message text (3.4).
-- **`src/router.rs`:** Stage 0, then the route's router module, then the chosen module. Per-module gates stay until R2 decides.
+- **`src/router.rs`:** Stage 0, then the route's module, answering above its certified threshold instead of `decide_min`. The Stage 2 gate stays (G2). With the router shelved, no router role or router module is needed.
 
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
