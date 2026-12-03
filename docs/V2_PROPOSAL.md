@@ -264,6 +264,8 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *Hypothesis:* router_joint certifies ≥ 3 points more coverage than certified at ε = 5% on at least 4 of the 5 datasets (all-data compile size), with no significant violation.
 - *Decision:* if it holds, the confidence-aware router becomes v2's selector; otherwise the certified top score does.
 
+**R1b outcome** (research/RESEARCH_LOG.md): the hypothesis does not hold (gain ≥ 3 points on 2 of 5 datasets), so **the certified top score is v2's selector**. The router never lost and gained up to 68 points where prose traffic resembles the route's requests, so it is carried into G2 as an arm.
+
 **G1a, pre-registered 2026-12-03 before any run: which λ rule should the compiler use?** R1 found that v1's rule collapses on routes with many intents. The research log found plain leave-one-out optimistic when traces repeat near-duplicates. A rule has to survive both.
 - *Arms:* the λ rule of a flat `embed_head`, scored by its certified top score.
   - *loco:* v1's leave-one-cluster-out, at most 10 clusters over all traces.
@@ -295,7 +297,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* Then R1b, G1b, R3, then G2.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* Then G2 (with the confidence-aware router as an arm), G1b, R3.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
