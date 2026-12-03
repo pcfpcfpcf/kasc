@@ -2,7 +2,7 @@
 its temp dir, or see the parent's environment, and a script that tries is rejected. The same
 tests run on Linux (unshare + Landlock) and macOS (sandbox-exec); only the error texts differ.
 
-Run: python3 scripts/test_kasc_sandbox.py   (also run by `cargo test`, tests/sandbox.rs)
+Run: python3 scripts/test_kasc_sandbox.py   (also run by `cargo test`, tests/python.rs)
 """
 
 import os

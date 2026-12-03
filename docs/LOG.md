@@ -2,6 +2,18 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-03: the compile worker refuses non-finite tensors and is quiet on macOS
+
+On macOS, numpy's BLAS (Accelerate) raises divide/overflow flags inside matrix products of finite data, and the worker printed them into `kascd.log`: 21 warnings in one `e2e_compile.rs` run.
+
+**Decisions**
+- *Refuse rather than rely on the flags.* After building a candidate, the worker refuses it if any tensor holds a NaN or infinity, before gating or writing anything (`Refused: non-finite tensors ...`). On macOS only, the flags are then silenced. The products were checked against plain summation (largest difference 2e-15).
+- *`tests/sandbox.rs` becomes `tests/python.rs`*, which runs every Python suite under `scripts/`: the sandbox's, and the new `test_kasc_compile_worker.py`.
+
+**Verified**
+- `e2e_compile.rs`: 21 warnings before, 0 after, and the test still passes.
+- `cargo test --test python`: both suites pass. The worker suite feeds `run()` a candidate with a NaN weight and an infinite gate threshold, and checks it is refused and nothing is installed.
+
 ## 2026-12-03: the compiler picks λ by exact leave-one-out
 
 `scripts/kasc_compile_worker.py` fits `embed_head` and `hybrid` ridge heads with λ from `kasc_build.loo_penalty`, V0's exact leave-one-out. v1's leave-one-cluster-out (`loco_penalty`, `spherical_kmeans`, the `LOCO_*` constants) is deleted.
@@ -14,9 +26,6 @@ Decisions for the root `kascd` crate, newest first. Research decisions live in r
 **Verified**
 - `cargo test`: all suites pass. `e2e_compile.rs` still compiles its WSP and cold routes and refuses the route whose replies are unrelated to the text.
 - The experiments keep v1's rule as `experiments/ridge.py`'s `loco_penalty`, pinned by a test to choices recorded from the deleted worker function. R1's and G1a's CLINC150 seed-0 rows recompute identically afterwards (96 and 36 rows).
-
-**Not done**
-- On macOS, numpy's Accelerate BLAS prints spurious divide/overflow warnings from the worker's matrix products into `kascd.log`. The products are correct (checked against plain summation); the noise is not silenced yet.
 
 ## 2026-12-02: macOS support (v2 step 0)
 

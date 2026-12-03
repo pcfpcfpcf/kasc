@@ -266,7 +266,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 
 ```sh
 cargo build --release
-cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; sandbox fail-closed tests
+cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (sandbox fail-closed, compile worker)
 .venv/bin/python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
 ```
 
@@ -296,7 +296,7 @@ cargo test                         # unit tests; live-daemon E2E for the proxy, 
 | `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
 | `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh`, `requirements.txt` | One-shot setup; pinned ONNX Runtime fetch per platform; pinned Python packages |
 | `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
-| `tests/` | Live-daemon E2E tests and the sandbox test runner; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
+| `tests/` | Live-daemon E2E tests and the runner for the Python suites under `scripts/`; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
 | `research/` | Proof Gate 1: the hand-written triage module and its research log |
 
 ## License

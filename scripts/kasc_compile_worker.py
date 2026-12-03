@@ -484,6 +484,9 @@ def run(job, embed):
     log(f"route {route_key}: {len(job['examples'])} trace(s), trigger {job['trigger']}")
     compile_path = compile_cold if job["trigger"] == "cold" else compile_full
     tensors, abi, receipt, gates, payload = compile_path(job, embed, ood_texts, base)
+    non_finite = sorted(name for name, tensor in tensors.items() if not np.isfinite(tensor).all())
+    if non_finite:
+        raise Refused(f"non-finite tensors {', '.join(non_finite)}; nothing written", gates, payload)
     for g in gates:
         log(f"  {'PASS' if g['passed'] else 'FAIL'}  {g['name']:<20} {g['value']}  (needs {g['threshold']})")
     failed = [g for g in gates if not g["passed"]]
@@ -500,6 +503,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--job", type=Path, required=True)
     args = parser.parse_args()
+    if sys.platform == "darwin":
+        # numpy's BLAS on macOS (Accelerate) raises divide/overflow flags inside matrix products of
+        # finite data, which would fill kascd.log; run() refuses any non-finite tensor instead.
+        np.seterr(divide="ignore", over="ignore", invalid="ignore")
     try:
         job = json.loads(args.job.read_text(encoding="utf-8"))
         job["job_path"] = str(args.job)
