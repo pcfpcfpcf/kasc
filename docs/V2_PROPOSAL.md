@@ -338,6 +338,40 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - No ABSTAIN column from compile traces by default. The gate stays: it adds 45 points on coding-agent turns.
 - Still open, and G2b's question: how much of the recompiled module's win is the extra traffic, and how much is the ABSTAIN column fitted on later prose?
 
+**G2b, pre-registered 2026-12-03 before any run: can a module be recompiled on the traffic it sees in service?** G2's recompiled module was given the upstream's reply to every later request. A module in service gets replies only to the requests it declines, plus canaries (P7). G2b asks three things:
+- whether recompiling on that traffic keeps G2's gain;
+- whether the ABSTAIN column earns its place once the module is recompiled;
+- whether a recompiled module still needs the gate.
+
+- *Round 0, the module v2 ships after G2:*
+  - It is compiled on the compile split, with no ABSTAIN column, and answers only where its Stage 2 gate is open.
+  - Its threshold is the one the tune split predicts best at ε = 5% (the start of the Learn-then-Test grid). It is deployed only if that predicted bound is ≤ ε; otherwise it declines everything.
+  - The tune split is the traffic that arrives while it serves. The certify split stays untouched until the recompiled module's certificate.
+- *Labels for recompiling:*
+  - *full:* every tune request's reply (G2's assumption);
+  - *selective:* replies to the requests round 0 declined, plus a 2% canary sample of those it answered (v1's `canary_rate`).
+- *Arms:* each module is recompiled on the compile split plus the labelled tune traffic. λ is chosen by leave-one-out, and tune rows it was fitted on are scored by leave-one-out. Each is certified by Learn-then-Test, with the grid drawn from the tune split's replies, as a fully labelled reference sample would give.
+  - *full*, with an ABSTAIN column fitted on the prose replies (G2's *abstain_refit*);
+  - *full_plain*: no ABSTAIN column; prose replies dropped;
+  - *selective* and *selective_plain*: the same, on selective labels;
+  - *selective_gated*: *selective*, answering only where its own Stage 2 gate is open;
+  - references: *round0* (its certified score) and *certified* (compile split only, no gate).
+- *Data:*
+  - coding-agent turns, MASSIVE and CLINC150, whose prose replies come from the upstream;
+  - BANKING77, which has no prose, as a control;
+  - D2 waits for G5, because of its labelling caveat.
+- *Draws:* seeds 15–19; compile sizes 10, 30 and all per intent.
+- *Decision point:* ε = 5% at 10 per intent, because the first module on a route compiles from a few traces per intent (v1 caps a route at 512). At all per intent, later traffic adds little to most compile sets (G2). Every size is reported.
+- *Hypotheses:*
+  - **H1, selective labels suffice:** *selective* certifies within 3 points of *full* on at least 3 of the 4 datasets, and ≥ 3 points more than *round0* on at least 2.
+  - **H2, the ABSTAIN column earns its place when recompiling:** *selective* − *selective_plain* is ≥ 3 points on at least 2 of the 3 prose datasets and ≥ −3 on all.
+  - **H3, a recompiled module needs no gate:** *selective_gated* − *selective* is < 1 point on every dataset.
+  - Every certified arm: no significant violation.
+- *Decisions:*
+  - **H1:** if it holds, v2 recompiles on the traffic its module declines plus canaries, and needs no other labels. If not, recompiling needs a labelled random sample per route (a higher canary rate), sized from G2b's data.
+  - **H2:** if it holds, the recompiler fits ABSTAIN on prose replies; otherwise it drops them.
+  - **H3:** if it holds, a recompiled module drops the gate; otherwise the gate stays.
+
 | R2 | *Dropped after G2 (router shelved).* Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | *Dropped after G2 (router shelved).* Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
@@ -350,7 +384,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). Then G2b (what makes the recompiled module win: the extra traffic or the ABSTAIN column on later prose, and whether the gate still helps), recompiling on selectively labelled traffic (P7), G1b.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b (recompiling on the traffic a module sees in service; pre-registered above). Then G1b.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
