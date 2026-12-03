@@ -2,6 +2,213 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## G2b: recompiling on the traffic a module sees in service (v2, 2026-12-03)
+
+Question: does recompiling still win when the module gets the upstream's reply only for the requests it declined, plus 2% canaries? Does the ABSTAIN column earn its place when recompiling, and does a recompiled module still need the gate? Pre-registered in commit `2015057`, with amendment 1 (round 0 deploys at its predicted certified threshold) committed before the run (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2b_recompile.py`. Result file: `experiments/results/g2b_recompile.json`, commit `84b2f0f`, clean tree.
+- *Data:* coding-agent turns, MASSIVE, CLINC150 and BANKING77.
+- *Draws:* seeds 15–19; compile sizes 10, 30 and all per intent.
+- *Round 0:* the module v2 ships after G2. It served the tune split in 55 of 60 draws, answering 8–86% of it.
+- *Checks before the run:*
+  - On G2's seed 10, the *full* and *certified* arms reproduced G2's *abstain_refit* and *certified* rows exactly.
+  - A seed-0 smoke run was read for round 0's service shares and validity only. It prompted amendment 1.
+
+**Verdict on the pre-registered hypotheses** (ε = 5%, 10 per intent)
+- *H1, selective replies suffice:* **confirmed.**
+  - *selective* is within 3 points of *full* on 3 of 4 datasets: coding-agent turns −1.0, MASSIVE −1.2, BANKING77 −1.7.
+  - CLINC150 misses by 0.8 (−3.8 ± 2.4).
+  - It beats *round0* everywhere: coding-agent turns +52.3, MASSIVE +37.0, CLINC150 +14.1, BANKING77 +9.5.
+- *H2, the ABSTAIN column earns its place when recompiling:* **confirmed.**
+  - *selective* − *selective_plain*: coding-agent turns +15.1, MASSIVE +7.8, CLINC150 +2.3, BANKING77 0 (no prose).
+- *H3, a recompiled module needs no gate:* **confirmed.** The gate costs 0 to 1.9 points on every dataset.
+- *Decisions, as pre-registered:*
+  - v2 recompiles a route's module on the traffic it declines plus canaries, and needs no other labels for that (H1);
+  - the recompiler fits ABSTAIN on prose replies (H2);
+  - a recompiled module drops the Stage 2 gate (H3).
+
+**Findings**
+1. **A module in service sees enough to improve itself.** Recompiling on the replies to what it declined (15–92% of the traffic, by how much round 0 answered) recovers almost all of what full replies give:
+
+   | dataset | round 0 | selective | full |
+   |---|---|---|---|
+   | coding-agent turns | 21.5% | 73.8% | 74.8% |
+   | MASSIVE | 0% | 37.0% | 38.2% |
+   | CLINC150 | 60.9% | 75.0% | 78.8% |
+
+   Certified coverage at 10 per intent, ε = 5%. The declined requests are where the module was weak, so they carry most of what it needs to learn. The missing replies are to easy requests. They cost most where each intent has few examples: CLINC150 at 10 per intent (−3.8 at 5%, −12 at 2%).
+2. **The ABSTAIN column matters once later prose is in the traces.** It adds 15 points on coding-agent turns and 8 on MASSIVE, and halves the prose answered on CLINC150 (4.3% against 8.5%). In G2 a column fitted on the first compile's prose alone helped only coding-agent turns. The prose that arrives later is what teaches it. G2's decision against the column at first compile stands; at G2's decision point the column cost at most 0.7 points.
+3. **Recompiled with ABSTAIN, a module no longer needs the gate.** In G2 the gate rescued the first module on coding-agent turns (+44.7). After recompiling, the ABSTAIN column does that job, and the gate only turns away answerable requests (−1.9 to 0 points at 10 per intent; −3.0 on BANKING77 at all per intent).
+4. **Recompiling helps most where the first module was weakest.** The gain over round 0 is +9.5 to +52 points at 10 per intent and +1 to +23 at all per intent.
+5. **654 certificates, 5 significant violations, from 2 of the 60 draws.**
+   - Four are one draw: BANKING77, 30 per intent, seed 15. Its certify split happened to be cleaner than its test split; for example, 34 errors in 996 answers against 62 in 973. Four arms share those two splits; *full* and *full_plain* are identical there, because BANKING77 has no prose.
+   - The fifth is coding-agent turns, all per intent, seed 16 (4/209 against 17/216).
+   - The split probabilities are 0.2–0.6%. 2 failed draws in 60 (3%) is within δ = 5%, and certify and test run the same code as in every earlier experiment.
+   - None of the violations is in a *selective* arm. No certificate admitted a request its gate or ABSTAIN column refused.
+
+**What this means for v2:** the generation loop is settled for one flat module per route.
+1. Compile, certify, serve.
+2. Recompile on every request that got an upstream reply, with prose replies as ABSTAIN examples.
+3. Drop the gate.
+4. Re-certify.
+
+No router, and no labels beyond what the proxy already sees.
+
+**Caveats**
+- *Certification in service:* the certificates here use the protocol's certify split, a fully labelled sample exchangeable with the test traffic. In service, replies arrive for every declined request but only 2% of the answered ones, so a certify sample must be drawn so that it represents all traffic (3.4). That is untested.
+- *One round:* a single recompile after one batch of traffic. Repeated rounds, where each round's module decides what the next one sees, are untested.
+- Gold labels stand in for the LLM; generated data for coding-agent turns; one embedder.
+- *Round 0 deploys where the tune split predicts a certificate.* In 11 of its 55 deployments (coding-agent turns and MASSIVE at 10 and 30 per intent), its own certify split then gave none.
+  - It served anyway, so the selective arms saw fewer replies than a real deployment, which would not have mounted it, would have given them.
+  - That makes H1 harder to pass, not easier.
+
+### Tables (generated by `python -m experiments.g2b_recompile --markdown`)
+
+Commit `84b2f0f`, macOS-15.4.1-arm64-arm-64bit, seeds [15, 16, 17, 18, 19], delta 0.05.
+
+**Certificate validity** (all datasets and compile sizes)
+
+| decision | epsilon | certificates | test risk <= epsilon | significant violations |
+|---|---|---|---|---|
+| certified | 1% | 4 | 4 | 0 |
+| certified | 2% | 23 | 21 | 0 |
+| certified | 5% | 41 | 37 | 2 |
+| full | 1% | 11 | 11 | 0 |
+| full | 2% | 35 | 34 | 0 |
+| full | 5% | 60 | 56 | 1 |
+| full_plain | 1% | 8 | 8 | 0 |
+| full_plain | 2% | 34 | 33 | 0 |
+| full_plain | 5% | 59 | 56 | 1 |
+| round0 | 1% | 11 | 11 | 0 |
+| round0 | 2% | 24 | 24 | 0 |
+| round0 | 5% | 44 | 42 | 1 |
+| selective | 1% | 8 | 8 | 0 |
+| selective | 2% | 35 | 33 | 0 |
+| selective | 5% | 60 | 56 | 0 |
+| selective_gated | 1% | 12 | 12 | 0 |
+| selective_gated | 2% | 33 | 32 | 0 |
+| selective_gated | 5% | 60 | 56 | 0 |
+| selective_plain | 1% | 7 | 7 | 0 |
+| selective_plain | 2% | 26 | 24 | 0 |
+| selective_plain | 5% | 59 | 54 | 0 |
+
+**Round 0 in service** (mean over seeds: seeds deployed, share of the tune traffic it answered, share whose reply the selective arms saw)
+
+| dataset | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|
+| agent_turns | 5/5, 53% answered, 48% seen | 4/5, 25% answered, 75% seen | 4/5, 41% answered, 60% seen |
+| massive | 5/5, 48% answered, 53% seen | 3/5, 8% answered, 92% seen | 4/5, 15% answered, 85% seen |
+| clinc150 | 5/5, 76% answered, 26% seen | 5/5, 60% answered, 41% seen | 5/5, 72% answered, 30% seen |
+| banking77 | 5/5, 86% answered, 15% seen | 5/5, 57% answered, 44% seen | 5/5, 74% answered, 27% seen |
+
+**Certified coverage % at epsilon 5%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
+
+| dataset | arm | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| agent_turns | certified | 19.7 ±34.1 [53.2, 2/5] | 3.2 ± 8.9 [36.9, 1/5] | 28.0 ±32.2 [45.9, 3/5] |
+| agent_turns | round0 | 51.9 ± 4.0 [57.1, 5/5] | 21.5 ±25.5 [37.1, 3/5] | 9.7 ±27.0 [51.2, 1/5] |
+| agent_turns | full | 75.4 ± 2.3 [79.7, 5/5] | 74.8 ± 1.8 [78.9, 5/5] | 75.9 ± 1.7 [79.3, 5/5] |
+| agent_turns | full_plain | 69.9 ± 4.1 [74.2, 5/5] | 66.3 ± 6.9 [72.5, 5/5] | 68.1 ± 4.8 [73.7, 5/5] |
+| agent_turns | selective | 75.0 ± 2.1 [78.4, 5/5] | 73.8 ± 2.6 [78.9, 5/5] | 75.3 ± 2.1 [78.4, 5/5] |
+| agent_turns | selective_plain | 65.8 ± 5.0 [70.0, 5/5] | 58.6 ±10.9 [69.2, 5/5] | 52.9 ±36.9 [69.4, 4/5] |
+| agent_turns | selective_gated | 73.3 ± 2.5 [76.7, 5/5] | 71.8 ± 3.1 [77.7, 5/5] | 75.3 ± 0.9 [77.4, 5/5] |
+| massive | certified | 51.9 ± 8.4 [61.8, 5/5] | 0.0 ± 0.0 [24.4, 0/5] | 0.0 ± 0.0 [31.5, 0/5] |
+| massive | round0 | 53.6 ± 4.9 [61.4, 5/5] | 0.0 ± 0.0 [26.6, 0/5] | 0.0 ± 0.0 [36.3, 0/5] |
+| massive | full | 54.6 ± 4.5 [62.8, 5/5] | 38.2 ± 5.4 [48.7, 5/5] | 44.7 ± 5.1 [56.6, 5/5] |
+| massive | full_plain | 52.8 ± 7.4 [62.5, 5/5] | 27.4 ±15.6 [48.2, 5/5] | 26.8 ±22.7 [51.2, 4/5] |
+| massive | selective | 54.4 ± 4.0 [62.9, 5/5] | 37.0 ± 7.8 [49.8, 5/5] | 45.4 ± 5.6 [56.3, 5/5] |
+| massive | selective_plain | 53.2 ± 6.9 [62.1, 5/5] | 29.2 ±17.4 [49.1, 5/5] | 29.8 ±14.5 [51.0, 5/5] |
+| massive | selective_gated | 52.9 ± 4.5 [61.7, 5/5] | 37.0 ± 8.0 [48.9, 5/5] | 44.9 ± 7.1 [56.0, 5/5] |
+| clinc150 | certified | 76.8 ± 1.2 [80.3, 5/5] | 60.8 ± 2.7 [66.1, 5/5] | 73.0 ± 2.0 [76.2, 5/5] |
+| clinc150 | round0 | 77.5 ± 1.0 [79.5, 5/5] | 60.9 ± 3.4 [65.8, 5/5] | 72.7 ± 2.5 [75.4, 5/5] |
+| clinc150 | full | 80.2 ± 0.7 [82.2, 5/5] | 78.8 ± 2.3 [81.5, 5/5] | 80.4 ± 2.2 [83.0, 5/5] |
+| clinc150 | full_plain | 79.1 ± 1.4 [81.2, 5/5] | 75.9 ± 1.2 [79.1, 5/5] | 76.5 ± 1.6 [80.3, 5/5] |
+| clinc150 | selective | 79.5 ± 1.9 [81.9, 5/5] | 75.0 ± 2.7 [78.7, 5/5] | 79.3 ± 2.3 [82.1, 5/5] |
+| clinc150 | selective_plain | 78.5 ± 1.4 [81.0, 5/5] | 72.7 ± 3.3 [77.3, 5/5] | 76.2 ± 1.7 [79.3, 5/5] |
+| clinc150 | selective_gated | 78.2 ± 1.3 [80.9, 5/5] | 74.7 ± 2.7 [77.8, 5/5] | 78.6 ± 3.3 [81.0, 5/5] |
+| banking77 | certified | 85.4 ± 4.4 [92.0, 5/5] | 57.9 ± 5.2 [66.1, 5/5] | 75.2 ± 5.2 [80.7, 5/5] |
+| banking77 | round0 | 83.0 ± 4.0 [89.3, 5/5] | 54.9 ± 5.4 [64.1, 5/5] | 73.7 ± 5.4 [78.6, 5/5] |
+| banking77 | full | 85.7 ± 3.7 [92.4, 5/5] | 66.0 ± 6.2 [73.8, 5/5] | 78.0 ± 4.6 [83.2, 5/5] |
+| banking77 | full_plain | 85.7 ± 3.7 [92.4, 5/5] | 66.0 ± 6.2 [73.8, 5/5] | 78.0 ± 4.6 [83.2, 5/5] |
+| banking77 | selective | 86.4 ± 4.4 [92.3, 5/5] | 64.3 ±12.9 [71.0, 5/5] | 78.5 ± 2.6 [83.2, 5/5] |
+| banking77 | selective_plain | 86.4 ± 4.4 [92.3, 5/5] | 64.3 ±12.9 [71.0, 5/5] | 78.5 ± 2.6 [83.2, 5/5] |
+| banking77 | selective_gated | 83.4 ± 4.3 [90.0, 5/5] | 63.1 ±11.6 [69.0, 5/5] | 77.2 ± 3.5 [81.4, 5/5] |
+
+**Certified coverage % at epsilon 2%** (mean ± 95% interval over seeds; in brackets the test-label oracle, then seeds certified)
+
+| dataset | arm | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| agent_turns | certified | 0.0 ± 0.0 [41.4, 0/5] | 0.0 ± 0.0 [22.9, 0/5] | 0.0 ± 0.0 [35.1, 0/5] |
+| agent_turns | round0 | 19.7 ±33.5 [53.5, 2/5] | 0.0 ± 0.0 [31.2, 0/5] | 0.0 ± 0.0 [40.9, 0/5] |
+| agent_turns | full | 30.2 ±51.3 [77.1, 2/5] | 42.0 ±48.0 [75.0, 3/5] | 58.5 ±40.7 [76.3, 4/5] |
+| agent_turns | full_plain | 30.8 ±34.9 [62.8, 3/5] | 35.0 ±40.1 [64.3, 3/5] | 36.3 ±42.3 [66.4, 3/5] |
+| agent_turns | selective | 65.5 ± 9.2 [73.6, 5/5] | 25.4 ±43.2 [74.3, 2/5] | 69.7 ± 3.2 [74.7, 5/5] |
+| agent_turns | selective_plain | 15.3 ±26.0 [56.7, 2/5] | 12.5 ±34.6 [58.6, 1/5] | 9.6 ±26.7 [60.8, 1/5] |
+| agent_turns | selective_gated | 64.7 ± 8.6 [72.2, 5/5] | 25.5 ±43.3 [73.9, 2/5] | 68.7 ± 3.2 [73.7, 5/5] |
+| massive | certified | 0.0 ± 0.0 [30.6, 0/5] | 0.0 ± 0.0 [4.3, 0/5] | 0.0 ± 0.0 [2.3, 0/5] |
+| massive | round0 | 0.0 ± 0.0 [29.7, 0/5] | 0.0 ± 0.0 [4.5, 0/5] | 0.0 ± 0.0 [1.9, 0/5] |
+| massive | full | 0.0 ± 0.0 [41.4, 0/5] | 2.0 ± 5.5 [22.4, 1/5] | 0.0 ± 0.0 [18.7, 0/5] |
+| massive | full_plain | 0.0 ± 0.0 [30.5, 0/5] | 0.0 ± 0.0 [14.0, 0/5] | 0.0 ± 0.0 [11.4, 0/5] |
+| massive | selective | 0.0 ± 0.0 [41.8, 0/5] | 2.0 ± 5.5 [27.0, 1/5] | 0.0 ± 0.0 [21.8, 0/5] |
+| massive | selective_plain | 0.0 ± 0.0 [32.6, 0/5] | 0.0 ± 0.0 [19.3, 0/5] | 0.0 ± 0.0 [11.6, 0/5] |
+| massive | selective_gated | 0.0 ± 0.0 [39.7, 0/5] | 2.5 ± 6.9 [25.4, 1/5] | 0.0 ± 0.0 [23.3, 0/5] |
+| clinc150 | certified | 58.8 ± 3.2 [64.9, 5/5] | 37.7 ± 7.1 [45.9, 5/5] | 48.9 ± 5.3 [59.6, 5/5] |
+| clinc150 | round0 | 58.3 ± 3.8 [65.9, 5/5] | 40.7 ± 6.9 [47.2, 5/5] | 50.2 ± 3.8 [60.6, 5/5] |
+| clinc150 | full | 61.9 ± 3.5 [68.7, 5/5] | 63.1 ± 2.9 [66.8, 5/5] | 64.0 ± 3.8 [69.7, 5/5] |
+| clinc150 | full_plain | 60.4 ± 3.0 [67.4, 5/5] | 58.6 ± 5.4 [64.0, 5/5] | 55.8 ± 4.8 [65.6, 5/5] |
+| clinc150 | selective | 60.1 ± 4.5 [67.2, 5/5] | 51.0 ± 7.1 [59.5, 5/5] | 58.3 ± 4.0 [67.1, 5/5] |
+| clinc150 | selective_plain | 58.8 ± 3.3 [66.4, 5/5] | 48.6 ± 6.6 [58.0, 5/5] | 53.7 ± 4.0 [63.4, 5/5] |
+| clinc150 | selective_gated | 60.6 ± 4.1 [67.6, 5/5] | 50.9 ± 7.8 [59.3, 5/5] | 58.8 ± 4.6 [66.8, 5/5] |
+| banking77 | certified | 34.9 ±40.0 [73.0, 3/5] | 0.0 ± 0.0 [42.3, 0/5] | 34.6 ±14.5 [59.4, 5/5] |
+| banking77 | round0 | 18.0 ±31.0 [70.8, 2/5] | 4.9 ±13.5 [40.0, 1/5] | 26.8 ±23.0 [57.0, 4/5] |
+| banking77 | full | 30.9 ±35.2 [74.4, 3/5] | 26.3 ±21.5 [54.5, 4/5] | 25.7 ±31.2 [63.2, 3/5] |
+| banking77 | full_plain | 30.9 ±35.2 [74.4, 3/5] | 26.3 ±21.5 [54.5, 4/5] | 25.7 ±31.2 [63.2, 3/5] |
+| banking77 | selective | 23.6 ±40.4 [73.6, 2/5] | 4.3 ±11.9 [45.3, 1/5] | 22.3 ±18.8 [60.9, 4/5] |
+| banking77 | selective_plain | 23.6 ±40.4 [73.6, 2/5] | 4.3 ±11.9 [45.3, 1/5] | 22.3 ±18.8 [60.9, 4/5] |
+| banking77 | selective_gated | 19.8 ±33.6 [70.9, 2/5] | 0.0 ± 0.0 [44.6, 0/5] | 14.0 ±17.4 [59.3, 3/5] |
+
+**Prose answered locally %** (open acceptance at epsilon 5%, 10 per intent)
+
+| dataset | certified | round0 | full | full_plain | selective | selective_plain | selective_gated |
+|---|---|---|---|---|---|---|---|
+| agent_turns | 0.0 ± 0.0 | 1.1 ± 2.4 | 0.0 ± 0.0 | 5.5 ± 4.7 | 0.0 ± 0.0 | 4.1 ± 4.1 | 0.0 ± 0.0 |
+| massive | 0.0 ± 0.0 | 0.0 ± 0.0 | 2.3 ± 0.6 | 2.4 ± 1.7 | 1.8 ± 0.6 | 2.5 ± 1.9 | 1.7 ± 0.6 |
+| clinc150 | 6.4 ± 1.4 | 6.4 ± 1.5 | 7.0 ± 1.9 | 12.2 ± 1.8 | 4.3 ± 0.9 | 8.5 ± 2.1 | 4.4 ± 1.0 |
+| banking77 | - | - | - | - | - | - | - |
+
+**Paired coverage differences at epsilon 5%** (points)
+
+| comparison | dataset | all per intent | 10 per intent | 30 per intent |
+|---|---|---|---|---|
+| selective − full | agent_turns | -0.4 ± 2.1 | -1.0 ± 2.6 | -0.6 ± 0.7 |
+| selective − full | massive | -0.2 ± 1.6 | -1.2 ± 3.6 | 0.7 ± 1.3 |
+| selective − full | clinc150 | -0.7 ± 1.3 | -3.8 ± 2.4 | -1.1 ± 2.1 |
+| selective − full | banking77 | 0.7 ± 1.9 | -1.7 ± 9.4 | 0.5 ± 2.5 |
+| selective − round0 | agent_turns | 23.1 ± 4.9 | 52.3 ±26.5 | 65.6 ±25.9 |
+| selective − round0 | massive | 0.8 ± 2.7 | 37.0 ± 7.8 | 45.4 ± 5.6 |
+| selective − round0 | clinc150 | 2.0 ± 1.2 | 14.1 ± 2.2 | 6.6 ± 2.2 |
+| selective − round0 | banking77 | 3.4 ± 1.6 | 9.5 ±10.0 | 4.8 ± 2.9 |
+| selective − selective_plain | agent_turns | 9.2 ± 4.0 | 15.1 ±10.1 | 22.4 ±37.9 |
+| selective − selective_plain | massive | 1.2 ± 3.8 | 7.8 ±17.0 | 15.6 ±16.5 |
+| selective − selective_plain | clinc150 | 1.0 ± 1.4 | 2.3 ± 2.1 | 3.0 ± 2.1 |
+| selective − selective_plain | banking77 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| selective_gated − selective | agent_turns | -1.7 ± 0.8 | -1.9 ± 2.0 | 0.0 ± 2.9 |
+| selective_gated − selective | massive | -1.5 ± 1.6 | 0.0 ± 1.3 | -0.4 ± 1.6 |
+| selective_gated − selective | clinc150 | -1.3 ± 0.9 | -0.4 ± 0.3 | -0.7 ± 1.6 |
+| selective_gated − selective | banking77 | -3.0 ± 0.9 | -1.2 ± 1.8 | -1.3 ± 1.8 |
+| full − full_plain | agent_turns | 5.6 ± 3.0 | 8.4 ± 8.3 | 7.8 ± 5.3 |
+| full − full_plain | massive | 1.8 ± 5.4 | 10.8 ±13.7 | 17.9 ±24.5 |
+| full − full_plain | clinc150 | 1.1 ± 1.2 | 2.9 ± 1.8 | 3.9 ± 1.8 |
+| full − full_plain | banking77 | 0.0 ± 0.0 | 0.0 ± 0.0 | 0.0 ± 0.0 |
+| full − round0 | agent_turns | 23.5 ± 4.7 | 53.3 ±26.7 | 66.2 ±26.3 |
+| full − round0 | massive | 1.0 ± 3.4 | 38.2 ± 5.4 | 44.7 ± 5.1 |
+| full − round0 | clinc150 | 2.7 ± 0.6 | 17.9 ± 2.6 | 7.7 ± 2.5 |
+| full − round0 | banking77 | 2.7 ± 1.3 | 11.2 ± 7.0 | 4.3 ± 1.6 |
+
+**Verdict** (10 per intent, epsilon 5%; 5 significant violations; 0 certificates admitting refused requests)
+
+- H1 **holds**: selective − full agent_turns -1.0, massive -1.2, clinc150 -3.8, banking77 -1.7 (within 3% on 3); selective − round0 agent_turns +52.3, massive +37.0, clinc150 +14.1, banking77 +9.5 (≥ 3% on 4).
+- H2 **holds**: selective − selective_plain agent_turns +15.1, massive +7.8, clinc150 +2.3, banking77 +0.0; ≥ 3% on 2 prose datasets (agent_turns, massive).
+- H3 **holds**: selective_gated − selective agent_turns -1.9, massive +0.0, clinc150 -0.4, banking77 -1.2.
+
 ## G2: how a module leaves upstream what it must not answer (v2, 2026-12-03)
 
 Question: which abstention source should v2 build: the Stage 2 gate, a learned ABSTAIN column, or the confidence-aware router? Pre-registered in commit `31b8dff` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2_abstention.py`. Result file: `experiments/results/g2_abstention.json`, commit `d7ea96e`, clean tree.

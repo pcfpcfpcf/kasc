@@ -4,13 +4,13 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 
 **Principle:** the router is a model the compiler generates. It predicts which module, if any, will agree with the upstream on a request, and every local answer it allows has a certified error rate.
 
-**Where the bets stand (2026-12-03, after R1, G1a, R1b and G2; research/RESEARCH_LOG.md):**
+**Where the bets stand (2026-12-03, after R1, G1a, R1b, G2 and G2b; research/RESEARCH_LOG.md):**
 - *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
 - *Bet 2 (certified thresholds):* holds. Over 1,100 certificates across four experiments, one significantly violated, as chance predicts.
 - *Bet 3 (perception and policy):* untested (G1b, G3–G5).
 - *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
 
-The principle that survives: one module per route, recompiled as traffic grows, answering only above a certified threshold.
+The principle that survives: one module per route, answering only above a certified threshold, and recompiled on the replies to what it declines (prose replies teach its ABSTAIN column; G2b).
 
 ## Summary
 
@@ -376,6 +376,16 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - **Why:** as first written, round 0 deployed at the grid's start, the tightest predicted bound, which is a strict point. It answered only 5–52% of the tune traffic, far below what a certified round 0 answers (76% on CLINC150 in G2). The selective arms would have seen many more replies than a module in service does.
   - The smoke run was read only for round 0's service shares and certificate validity, never for arm comparisons.
 
+**G2b outcome** (research/RESEARCH_LOG.md): H1–H3 confirmed.
+- Recompiling on the replies to what the module declined, plus 2% canaries, comes within 1–4 points of recompiling on every reply, and beats round 0 by 9–52 points at 10 per intent.
+- The ABSTAIN column on prose replies adds 15 points on coding-agent turns and 8 on MASSIVE.
+- A recompiled module no longer needs the gate.
+- Decisions:
+  - v2 recompiles on the traffic its module declines plus canaries;
+  - the recompiler fits ABSTAIN on prose replies;
+  - recompiled modules drop the gate.
+- Open: certifying in service, where replies to answered requests arrive only through canaries.
+
 | R2 | *Dropped after G2 (router shelved).* Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | *Dropped after G2 (router shelved).* Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
@@ -388,7 +398,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b (recompiling on the traffic a module sees in service; pre-registered above). Then G1b.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Next: certifying in service (3.4; to be pre-registered), then G1b.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
@@ -402,7 +412,8 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - `kasc.receipt.certificate`: ε, δ, n_certify, disagreements, λ, certified coverage with its interval, the slice table, and the upstream model id that labelled the data.
 - `kasc.abi.imports`: the perception modules (by sha256) folded in at compile time. The runtime still sees one network.
 - **Trace:** each canary's sampling probability, and a HIT ledger without message text (3.4).
-- **`src/router.rs`:** Stage 0, then the route's module, answering above its certified threshold instead of `decide_min`. The Stage 2 gate stays (G2). With the router shelved, no router role or router module is needed.
+- **`src/router.rs`:** Stage 0, then the route's module, answering above its certified threshold instead of `decide_min`. The Stage 2 gate stays on a route's first module (G2) and is dropped once the module is recompiled (G2b). With the router shelved, no router role or router module is needed.
+- **Compiler:** recompiles a route's module on every trace with an upstream reply (declined requests and canaries), fitting ABSTAIN on prose replies (G2b).
 
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
