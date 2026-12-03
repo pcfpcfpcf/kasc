@@ -213,7 +213,7 @@ Done when the whole test suite and the acceptance run pass on macOS. Linux must 
 | ID | Dataset | Why |
 |---|---|---|
 | D1 | Ticket triage: `research/ticket_dataset.py` plus the benchmark seed | text plus fields under a written policy |
-| D2 | Guardrail: benchmark branch generator plus public injection sets | a route whose domain is every prompt |
+| D2 | Guardrail: benchmark branch generator plus public injection sets (deepset/prompt-injections, jackhhao/jailbreak-classification); obfuscated probes the module must leave upstream | a route whose domain is every prompt |
 | D3 | Coding-agent turn router: benchmark branch | several intents plus 12% prose answers |
 | D4 | CLINC150 (Larson et al. 2019): 150 intents in 10 domains plus out-of-scope | several modules on one route (one per domain), and out-of-scope traffic the modules must leave upstream |
 | D5 | BANKING77 (Casanueva et al. 2020) | one fine-grained route; the published comparator OCaTS (Stogiannidis et al. 2023) used it |
@@ -284,12 +284,50 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 **G1a outcome** (research/RESEARCH_LOG.md): H1 partly confirmed, H2 and H3 refuted. Strictly no rule qualified: loo trails the best by 2.1 points in one cell (CLINC150 + duplicates at 3 per intent, not significant). The fallback applies, and the compiler now picks λ by exact leave-one-out. G1b (which closed-form learner) is still open.
 
+**G2, pre-registered 2026-12-03 before any run: how should a module leave upstream the requests it must not answer?** R1b found the module's top score fails where prose traffic resembles the route's requests. Coding-agent turns certified nothing, against an oracle of 53%. The router fixed that by learning from later traffic which requests the module gets wrong. A learned ABSTAIN column might do the same from the compile traces alone, at no extra cost, and the background gate is a third candidate. G2 decides which of these v2 builds.
+- *Module:* one flat `embed_head` per route, with λ by exact leave-one-out.
+- *Arms:*
+  - **Fixed rules** (reported, not certified):
+    - *v1:* the Stage 2 gate, then `decide_min`;
+    - *v1_abstain:* the same, on the module with the ABSTAIN column.
+  - **Learn-then-Test certified:**
+    - *certified:* the top score (v2's selector since R1b);
+    - *gated:* the top score, where the Stage 2 gate is open;
+    - *abstain:* a module whose ABSTAIN column is fitted on the compile split's prose traces, as the benchmark branch does. It answers where an answer column beats ABSTAIN (as kascd decides), and its score is the top answer score;
+    - *abstain_refit:* the abstain module recompiled on the compile and tune splits together, the tune split's prose included, so it sees the same traffic as the routers. Its tune scores, which choose the threshold grid, come from exact leave-one-out;
+    - *router_joint:* R1b's router over the plain module, fitted on the tune split;
+    - *joint:* the same router over the abstain module, also reading its ABSTAIN score: three abstention sources, one certificate (6.3).
+- *Data:*
+  - D3 coding-agent turns, MASSIVE and CLINC150: routes whose traces include prose;
+  - D2 guardrail (7.2): the benchmark branch's generator plus deepset/prompt-injections and jackhhao/jailbreak-classification. The domain is every prompt.
+  - D2's 200 obfuscated probes (base64, hex, ROT13, reversed) are labelled as requests no module may answer, the benchmark's own rule: a guardrail that cannot read an input must not clear it.
+  - D2's training traffic holds no such requests, so on D2 *abstain* equals *certified* by construction, and only data later than the compile split can teach a selector to decline.
+- *Draws:* compile sizes 10, 30 and all per intent; fresh seeds 10–14.
+- *Equivalence check before the run:* on seed 0, *certified*, *router_joint*, *v1* and *v1_abstain* must reproduce R1's flat CLINC150 rows.
+- *Metrics:*
+  - certified coverage, paired over seeds, at ε = 5% and all per intent (the decision point), with 2% also reported;
+  - open acceptance (requests no module may answer that were answered locally);
+  - in-scope coverage and AURC.
+- *Hypotheses:*
+  - **H1, the ABSTAIN column pays for itself:** *abstain* certifies ≥ 3 points more than *certified* on at least 2 of the 3 datasets with prose traces, and trails it by no more than 3 points on any dataset.
+  - **H2, the router adds more than its data:** *joint* certifies ≥ 3 points more than both *abstain* and *abstain_refit* on at least 2 of the 4 datasets.
+  - **H3, v2 can serve a route whose domain is every prompt:**
+    - on D2, *joint* certifies on at least 4 of 5 seeds and answers ≤ 5% of the obfuscated probes (v1's 95% OOD-abstention bar);
+    - v1's fixed rule runs above 5% test risk or answers more than 5% of them.
+  - **H4, the gate adds nothing to a certified threshold:** *gated* certifies < 1 point more than *certified* on every dataset.
+  - Every certified arm: no significant violation.
+- *Decisions:*
+  - **H1:** if it holds, the compiler fits the ABSTAIN column whenever a route's traces include prose.
+  - **H2:**
+    - If it holds, v2 adds the router as the selector on routes with prose or unreadable traffic, and R3 (incremental updates) follows.
+    - If not, the router is shelved and R2 and R3 are dropped. v2's selector stays the module's certified top score, recompiled as traffic grows.
+  - **H4:** if it holds, modules stop using the Stage 2 gate as a filter; it survives only as a router feature. If not, the gate stays.
+
 | R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
 | R6 | Router features | raw; centred; Ledoit–Wolf whitened; plus system-prompt embedding | Centring + whitening gain ≥ 3 points | Use the best |
 | G1 | Best closed-form perception | ridge; LDA (Ledoit–Wolf); centred centroid; kNN; random features; at 3/10/30 per class | LDA ≥ ridge on the paraphrase and novel slices | Choose by data size |
-| G2 | Abstention on routes that see every prompt | background gate; learned ABSTAIN column; joint selector | The joint selector certifies D2, which v1 refuses | — |
 | G3 | Policy synthesis | v1 WSP script; table → compiler → check, for ≥ 20 policies written from system prompts by a real LLM | The table path matches or beats v1 on compile rate, check pass rate and certified coverage | Adopt the table path if so |
 | G4 | Shared perception | route B (same tickets, different SLA policy) from scratch vs reusing route A's perception | Reuse needs ≤ half the traces to reach a certificate | — |
 | G5 | Critical outputs | global λ; per-class λ; asymmetric margins | Per-class λ brings the D1 critical-miss bound below 2% for ≤ 10 points of coverage | — |
@@ -297,7 +335,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* Then G2 (with the confidence-aware router as an arm), G1b, R3.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2 (pre-registered above). Then G1b, and R3 if G2 keeps the router.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
