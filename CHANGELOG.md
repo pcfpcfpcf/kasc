@@ -7,7 +7,7 @@ Newest first. Versions follow the `version` in Cargo.toml.
 ### Added
 - macOS: ONNX Runtime fetched per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64), `libonnxruntime.dylib` discovery, and a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests.
 - `requirements.txt`, pinned for Python 3.10–3.13. `scripts/setup.sh` creates `.venv` and installs it.
-- `experiments/`: the offline v2 bench (pinned public datasets, an embedding cache, closed-form ridge pinned to the compiler's, Clopper–Pearson and Learn-then-Test certification) and experiment R1, the router and structure factorial (docs/V2_PROPOSAL.md section 7).
+- `experiments/`: the offline v2 bench (pinned public datasets, an embedding cache, closed-form ridge pinned to the compiler's, Clopper–Pearson and Learn-then-Test certification) experiment R1, the router and structure factorial, and G1a, the lambda rule for the compiler's ridge heads (docs/V2_PROPOSAL.md section 7).
 
 ### Changed
 - `[compiler] python` defaults to empty: the repository's `.venv/bin/python3`, else `python3` (was `python3`).
