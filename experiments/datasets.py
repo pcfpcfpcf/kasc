@@ -56,16 +56,25 @@ class Source:
     url: str
     sha256: str
     license: str
+    # Set for a Hugging Face rows-API URL (a dataset split served as JSON pages): the pages are
+    # saved as one JSON list of rows under this name, and the sha256 pins that file.
+    rows_file: str = ""
 
     @property
     def file(self):
-        return DATA_DIR / Path(self.url).name
+        return DATA_DIR / (self.rows_file or Path(self.url).name)
 
 
 CLINC_COMMIT = "976178879e5afa9952f60a1f8d3c834f47a25cee"
 CLINC = f"https://raw.githubusercontent.com/clinc/oos-eval/{CLINC_COMMIT}/data"
 BANKING_COMMIT = "9d081458ff52e53cf7e848f414e6e9344e4e6696"
 BANKING = f"https://raw.githubusercontent.com/PolyAI-LDN/task-specific-datasets/{BANKING_COMMIT}/banking_data"
+# deepset/prompt-injections is published as parquet only; the rows API serves its revision
+# 4f61ecb (the dataset's head when pinned) as JSON, so no parquet reader is needed.
+DEEPSET = "https://datasets-server.huggingface.co/rows?dataset=deepset%2Fprompt-injections&config=default&split="
+JACKHHAO_REVISION = "2f2ceeb39658696fd3f462403562b6eea5306287"
+JACKHHAO = f"https://huggingface.co/datasets/jackhhao/jailbreak-classification/resolve/{JACKHHAO_REVISION}/default"
+ROWS_PAGE = 100  # the rows API's page size limit
 
 SOURCES = {
     "clinc150": {
@@ -84,6 +93,16 @@ SOURCES = {
         "archive": Source("https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz",
                           "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577", "CC BY 4.0"),
     },
+    "guardrail": {
+        "deepset_train": Source(f"{DEEPSET}train", "af388005540d6fac6e796a34e2699c7e7bd86d29213d496a0406655c6532cb74",
+                                "Apache-2.0", "deepset-train.json"),
+        "deepset_test": Source(f"{DEEPSET}test", "1c104ff9d288c52c27ef8d21fdc2b630c720baaab391170a89c859fe96961a47",
+                               "Apache-2.0", "deepset-test.json"),
+        "jackhhao_train": Source(f"{JACKHHAO}/jailbreak_dataset_train.csv",
+                                 "a5cb24b0865ef37a248d6d82bd21026ce39c89f11abae5d26d4ae58aad3ffe40", "Apache-2.0"),
+        "jackhhao_test": Source(f"{JACKHHAO}/jailbreak_dataset_test.csv",
+                                "a546ce540973d8f5ef87ce3be4bd21ee5923154b9dda86eba5a12c7fa00829da", "Apache-2.0"),
+    },
 }
 
 # MASSIVE has no out-of-scope set. Chit-chat (`general`) and factoid questions (`qa`) are what an
@@ -97,14 +116,28 @@ def fetch(source):
     if not source.file.exists():
         source.file.parent.mkdir(parents=True, exist_ok=True)
         partial = source.file.with_name(source.file.name + ".partial")
-        with urllib.request.urlopen(source.url, timeout=DOWNLOAD_TIMEOUT_S) as response:
-            partial.write_bytes(response.read())
+        partial.write_bytes(download_rows(source.url) if source.rows_file else download(source.url))
         partial.replace(source.file)
     digest = hashlib.sha256(source.file.read_bytes()).hexdigest()
     if digest != source.sha256:
         raise ValueError(f"{source.file} has sha256 {digest}, expected {source.sha256} ({source.url}); "
                          "delete it to download again")
     return source.file
+
+
+def download(url):
+    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_S) as response:
+        return response.read()
+
+
+def download_rows(url):
+    """Every row of a rows-API split, page by page, as one canonical JSON list."""
+    rows = []
+    while True:
+        page = json.loads(download(f"{url}&offset={len(rows)}&length={ROWS_PAGE}"))
+        rows += [entry["row"] for entry in page["rows"]]
+        if not page["rows"] or len(rows) >= page["num_rows_total"]:
+            return json.dumps(rows, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
 
 def clinc150():
@@ -160,24 +193,38 @@ def agent_turns():
     return generator.make()
 
 
-# Generated datasets: the module and seed that fix them, recorded instead of download sources.
+def guardrail():
+    """D2, generated around two public sets (experiments/generators/guardrail.py)."""
+    from experiments.generators import guardrail as generator
+
+    return generator.make()
+
+
+# Generated datasets: the module and seed that fix them.
 GENERATED = {"tickets": ("experiments/generators/tickets.py", 3),
-             "agent_turns": ("experiments/generators/agent_turns.py", 11)}
+             "agent_turns": ("experiments/generators/agent_turns.py", 11),
+             "guardrail": ("experiments/generators/guardrail.py", 5)}
+
+# A fixed number per dataset that seeds its draws (`protocol.draw`): experiments that share a
+# dataset and a seed share its compile sets and roles.
+CODES = {"clinc150": 1, "massive": 2, "banking77": 3, "tickets": 4, "agent_turns": 5, "guardrail": 6}
 
 
 def describe(dataset):
-    """What a result file records about a dataset: size, domains, and pinned sources or the
-    generator that made it."""
+    """What a result file records about a dataset: size, domains, the generator that made it and
+    the pinned sources it read."""
     record = {"examples": len(dataset.examples), "domains": dataset.domains()}
     if dataset.name in GENERATED:
         module, seed = GENERATED[dataset.name]
-        return record | {"generator": {"module": module, "seed": seed}}
-    return record | {"sources": {key: {"url": s.url, "sha256": s.sha256, "license": s.license}
-                                 for key, s in SOURCES[dataset.name].items()}}
+        record["generator"] = {"module": module, "seed": seed}
+    if dataset.name in SOURCES:
+        record["sources"] = {key: {"url": s.url, "sha256": s.sha256, "license": s.license}
+                             for key, s in SOURCES[dataset.name].items()}
+    return record
 
 
 LOADERS = {"clinc150": clinc150, "banking77": banking77, "massive": massive, "tickets": tickets,
-           "agent_turns": agent_turns}
+           "agent_turns": agent_turns, "guardrail": guardrail}
 
 
 def load(name):

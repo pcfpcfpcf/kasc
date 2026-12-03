@@ -41,11 +41,11 @@ from experiments import datasets, report, ridge
 from experiments.modules import compile_embed_head, v1_route
 from experiments.paths import RESULTS
 from experiments.protocol import (DELTA, EPSILONS, OPEN_PER_SHOT, PRIMARY_EPSILON, ROLE_FRACTIONS, SEEDS, Proposal,
-                                  answers_of, draw, evaluate, paired, percent, prepare, print_validity, summarise)
+                                  answers_of, decided_answers, draw, evaluate, paired, percent, prepare,
+                                  print_validity, summarise)
 from experiments.routers import CorrectnessRouter, joint_features
 
 DATASETS = ("clinc150", "massive")
-DATASET_CODES = {"clinc150": 1, "massive": 2}
 SHOTS = (3, 10, 30, None)  # compile examples per intent; None: the whole training split
 STRUCTURES = ("flat", "library")
 DECISIONS = ("v1_shipped", "v1", "v1_abstain", "certified", "router", "router_joint")
@@ -86,9 +86,7 @@ def fixed(module_or_library, x):
         chosen, column = v1_route(module_or_library, x)
         return np.array([module_or_library[k].classes[c] if k >= 0 else None for k, c in zip(chosen, column)],
                         dtype=object)
-    decided = module_or_library.decide(x)
-    classes = np.array(module_or_library.classes + (None,), dtype=object)
-    return classes[decided]
+    return decided_answers(module_or_library, x)
 
 
 def library_answers(library, x):
@@ -149,7 +147,7 @@ def run_dataset(name, embedder, background_mean, seeds, shots_levels):
     for shots in shots_levels:
         for seed in range(seeds):
             started = time.perf_counter()
-            compile_idx, open_idx, split = draw(labels, splits, is_open, DATASET_CODES[name], seed, shots)
+            compile_idx, open_idx, split = draw(labels, splits, is_open, datasets.CODES[name], seed, shots)
             built = build_modules(x, labels, domains, compile_idx, open_idx, background_mean)
             arms, router_fits = proposals(built, x, labels, split)
             context = {"dataset": name, "shots": shots, "seed": seed, "compile_examples": len(compile_idx),

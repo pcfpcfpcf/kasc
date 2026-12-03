@@ -20,9 +20,14 @@ from experiments import ridge
 
 
 def joint_features(modules, x):
-    """The embedding beside every module's confidence (`Module.confidence`): what the
-    confidence-aware router reads."""
-    return np.concatenate([x] + [m.confidence(x) for m in modules], axis=1)
+    """The embedding beside every module's confidence (`Module.confidence`) and, for a module
+    with a learned ABSTAIN column, its ABSTAIN score: what the confidence-aware router reads."""
+    parts = [x]
+    for module in modules:
+        parts.append(module.confidence(x))
+        if module.fit["learned_abstain"]:
+            parts.append(module.outputs(x)[:, [module.abstain]])
+    return np.concatenate(parts, axis=1)
 
 
 @dataclass

@@ -64,6 +64,12 @@ def answers_of(module, x):
     return np.array(module.classes, dtype=object)[module.predict(x)]
 
 
+def decided_answers(module, x):
+    """kascd's own decision (`Module.decide`) as label strings: the answer, or None where the
+    module defers."""
+    return np.array(module.classes + (None,), dtype=object)[module.decide(x)]
+
+
 def outcome(answered, wrong, is_open):
     coverage, risk, n, errors = certify.selective_risk(answered, wrong)
     return {"coverage": coverage, "risk": risk, "answered": n, "errors": errors,

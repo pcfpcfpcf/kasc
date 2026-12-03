@@ -62,6 +62,30 @@ class CompiledModuleTest(unittest.TestCase):
         np.testing.assert_allclose(confidence[:, 0], module.top_score(x))
         self.assertTrue(np.all(confidence[:, 1] >= 0), "the margin over the runner-up is never negative")
 
+    def test_training_outputs_are_each_rows_output_from_a_fit_without_it(self):
+        rng = np.random.default_rng(1)
+        centres = rng.normal(size=(2, 8))
+        labels = np.repeat(np.arange(2), 10)
+        x = centres[labels] + 0.5 * rng.normal(size=(20, 8))
+        x_open = rng.normal(size=(6, 8))
+        module = compile_embed_head("toy", x, labels, ("p", "q"), np.zeros(8), x_open=x_open, training_outputs=True)
+        fit_x = np.concatenate([x, x_open])
+        targets = np.eye(3)[np.concatenate([labels, np.full(6, 2)])]
+        self.assertEqual(module.training_outputs.shape, (26, 3))
+        for row in (0, 13, 22):  # a row of each class and a prose row
+            others = np.arange(26) != row
+            weights, bias = ridge.fit(fit_x[others], targets[others], module.fit["ridge_lambda"])
+            np.testing.assert_allclose(module.training_outputs[row], np.clip(fit_x[row] @ weights + bias, 0, 1),
+                                       atol=1e-9)
+
+    def test_without_prose_the_abstain_column_of_the_training_outputs_is_zero(self):
+        rng = np.random.default_rng(2)
+        x, labels = rng.normal(size=(12, 4)), np.arange(12) % 2
+        module = compile_embed_head("toy", x, labels, ("p", "q"), np.zeros(4), training_outputs=True)
+        self.assertEqual(module.training_outputs.shape, (12, 3))
+        self.assertTrue(np.all(module.training_outputs[:, 2] == 0))
+        self.assertIsNone(compile_embed_head("toy", x, labels, ("p", "q"), np.zeros(4)).training_outputs)
+
 
 if __name__ == "__main__":
     unittest.main()

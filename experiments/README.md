@@ -14,6 +14,7 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.r1_router --markdown               # R1's tables for the research log, from that file
 .venv/bin/python -m experiments.g1_lambda                          # G1a; writes experiments/results/g1_lambda.json (--markdown as above)
 .venv/bin/python -m experiments.r1b_confirm                        # R1b; writes experiments/results/r1b_confirm.json (--markdown as above)
+.venv/bin/python -m experiments.g2_abstention                      # G2; writes experiments/results/g2_abstention.json (--markdown as above)
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -24,11 +25,11 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 |---|---|
 | `paths.py` | Repository paths; the one place the compiler's scripts become importable |
 | `datasets.py` | Pinned public datasets (URL + sha256) and the generated ones, as one `Dataset` shape: text, upstream reply, domain, split |
-| `generators/` | Generated datasets ported from the benchmark branch: D1 tickets (`tickets.py`) and D3 coding-agent turns (`agent_turns.py`) |
+| `generators/` | Generated datasets ported from the benchmark branch: D1 tickets (`tickets.py`), D2 guardrail around two public injection sets (`guardrail.py`) and D3 coding-agent turns (`agent_turns.py`) |
 | `embeddings.py` | The compiler's embedder with an on-disk cache keyed by model snapshot and texts |
 | `splits.py` | Seeded, stratified compile subsamples and tune / certify / test roles |
 | `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules; the grouped lambda rule G1a tests |
-| `modules.py` | `embed_head` modules as kascd builds and serves them; v1's library routing |
+| `modules.py` | `embed_head` modules as kascd builds and serves them, optionally with a learned ABSTAIN column and leave-one-out training outputs; v1's library routing |
 | `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") and the confidence features it can read |
 | `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
 | `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity |
@@ -36,6 +37,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `r1_router.py` | R1: router and structure factorial |
 | `g1_lambda.py` | G1a: which lambda rule the compiler's ridge heads should use |
 | `r1b_confirm.py` | R1b: the confidence-aware router against the certified top score, on data R1 did not see |
+| `g2_abstention.py` | G2: how a module should leave upstream the requests it must not answer (gate, ABSTAIN column, router, joint) |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |
@@ -45,4 +47,5 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 - Hypotheses, arms and thresholds are written in the proposal before a run. Changes made after any run are dated and labelled there, and the arms they add are reported as exploratory.
 - A result file records the git commit and whether the tree was dirty. Numbers quoted in the research log come from a clean tree.
 - The certify split is used once per arm; tuning uses the tune split; every metric comes from the test split.
-- Datasets are downloaded from pinned sources and never committed: CLINC150 (CC BY 3.0), BANKING77 (CC BY 4.0), MASSIVE (CC BY 4.0).
+- Datasets are downloaded from pinned sources and never committed: CLINC150 (CC BY 3.0), BANKING77 (CC BY 4.0), MASSIVE (CC BY 4.0), deepset/prompt-injections and jackhhao/jailbreak-classification (Apache-2.0).
+- Every dataset has a fixed code (`datasets.CODES`) that seeds its draws, so experiments sharing a dataset and seed share its compile sets and roles.

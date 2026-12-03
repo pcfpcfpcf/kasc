@@ -35,8 +35,6 @@ from experiments.protocol import (DELTA, EPSILONS, ROLE_FRACTIONS, Proposal, ans
 from experiments.routers import CorrectnessRouter, joint_features
 
 CONDITIONS = ("banking77", "tickets", "agent_turns", "clinc150", "massive")
-# R1's codes for its datasets (fresh seeds keep these draws apart from R1's).
-DATASET_CODES = {"clinc150": 1, "massive": 2, "banking77": 3, "tickets": 4, "agent_turns": 5}
 SEEDS = range(5, 10)
 SHOTS = (10, 30, None)
 ARMS = ("certified", "router_joint")
@@ -71,7 +69,7 @@ def run_condition(name, embedder, background_mean):
     for shots in SHOTS:
         for seed in SEEDS:
             started = time.perf_counter()
-            compile_idx, _, split = draw(labels, splits, is_open, DATASET_CODES[name], seed, shots)
+            compile_idx, _, split = draw(labels, splits, is_open, datasets.CODES[name], seed, shots)
             classes = sorted(set(labels[compile_idx]))
             index = {c: i for i, c in enumerate(classes)}
             module = compile_embed_head("flat", x[compile_idx], np.array([index[c] for c in labels[compile_idx]]),

@@ -36,8 +36,6 @@ from experiments.protocol import (DELTA, EPSILONS, METRICS, ROLE_FRACTIONS, SEED
 # Condition -> (dataset, noisy copies per compile example).
 CONDITIONS = {"clinc150": ("clinc150", 0), "massive": ("massive", 0), "banking77": ("banking77", 0),
               "clinc150+dup": ("clinc150", 2)}
-# R1's codes for its datasets, so these draws are R1's.
-DATASET_CODES = {"clinc150": 1, "massive": 2, "banking77": 3}
 SHOTS = (3, 10, 30, None)
 RULES = {"loco": ridge.loco_penalty, "loo": ridge.loo_penalty, "grouped": ridge.grouped_penalty}
 PRIMARY_EPSILON = 0.05
@@ -70,7 +68,7 @@ def run_condition(name, embedder, background_mean, seeds):
     for shots in SHOTS:
         for seed in range(seeds):
             started = time.perf_counter()
-            compile_idx, _, split = draw(labels, splits, is_open, DATASET_CODES[dataset_name], seed, shots)
+            compile_idx, _, split = draw(labels, splits, is_open, datasets.CODES[dataset_name], seed, shots)
             fit_x, fit_labels = x[compile_idx], labels[compile_idx]
             if copies:
                 fit_x = np.concatenate([fit_x] + [x_copies[compile_idx, k] for k in range(copies)])

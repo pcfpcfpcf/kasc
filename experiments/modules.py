@@ -28,6 +28,10 @@ class Module:
     tensors: dict
     decide_min: float
     fit: dict = field(default_factory=dict)
+    # Each training row's outputs from the ridge fitted without it, clipped as served (float, not
+    # INT8; rows of `x`, then of `x_open`): honest scores for rows the module was fitted on, e.g.
+    # to choose a threshold grid. None unless `compile_embed_head` was asked for them.
+    training_outputs: np.ndarray | None = None
 
     @property
     def abstain(self):
@@ -65,13 +69,15 @@ class Module:
         return np.stack([ranked[:, -1], ranked[:, -1] - runner_up, gate], axis=1)
 
 
-def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, select_penalty=ridge.loo_penalty):
+def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, select_penalty=ridge.loo_penalty,
+                       training_outputs=False):
     """The background compiler's `embed_head` for these examples (`labels` index `classes`).
 
     With `x_open` (requests the upstream answered in prose), ABSTAIN is fitted like any other
     class instead of being a column of zeros: the benchmark branch's variant (commit cbcf509).
     `select_penalty` picks lambda: exact leave-one-out by default, as the compiler does since
-    G1a, or e.g. `ridge.loco_penalty` for v1.0.0's rule.
+    G1a, or e.g. `ridge.loco_penalty` for v1.0.0's rule. With `training_outputs`, the module
+    also carries its leave-one-out outputs on every training row (`Module.training_outputs`).
     """
     kb = compiler_module("kasc_build")
     x = np.asarray(x, dtype=np.float64)
@@ -85,15 +91,18 @@ def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, s
     targets = np.eye(columns)[fit_labels]
     penalty, fit = select_penalty(fit_x, targets, fit_labels)
     weights, bias = ridge.fit(fit_x, targets, penalty)
+    held_out = np.clip(ridge.loo_predictions(fit_x, targets, penalty), 0, 1) if training_outputs else None
     if not learned_abstain:
         weights, bias = np.concatenate([weights, np.zeros((weights.shape[0], 1))], axis=1), np.append(bias, 0.0)
+        if held_out is not None:
+            held_out = np.concatenate([held_out, np.zeros((len(held_out), 1))], axis=1)
     u, tau, gate_fit = kb.background_gate(x, background_mean)
     dim = x.shape[1]
     tensors = {"input_scale": np.ones(dim), "input_shift": np.zeros(dim), "w0": weights, "b0": bias,
                "router_centroid": kb.unit(x.mean(axis=0))[None, :], "router_u": u[None, :],
                "router_tau": np.array([tau])}
     return Module(name, tuple(classes), as_served(tensors), kb.RIDGE_DECIDE_MIN,
-                  fit | gate_fit | {"learned_abstain": learned_abstain, "examples": len(x)})
+                  fit | gate_fit | {"learned_abstain": learned_abstain, "examples": len(x)}, held_out)
 
 
 def as_served(tensors):
