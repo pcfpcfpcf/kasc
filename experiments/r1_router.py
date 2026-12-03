@@ -34,28 +34,19 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass
 
 import numpy as np
 
-from experiments import certify, datasets, report
-from experiments.embeddings import Embedder
-from experiments import ridge
+from experiments import datasets, report, ridge
 from experiments.modules import compile_embed_head, v1_route
-from experiments.paths import RESULTS, compiler_module
+from experiments.paths import RESULTS
+from experiments.protocol import (DELTA, EPSILONS, OPEN_PER_SHOT, PRIMARY_EPSILON, ROLE_FRACTIONS, SEEDS, Proposal,
+                                  answers_of, draw, evaluate, paired, percent, prepare, print_validity, summarise)
 from experiments.routers import CorrectnessRouter
-from experiments.splits import per_label, roles
 
 DATASETS = ("clinc150", "massive")
 DATASET_CODES = {"clinc150": 1, "massive": 2}
 SHOTS = (3, 10, 30, None)  # compile examples per intent; None: the whole training split
-SEEDS = 5
-EPSILONS = (0.01, 0.02, 0.05)
-PRIMARY_EPSILON = 0.02
-DELTA = 0.05
-ROLE_FRACTIONS = {"tune": 0.2, "certify": 0.4, "test": 0.4}
-# Prose examples in the compile set: this many per compile example per intent, at most all.
-OPEN_PER_SHOT = 10
 STRUCTURES = ("flat", "library")
 DECISIONS = ("v1_shipped", "v1", "v1_abstain", "certified", "router", "router_joint")
 SCORED = ("certified", "router", "router_joint")
@@ -66,31 +57,8 @@ COMPARISONS = (("flat/router", "flat/certified"), ("library/router", "library/ce
                ("library/router_joint", "flat/router_joint"), ("library/router_joint", "flat/certified"))
 
 
-@dataclass
-class Proposal:
-    """What an arm would answer on every example of a role, and (for scored arms) how sure it is.
-    `answer` is None where a fixed-threshold arm defers."""
-
-    answer: np.ndarray
-    score: np.ndarray | None
-
-
 def log(message):
     print(f"r1: {message}", file=sys.stderr, flush=True)
-
-
-def draw(labels, splits, is_open, dataset_code, seed, shots):
-    """Compile indices, prose compile indices and the tune/certify/test roles of one draw. The
-    roles depend only on the seed, so every compile size is scored on the same test set."""
-    compile_rng = np.random.default_rng([dataset_code, seed, 1, shots or 0])
-    train = np.flatnonzero((splits == "train") & ~is_open)
-    open_train = np.flatnonzero((splits == "train") & is_open)
-    compile_idx = per_label(labels, train, shots, compile_rng)
-    open_count = len(open_train) if shots is None else min(len(open_train), OPEN_PER_SHOT * shots)
-    open_idx = np.sort(compile_rng.permutation(open_train)[:open_count])
-    pool = np.flatnonzero(splits != "train")
-    split = roles(labels, pool, ROLE_FRACTIONS, np.random.default_rng([dataset_code, seed, 0]))
-    return compile_idx, open_idx, split
 
 
 def build_modules(x, labels, domains, compile_idx, open_idx, background_mean):
@@ -110,10 +78,6 @@ def build_modules(x, labels, domains, compile_idx, open_idx, background_mean):
         built["library" + suffix] = [build(domain, compile_idx[domains[compile_idx] == domain], x_open, select_penalty)
                                      for domain in sorted(set(domains[compile_idx]))]
     return built
-
-
-def answers_of(module, x):
-    return np.array(module.classes, dtype=object)[module.predict(x)]
 
 
 def fixed(module_or_library, x):
@@ -181,49 +145,6 @@ def proposals(built, x, truth, split):
     return arms, {name: router.fit for name, router in routers.items()}
 
 
-def outcome(answered, wrong, is_open):
-    coverage, risk, n, errors = certify.selective_risk(answered, wrong)
-    return {"coverage": coverage, "risk": risk, "answered": n, "errors": errors,
-            "risk_upper_95": certify.upper_bound(errors, n, DELTA),
-            "open_acceptance": float(answered[is_open].mean()) if is_open.any() else None,
-            "in_scope_coverage": float(answered[~is_open].mean())}
-
-
-def oracle_coverage(score, wrong, epsilon):
-    """The largest coverage whose test risk is <= epsilon, choosing the threshold with the test
-    labels: an upper reference for what a certificate could reach, never a result."""
-    coverage, risk = certify.risk_coverage(score, wrong)
-    ok = risk <= epsilon
-    return float(coverage[ok].max()) if ok.any() else 0.0
-
-
-def evaluate(arm, proposal, truth, is_open, split):
-    """One row per epsilon for scored arms (each with its certificate), one row for v1 arms."""
-    test, test_truth, test_open = proposal["test"], truth[split["test"]], is_open[split["test"]]
-    if test.score is None:
-        answered = np.array([a is not None for a in test.answer])
-        return [{"arm": arm, "epsilon": None, **outcome(answered, answered & (test.answer != test_truth), test_open)}]
-    certify_truth = truth[split["certify"]]
-    rows = []
-    for epsilon in EPSILONS:
-        tune = proposal["tune"]
-        grid = certify.threshold_grid(tune.score, tune.answer != truth[split["tune"]], len(split["certify"]),
-                                      epsilon, DELTA)
-        certificate = certify.learn_then_test(proposal["certify"].score,
-                                              proposal["certify"].answer != certify_truth, grid, epsilon, DELTA)
-        answered = certificate.answers(test.score)
-        wrong_if_answered = test.answer != test_truth
-        row = {"arm": arm, "epsilon": epsilon, **outcome(answered, answered & wrong_if_answered, test_open)}
-        row |= {"certified": certificate.threshold is not None,
-                "valid": row["risk"] <= epsilon if certificate.threshold is not None else None,
-                "certificate": {"threshold": certificate.threshold, "answered": certificate.answered,
-                                "errors": certificate.errors, "bound": certificate.bound},
-                "aurc": certify.aurc(test.score, wrong_if_answered),
-                "oracle_coverage": oracle_coverage(test.score, wrong_if_answered, epsilon)}
-        rows.append(row)
-    return rows
-
-
 def run_dataset(name, embedder, background_mean, seeds, shots_levels):
     dataset = datasets.load(name)
     x = embedder.embed(dataset.texts).astype(np.float64)
@@ -248,43 +169,6 @@ def run_dataset(name, embedder, background_mean, seeds, shots_levels):
     return dataset, rows
 
 
-def summarise(rows):
-    """Per (dataset, shots, arm, epsilon): means with 95% intervals over seeds, certificate
-    validity; plus paired coverage differences at the primary epsilon."""
-    keys = sorted({(r["dataset"], r["shots"] or 0, r["arm"], r["epsilon"] or 0) for r in rows})
-    summary = []
-    for dataset, shots, arm, epsilon in keys:
-        group = [r for r in rows if (r["dataset"], r["shots"] or 0, r["arm"], r["epsilon"] or 0)
-                 == (dataset, shots, arm, epsilon)]
-        entry = {"dataset": dataset, "shots": shots or None, "arm": arm, "epsilon": epsilon or None,
-                 "seeds": len(group)}
-        for metric in ("coverage", "risk", "open_acceptance", "in_scope_coverage", "aurc", "oracle_coverage"):
-            mean, half = report.mean_interval([r.get(metric) for r in group])
-            entry[metric] = {"mean": mean, "ci95": half}
-        if epsilon:
-            certified = [r for r in group if r["certified"]]
-            entry["certified_seeds"] = len(certified)
-            entry["valid_seeds"] = sum(bool(r["valid"]) for r in certified)
-        summary.append(entry)
-    paired = []
-    for dataset, shots in sorted({(r["dataset"], r["shots"] or 0) for r in rows}):
-        for better, baseline in COMPARISONS:
-            def coverage(arm):
-                return {r["seed"]: r["coverage"] for r in rows if r["dataset"] == dataset
-                        and (r["shots"] or 0) == shots and r["arm"] == arm and r["epsilon"] == PRIMARY_EPSILON}
-            a, b = coverage(better), coverage(baseline)
-            mean, half = report.mean_interval([a[s] - b[s] for s in sorted(a) if s in b])
-            paired.append({"dataset": dataset, "shots": shots or None, "arm": better, "baseline": baseline,
-                           "epsilon": PRIMARY_EPSILON, "coverage_difference": {"mean": mean, "ci95": half}})
-    return summary, paired
-
-
-def percent(stat):
-    if stat["mean"] is None:
-        return "-"
-    return f"{100 * stat['mean']:5.1f}" + (f" ±{100 * stat['ci95']:4.1f}" if stat["ci95"] is not None else "")
-
-
 def print_table(summary):
     print(f"{'dataset':9} {'shots':>5} {'arm':20} {'eps':>4} {'coverage %':>12} {'risk %':>12} "
           f"{'prose ans %':>12} {'valid':>6} {'oracle %':>9}")
@@ -298,33 +182,12 @@ def print_table(summary):
               f"{percent(e['oracle_coverage']):>9}")
 
 
-def validity(rows):
-    """Per decision and epsilon: certificates issued, those whose test risk stayed <= epsilon, and
-    significant violations (the test risk's one-sided 95% lower bound above epsilon). Test risk
-    is itself a sample, so a sound certificate near epsilon exceeds it often, but rarely
-    significantly."""
-    table = {}
-    for row in rows:
-        if row["epsilon"] is None or not row["certified"]:
-            continue
-        lower = 1.0 - certify.upper_bound(row["answered"] - row["errors"], row["answered"], DELTA)
-        entry = table.setdefault((row["arm"].split("/")[1], row["epsilon"]), [0, 0, 0])
-        entry[0] += 1
-        entry[1] += row["risk"] <= row["epsilon"]
-        entry[2] += lower > row["epsilon"]
-    return table
-
-
 def print_markdown(record, epsilons):
     """The research log's tables, generated from a result file so no number is copied by hand."""
     environment = record["environment"]
     print(f"Commit `{environment['git_commit'][:7]}`{' (dirty tree)' if environment['git_dirty'] else ''}, "
           f"{environment['platform']}, {record['protocol']['seeds']} seeds, delta {record['protocol']['delta']}.")
-    print("\n**Certificate validity** (all datasets and compile sizes)\n")
-    print("| decision | epsilon | certificates | test risk <= epsilon | significant violations |")
-    print("|---|---|---|---|---|")
-    for (decision, epsilon), (issued, held, violated) in sorted(validity(record["rows"]).items()):
-        print(f"| {decision} | {epsilon:.0%} | {issued} | {held} | {violated} |")
+    print_validity(record["rows"])
     for dataset in record["protocol"]["datasets"]:
         shots_levels = sorted({e["shots"] or 0 for e in record["summary"] if e["dataset"] == dataset})
         for epsilon in epsilons:
@@ -376,13 +239,7 @@ def main():
         print_markdown(record, [float(e) for e in args.epsilons.split(",")])
         return
     names = args.datasets.split(",")
-    # numpy's Accelerate BLAS on macOS raises divide/overflow flags inside matmul on finite data;
-    # products were checked against plain summation (max error 2e-15), and Module guards every
-    # output with an explicit finiteness check, so the flags carry no information.
-    np.seterr(divide="ignore", over="ignore", invalid="ignore")
-    embedder = Embedder()
-    kb = compiler_module("kasc_build")
-    background_mean = embedder.embed(list(kb.BACKGROUND_TEXTS)).astype(np.float64).mean(axis=0)
+    embedder, background_mean = prepare()
     record = {"experiment": "r1_router", "environment": report.environment(embedder.model_dir.name),
               "protocol": {"datasets": names, "shots": list(SHOTS), "seeds": args.seeds, "epsilons": list(EPSILONS),
                            "primary_epsilon": PRIMARY_EPSILON, "delta": DELTA, "roles": ROLE_FRACTIONS,
@@ -393,11 +250,9 @@ def main():
               "datasets": {}, "rows": []}
     for name in names:
         dataset, rows = run_dataset(name, embedder, background_mean, args.seeds, SHOTS)
-        record["datasets"][name] = {"examples": len(dataset.examples), "domains": dataset.domains(),
-                                    "sources": {k: {"url": s.url, "sha256": s.sha256, "license": s.license}
-                                                for k, s in datasets.SOURCES[name].items()}}
+        record["datasets"][name] = datasets.describe(dataset)
         record["rows"] += rows
-    record["summary"], record["paired"] = summarise(record["rows"])
+    record["summary"], record["paired"] = summarise(record["rows"]), paired(record["rows"], COMPARISONS)
     path = report.write(args.out, record)
     print_table(record["summary"])
     log(f"wrote {path}")

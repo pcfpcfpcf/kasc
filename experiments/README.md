@@ -28,6 +28,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `modules.py` | `embed_head` modules as kascd builds and serves them; v1's library routing |
 | `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") |
 | `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
+| `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity |
 | `report.py` | Run records: environment, intervals across seeds, result files |
 | `r1_router.py` | R1: router and structure factorial |
 | `tests/` | Unit tests for all of the above |

@@ -149,6 +149,13 @@ def massive():
 LOADERS = {"clinc150": clinc150, "banking77": banking77, "massive": massive}
 
 
+def describe(dataset):
+    """What a result file records about a dataset: size, domains and pinned sources."""
+    return {"examples": len(dataset.examples), "domains": dataset.domains(),
+            "sources": {key: {"url": s.url, "sha256": s.sha256, "license": s.license}
+                        for key, s in SOURCES[dataset.name].items()}}
+
+
 def load(name):
     if name not in LOADERS:
         raise ValueError(f"unknown dataset {name!r}; expected one of {', '.join(LOADERS)}")
