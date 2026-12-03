@@ -27,8 +27,10 @@ def pick(rng, pool):
 
 
 def fill(rng, template, pools):
-    """Fills every {slot} in `template` from `pools[slot]`."""
-    slots = {name for _, name, _, _ in string.Formatter().parse(template) if name}
+    """Fills every {slot} in `template` from `pools[slot]`, drawing in the order the slots first
+    appear. (A set of slot names would draw in an order that varies with Python's per-process
+    string hashing, so the same seed would give different data in every process.)"""
+    slots = dict.fromkeys(name for _, name, _, _ in string.Formatter().parse(template) if name)
     return template.format(**{slot: pick(rng, pools[slot]) for slot in slots})
 
 
