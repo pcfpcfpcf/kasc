@@ -42,7 +42,7 @@ from experiments.modules import compile_embed_head, v1_route
 from experiments.paths import RESULTS
 from experiments.protocol import (DELTA, EPSILONS, OPEN_PER_SHOT, PRIMARY_EPSILON, ROLE_FRACTIONS, SEEDS, Proposal,
                                   answers_of, draw, evaluate, paired, percent, prepare, print_validity, summarise)
-from experiments.routers import CorrectnessRouter
+from experiments.routers import CorrectnessRouter, joint_features
 
 DATASETS = ("clinc150", "massive")
 DATASET_CODES = {"clinc150": 1, "massive": 2}
@@ -94,11 +94,6 @@ def fixed(module_or_library, x):
 def library_answers(library, x):
     """Every module's forced answer and top score, as (n, K) arrays."""
     return (np.stack([answers_of(m, x) for m in library], axis=1), np.stack([m.top_score(x) for m in library], axis=1))
-
-
-def joint_features(modules, x):
-    """The embedding beside every module's confidence (`Module.confidence`)."""
-    return np.concatenate([x] + [m.confidence(x) for m in modules], axis=1)
 
 
 def proposals(built, x, truth, split):

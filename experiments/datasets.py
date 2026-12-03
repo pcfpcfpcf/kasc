@@ -146,14 +146,38 @@ def massive():
     return Dataset("massive", examples)
 
 
-LOADERS = {"clinc150": clinc150, "banking77": banking77, "massive": massive}
+def tickets():
+    """D1, generated (experiments/generators/tickets.py)."""
+    from experiments.generators import tickets as generator
+
+    return generator.make()
+
+
+def agent_turns():
+    """D3, generated (experiments/generators/agent_turns.py)."""
+    from experiments.generators import agent_turns as generator
+
+    return generator.make()
+
+
+# Generated datasets: the module and seed that fix them, recorded instead of download sources.
+GENERATED = {"tickets": ("experiments/generators/tickets.py", 3),
+             "agent_turns": ("experiments/generators/agent_turns.py", 11)}
 
 
 def describe(dataset):
-    """What a result file records about a dataset: size, domains and pinned sources."""
-    return {"examples": len(dataset.examples), "domains": dataset.domains(),
-            "sources": {key: {"url": s.url, "sha256": s.sha256, "license": s.license}
-                        for key, s in SOURCES[dataset.name].items()}}
+    """What a result file records about a dataset: size, domains, and pinned sources or the
+    generator that made it."""
+    record = {"examples": len(dataset.examples), "domains": dataset.domains()}
+    if dataset.name in GENERATED:
+        module, seed = GENERATED[dataset.name]
+        return record | {"generator": {"module": module, "seed": seed}}
+    return record | {"sources": {key: {"url": s.url, "sha256": s.sha256, "license": s.license}
+                                 for key, s in SOURCES[dataset.name].items()}}
+
+
+LOADERS = {"clinc150": clinc150, "banking77": banking77, "massive": massive, "tickets": tickets,
+           "agent_turns": agent_turns}
 
 
 def load(name):

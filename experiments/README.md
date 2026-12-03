@@ -13,6 +13,7 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.r1_router                          # R1; writes experiments/results/r1_router.json
 .venv/bin/python -m experiments.r1_router --markdown               # R1's tables for the research log, from that file
 .venv/bin/python -m experiments.g1_lambda                          # G1a; writes experiments/results/g1_lambda.json (--markdown as above)
+.venv/bin/python -m experiments.r1b_confirm                        # R1b; writes experiments/results/r1b_confirm.json (--markdown as above)
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -22,17 +23,19 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | Path | Responsibility |
 |---|---|
 | `paths.py` | Repository paths; the one place the compiler's scripts become importable |
-| `datasets.py` | Pinned public datasets (URL + sha256) as one `Dataset` shape: text, upstream reply, domain, split |
+| `datasets.py` | Pinned public datasets (URL + sha256) and the generated ones, as one `Dataset` shape: text, upstream reply, domain, split |
+| `generators/` | Generated datasets ported from the benchmark branch: D1 tickets (`tickets.py`) and D3 coding-agent turns (`agent_turns.py`) |
 | `embeddings.py` | The compiler's embedder with an on-disk cache keyed by model snapshot and texts |
 | `splits.py` | Seeded, stratified compile subsamples and tune / certify / test roles |
 | `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules; the grouped lambda rule G1a tests |
 | `modules.py` | `embed_head` modules as kascd builds and serves them; v1's library routing |
-| `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") |
+| `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") and the confidence features it can read |
 | `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
 | `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity |
 | `report.py` | Run records: environment, intervals across seeds, result files |
 | `r1_router.py` | R1: router and structure factorial |
 | `g1_lambda.py` | G1a: which lambda rule the compiler's ridge heads should use |
+| `r1b_confirm.py` | R1b: the confidence-aware router against the certified top score, on data R1 did not see |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |

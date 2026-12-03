@@ -19,6 +19,12 @@ import numpy as np
 from experiments import ridge
 
 
+def joint_features(modules, x):
+    """The embedding beside every module's confidence (`Module.confidence`): what the
+    confidence-aware router reads."""
+    return np.concatenate([x] + [m.confidence(x) for m in modules], axis=1)
+
+
 @dataclass
 class CorrectnessRouter:
     weights: np.ndarray
