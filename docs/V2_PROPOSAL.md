@@ -272,7 +272,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *Hypothesis:* router_joint certifies ≥ 3 points more coverage than certified at ε = 5% on at least 4 of the 5 datasets (all-data compile size), with no significant violation.
 - *Decision:* if it holds, the confidence-aware router becomes v2's selector; otherwise the certified top score does.
 
-**R1b outcome** (research/RESEARCH_LOG.md): the hypothesis does not hold (gain ≥ 3 points on 2 of 5 datasets), so **the certified top score is v2's selector**. The router never lost and gained up to 68 points where prose traffic resembles the route's requests, so it is carried into G2 as an arm.
+**R1b outcome** (research/RESEARCH_LOG.md): the hypothesis does not hold (gain ≥ 3 points on 2 of 5 datasets), so **the certified top score is v2's selector**. The router never lost and gained up to 57 points (68 in the first run, before a data-ordering fix) where prose traffic resembles the route's requests, so it is carried into G2 as an arm.
 
 **G1a, pre-registered 2026-12-03 before any run: which λ rule should the compiler use?** R1 found that v1's rule collapses on routes with many intents. The research log found plain leave-one-out optimistic when traces repeat near-duplicates. A rule has to survive both.
 - *Arms:* the λ rule of a flat `embed_head`, scored by its certified top score.
