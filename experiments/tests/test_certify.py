@@ -81,6 +81,22 @@ class LearnThenTestTest(unittest.TestCase):
         self.assertLess(grid[0], 0.15, "and as lenient as that allows")
         self.assertAlmostEqual(grid[-1], tune_scores.min())
 
+    def test_the_predicted_threshold_walks_on_while_the_tune_split_predicts_a_pass(self):
+        # As above, with epsilon 5%: some errors are affordable, so the walk passes the grid's
+        # start (just above every error) and stops where the predicted bound reaches 5%.
+        tune_scores = np.linspace(0, 1, 500)
+        tune_losses = tune_scores < 0.1
+        threshold = certify.predicted_threshold(tune_scores, tune_losses, 1000, 0.05, 0.05)
+        start = certify.threshold_grid(tune_scores, tune_losses, 1000, 0.05, 0.05)[0]
+        self.assertLess(threshold, start)
+        self.assertGreater(threshold, 0.03, "it stops before the errors dominate")
+        answered = tune_scores >= threshold
+        self.assertLessEqual(tune_losses[answered].mean(), 0.05)
+
+    def test_no_threshold_is_predicted_when_every_answer_is_wrong(self):
+        tune_scores = np.linspace(0, 1, 500)
+        self.assertIsNone(certify.predicted_threshold(tune_scores, np.ones(500, dtype=bool), 1000, 0.05, 0.05))
+
     def test_the_grid_never_starts_stricter_than_a_certificate_allows(self):
         tune_scores = np.random.default_rng(0).random(500)
         grid = certify.threshold_grid(tune_scores, np.zeros(500, dtype=bool), 1000, 0.02, 0.05)

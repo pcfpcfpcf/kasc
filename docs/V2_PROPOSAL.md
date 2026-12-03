@@ -371,6 +371,10 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - **H1:** if it holds, v2 recompiles on the traffic its module declines plus canaries, and needs no other labels. If not, recompiling needs a labelled random sample per route (a higher canary rate), sized from G2b's data.
   - **H2:** if it holds, the recompiler fits ABSTAIN on prose replies; otherwise it drops them.
   - **H3:** if it holds, a recompiled module drops the gate; otherwise the gate stays.
+- *Amendment 1 (2026-12-03), after the seed-0 smoke run and before the run:*
+  - **Change:** round 0 now deploys at the threshold Learn-then-Test would likely certify, predicted from the tune split. That is the walk from the grid's start toward lenient thresholds, continued while the tune counts predict a bound ≤ ε.
+  - **Why:** as first written, round 0 deployed at the grid's start, the tightest predicted bound, which is a strict point. It answered only 5–52% of the tune traffic, far below what a certified round 0 answers (76% on CLINC150 in G2). The selective arms would have seen many more replies than a module in service does.
+  - The smoke run was read only for round 0's service shares and certificate validity, never for arm comparisons.
 
 | R2 | *Dropped after G2 (router shelved).* Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | *Dropped after G2 (router shelved).* Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |

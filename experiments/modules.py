@@ -105,6 +105,29 @@ def compile_embed_head(name, x, labels, classes, background_mean, x_open=None, s
                   fit | gate_fit | {"learned_abstain": learned_abstain, "examples": len(x)}, held_out)
 
 
+def compile_rows(name, x, labels, rows, prose_rows, background_mean, training_outputs=False):
+    """`compile_embed_head` on rows of a dataset (`x`, reply `labels`): `rows` answer with their
+    labels, and `prose_rows` (requests the upstream answered in prose), if any, fit the ABSTAIN
+    column. Leave-one-out training outputs, when asked for, follow `rows` then `prose_rows`."""
+    classes = sorted(set(labels[rows]))
+    index = {c: i for i, c in enumerate(classes)}
+    targets = np.array([index[c] for c in labels[rows]])
+    return compile_embed_head(name, x[rows], targets, classes, background_mean,
+                              x[prose_rows] if len(prose_rows) else None, training_outputs=training_outputs)
+
+
+def outputs_on(module, x, rows, fit_rows):
+    """The module's outputs on dataset `rows`: leave-one-out for rows it was fitted on
+    (`fit_rows`, in its training order), served for the others."""
+    outputs = module.outputs(x[rows])
+    position = {row: k for k, row in enumerate(fit_rows)}
+    trained = [(k, position[row]) for k, row in enumerate(rows) if row in position]
+    if trained:
+        at, fitted = zip(*trained)
+        outputs[list(at)] = module.training_outputs[list(fitted)]
+    return outputs
+
+
 def as_served(tensors):
     """The tensors after kascd's INT8 storage: written with the compiler's writer, read back
     with its reader."""

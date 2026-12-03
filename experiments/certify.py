@@ -75,20 +75,16 @@ class Certificate:
         return np.asarray(scores) >= self.threshold
 
 
-def threshold_grid(tune_scores, tune_losses, certify_size, epsilon, delta, points=GRID_POINTS):
-    """Thresholds for `learn_then_test`, chosen from the tune split only, so the certify split can
-    be tested along them.
+def predicted_bounds(tune_scores, tune_losses, certify_size, epsilon, delta, points=GRID_POINTS):
+    """Candidate thresholds from strict to lenient, each with the bound its tune errors predict
+    once scaled to a certify split of `certify_size`.
 
     Candidates run from the strictest threshold that could ever pass (one answering about
-    `min_clean_examples` of the certify split) to answering everything. The walk starts at the
-    candidate whose tune errors, scaled to the certify size, predict the tightest bound, then
-    continues towards lenient ones. Starting at the strictest candidate instead would need zero
-    errors in ~150 answers to take the first step, and fixed-sequence testing stops at the first
-    failure. Any order fixed without the certify split keeps the guarantee."""
+    `min_clean_examples` of the certify split) to answering everything."""
     tune_scores = np.asarray(tune_scores, dtype=float)
     tune_losses = np.asarray(tune_losses, dtype=bool)
     if len(tune_scores) == 0 or certify_size == 0:
-        return np.array([])
+        return np.array([]), np.array([])
     strictest = min(1.0, min_clean_examples(epsilon, delta) / certify_size)
     coverages = np.linspace(strictest, 1.0, points)
     candidates = np.unique(np.quantile(tune_scores, 1.0 - coverages))[::-1]
@@ -98,7 +94,32 @@ def threshold_grid(tune_scores, tune_losses, certify_size, epsilon, delta, point
         answered = tune_scores >= threshold
         n = max(1, round(answered.sum() * scale))
         predicted.append(upper_bound(min(n, round(tune_losses[answered].sum() * scale)), n, delta))
-    return candidates[int(np.argmin(predicted)):]
+    return candidates, np.array(predicted)
+
+
+def threshold_grid(tune_scores, tune_losses, certify_size, epsilon, delta, points=GRID_POINTS):
+    """Thresholds for `learn_then_test`, chosen from the tune split only, so the certify split can
+    be tested along them.
+
+    The walk starts at the candidate of `predicted_bounds` with the tightest predicted bound,
+    then continues towards lenient ones. Starting at the strictest candidate instead would need
+    zero errors in ~150 answers to take the first step, and fixed-sequence testing stops at the
+    first failure. Any order fixed without the certify split keeps the guarantee."""
+    candidates, predicted = predicted_bounds(tune_scores, tune_losses, certify_size, epsilon, delta, points)
+    return candidates[int(np.argmin(predicted)):] if len(candidates) else candidates
+
+
+def predicted_threshold(tune_scores, tune_losses, certify_size, epsilon, delta, points=GRID_POINTS):
+    """The threshold Learn-then-Test would likely certify, predicted from the tune split alone:
+    `threshold_grid`'s walk, taken on the bounds the tune counts predict. None when even the
+    walk's first step is predicted to fail."""
+    candidates, predicted = predicted_bounds(tune_scores, tune_losses, certify_size, epsilon, delta, points)
+    if len(candidates) == 0 or predicted.min() > epsilon:
+        return None
+    passing = int(np.argmin(predicted))
+    while passing + 1 < len(candidates) and predicted[passing + 1] <= epsilon:
+        passing += 1
+    return float(candidates[passing])
 
 
 def learn_then_test(scores, losses, grid, epsilon, delta):

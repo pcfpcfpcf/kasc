@@ -31,7 +31,8 @@ from experiments import datasets, report
 from experiments.modules import compile_embed_head
 from experiments.paths import RESULTS
 from experiments.protocol import (DELTA, EPSILONS, ROLE_FRACTIONS, Proposal, answers_of, draw, evaluate, paired,
-                                  percent, prepare, print_validity, summarise, validity)
+                                  percent, prepare, print_coverage_tables, print_validity, shots_columns, summarise,
+                                  validity)
 from experiments.routers import CorrectnessRouter, joint_features
 
 CONDITIONS = ("banking77", "tickets", "agent_turns", "clinc150", "massive")
@@ -103,23 +104,8 @@ def print_markdown(record):
     print(f"Commit `{environment['git_commit'][:7]}`{' (dirty tree)' if environment['git_dirty'] else ''}, "
           f"{environment['platform']}, seeds {record['protocol']['seeds']}, delta {record['protocol']['delta']}.")
     print_validity(record["rows"])
-    summary = record["summary"]
-    shots_levels = sorted({e["shots"] or 0 for e in summary})
-    header = " | ".join(f"{s or 'all'} per intent" for s in shots_levels)
-    for epsilon in (DECISION_EPSILON, 0.02):
-        print(f"\n**Certified coverage % at epsilon {epsilon:.0%}** (mean ± 95% interval over seeds; in brackets the "
-              f"test-label oracle, then seeds certified)\n")
-        print(f"| dataset | arm | {header} |")
-        print("|---|---|" + "---|" * len(shots_levels))
-        for name in record["protocol"]["conditions"]:
-            for arm in ARMS:
-                cells = []
-                for shots in shots_levels:
-                    e = next(e for e in summary if (e["dataset"], e["shots"] or 0, e["arm"], e["epsilon"])
-                             == (name, shots, arm, epsilon))
-                    cells.append(f"{percent(e['coverage']).strip()} [{100 * e['oracle_coverage']['mean']:.1f}, "
-                                 f"{e['certified_seeds']}/{e['seeds']}]")
-                print(f"| {name} | {arm} | " + " | ".join(cells) + " |")
+    print_coverage_tables(record, ARMS, (DECISION_EPSILON, 0.02))
+    shots_levels, header = shots_columns(record["summary"])
     print(f"\n**router_joint − certified, paired, at epsilon {DECISION_EPSILON:.0%}** (points)\n")
     print(f"| dataset | {header} |")
     print("|---|" + "---|" * len(shots_levels))

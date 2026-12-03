@@ -15,6 +15,7 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.g1_lambda                          # G1a; writes experiments/results/g1_lambda.json (--markdown as above)
 .venv/bin/python -m experiments.r1b_confirm                        # R1b; writes experiments/results/r1b_confirm.json (--markdown as above)
 .venv/bin/python -m experiments.g2_abstention                      # G2; writes experiments/results/g2_abstention.json (--markdown as above)
+.venv/bin/python -m experiments.g2b_recompile                      # G2b; writes experiments/results/g2b_recompile.json (--markdown as above)
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -29,15 +30,16 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `embeddings.py` | The compiler's embedder with an on-disk cache keyed by model snapshot and texts |
 | `splits.py` | Seeded, stratified compile subsamples and tune / certify / test roles |
 | `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules; the grouped lambda rule G1a tests |
-| `modules.py` | `embed_head` modules as kascd builds and serves them, optionally with a learned ABSTAIN column and leave-one-out training outputs; v1's library routing |
+| `modules.py` | `embed_head` modules as kascd builds and serves them, optionally with a learned ABSTAIN column and leave-one-out training outputs, compiled from dataset rows; v1's library routing |
 | `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") and the confidence features it can read |
 | `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
-| `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity |
+| `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity, the shared markdown tables |
 | `report.py` | Run records: environment, intervals across seeds, result files |
 | `r1_router.py` | R1: router and structure factorial |
 | `g1_lambda.py` | G1a: which lambda rule the compiler's ridge heads should use |
 | `r1b_confirm.py` | R1b: the confidence-aware router against the certified top score, on data R1 did not see |
 | `g2_abstention.py` | G2: how a module should leave upstream the requests it must not answer (gate, ABSTAIN column, router, joint) |
+| `g2b_recompile.py` | G2b: recompiling a module on the traffic it sees in service (full or selective replies, ABSTAIN column, gate) |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |

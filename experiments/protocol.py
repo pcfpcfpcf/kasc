@@ -178,6 +178,50 @@ def percent(stat):
     return f"{100 * stat['mean']:5.1f}" + (f" ±{100 * stat['ci95']:4.1f}" if stat["ci95"] is not None else "")
 
 
+def shots_columns(summary):
+    """The compile sizes in a summary, 'all' (stored as None, sorted as 0) first, and their
+    markdown header cells."""
+    levels = sorted({e["shots"] or 0 for e in summary})
+    return levels, " | ".join(f"{s or 'all'} per intent" for s in levels)
+
+
+def summary_entry(summary, dataset, shots, arm, epsilon):
+    """One (dataset, shots, arm, epsilon) entry of `summarise`; shots 0 means 'all'."""
+    return next(e for e in summary if (e["dataset"], e["shots"] or 0, e["arm"], e["epsilon"])
+                == (dataset, shots, arm, epsilon))
+
+
+def print_coverage_tables(record, arms, epsilons):
+    """Certified coverage per dataset, arm and compile size as markdown, one table per epsilon."""
+    summary = record["summary"]
+    levels, header = shots_columns(summary)
+    for epsilon in epsilons:
+        print(f"\n**Certified coverage % at epsilon {epsilon:.0%}** (mean ± 95% interval over seeds; in brackets the "
+              f"test-label oracle, then seeds certified)\n")
+        print(f"| dataset | arm | {header} |")
+        print("|---|---|" + "---|" * len(levels))
+        for name in record["protocol"]["conditions"]:
+            for arm in arms:
+                cells = [f"{percent(e['coverage']).strip()} [{100 * e['oracle_coverage']['mean']:.1f}, "
+                         f"{e['certified_seeds']}/{e['seeds']}]"
+                         for e in (summary_entry(summary, name, shots, arm, epsilon) for shots in levels)]
+                print(f"| {name} | {arm} | " + " | ".join(cells) + " |")
+
+
+def print_paired_table(record, comparisons, epsilon):
+    """`paired` coverage differences per comparison, dataset and compile size, as markdown."""
+    levels, header = shots_columns(record["summary"])
+    print(f"\n**Paired coverage differences at epsilon {epsilon:.0%}** (points)\n")
+    print(f"| comparison | dataset | {header} |")
+    print("|---|---|" + "---|" * len(levels))
+    for arm, baseline in comparisons:
+        for name in record["protocol"]["conditions"]:
+            cells = [percent(next(p for p in record["paired"] if (p["dataset"], p["shots"] or 0, p["arm"],
+                                                                   p["baseline"]) == (name, shots, arm, baseline))
+                             ["coverage_difference"]).strip() for shots in levels]
+            print(f"| {arm} − {baseline} | {name} | " + " | ".join(cells) + " |")
+
+
 def print_validity(rows):
     """The certificate validity table (`validity`) as markdown."""
     print("\n**Certificate validity** (all datasets and compile sizes)\n")

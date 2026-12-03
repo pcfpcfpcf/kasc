@@ -35,10 +35,11 @@ import time
 import numpy as np
 
 from experiments import datasets, report
-from experiments.modules import compile_embed_head
+from experiments.modules import compile_rows, outputs_on
 from experiments.paths import RESULTS
 from experiments.protocol import (DELTA, EPSILONS, ROLE_FRACTIONS, Proposal, answers_of, decided_answers, draw,
-                                  evaluate, paired, percent, prepare, print_validity, summarise, validity)
+                                  evaluate, paired, percent, prepare, print_coverage_tables, print_paired_table,
+                                  print_validity, summarise, summary_entry, validity)
 from experiments.routers import CorrectnessRouter, joint_features
 
 CONDITIONS = ("agent_turns", "massive", "clinc150", "guardrail")
@@ -76,28 +77,17 @@ def answer_score(outputs, abstain):
     return np.where(outputs[:, abstain] > top, REFUSED, top)
 
 
-def label_index(labels, members):
-    classes = sorted(set(labels[members]))
-    index = {c: i for i, c in enumerate(classes)}
-    return classes, np.array([index[c] for c in labels[members]])
-
-
 def build(x, labels, is_open, compile_idx, open_idx, split, background_mean):
     """The plain, abstain and refit modules of one draw, the refit's leave-one-out tune-role
     outputs (rows in split["tune"] order), and both routers."""
-    def module(members, open_members, **options):
-        classes, targets = label_index(labels, members)
-        return compile_embed_head("flat", x[members], targets, classes, background_mean,
-                                  x[open_members] if len(open_members) else None, **options)
-
     tune = split["tune"]
-    tune_labelled, tune_open = tune[~is_open[tune]], tune[is_open[tune]]
-    modules = {"plain": module(compile_idx, []), "abstain": module(compile_idx, open_idx),
-               "refit": module(np.concatenate([compile_idx, tune_labelled]), np.concatenate([open_idx, tune_open]),
-                               training_outputs=True)}
-    fit_rows = np.concatenate([compile_idx, tune_labelled, open_idx, tune_open])
-    position = {row: k for k, row in enumerate(fit_rows)}
-    refit_tune_outputs = modules["refit"].training_outputs[[position[row] for row in tune]]
+    refit_rows = np.concatenate([compile_idx, tune[~is_open[tune]]])
+    refit_prose = np.concatenate([open_idx, tune[is_open[tune]]])
+    modules = {"plain": compile_rows("flat", x, labels, compile_idx, [], background_mean),
+               "abstain": compile_rows("flat", x, labels, compile_idx, open_idx, background_mean),
+               "refit": compile_rows("flat", x, labels, refit_rows, refit_prose, background_mean,
+                                     training_outputs=True)}
+    refit_tune_outputs = outputs_on(modules["refit"], x, tune, np.concatenate([refit_rows, refit_prose]))
     x_tune, truth = x[tune], labels[tune]
     routers = {name: CorrectnessRouter.train(joint_features([modules[base]], x_tune),
                                              (answers_of(modules[base], x_tune) == truth)[:, None])
@@ -196,25 +186,7 @@ def print_markdown(record):
     print(f"Commit `{environment['git_commit'][:7]}`{' (dirty tree)' if environment['git_dirty'] else ''}, "
           f"{environment['platform']}, seeds {record['protocol']['seeds']}, delta {record['protocol']['delta']}.")
     print_validity(record["rows"])
-    summary = record["summary"]
-    shots_levels = sorted({e["shots"] or 0 for e in summary})
-    header = " | ".join(f"{s or 'all'} per intent" for s in shots_levels)
-
-    def entry(name, shots, arm, epsilon):
-        return next(e for e in summary if (e["dataset"], e["shots"] or 0, e["arm"], e["epsilon"])
-                    == (name, shots, arm, epsilon))
-
-    for epsilon in (DECISION_EPSILON, 0.02):
-        print(f"\n**Certified coverage % at epsilon {epsilon:.0%}** (mean ± 95% interval over seeds; in brackets the "
-              f"test-label oracle, then seeds certified)\n")
-        print(f"| dataset | arm | {header} |")
-        print("|---|---|" + "---|" * len(shots_levels))
-        for name in record["protocol"]["conditions"]:
-            for arm in SCORED:
-                cells = [f"{percent(e['coverage']).strip()} [{100 * e['oracle_coverage']['mean']:.1f}, "
-                         f"{e['certified_seeds']}/{e['seeds']}]"
-                         for e in (entry(name, shots, arm, epsilon) for shots in shots_levels)]
-                print(f"| {name} | {arm} | " + " | ".join(cells) + " |")
+    print_coverage_tables(record, SCORED, (DECISION_EPSILON, 0.02))
     print(f"\n**Requests no module may answer, answered locally %** (open acceptance; certified arms at epsilon "
           f"{DECISION_EPSILON:.0%}, all per intent; fixed rules also show coverage / test risk %)\n")
     print("| dataset | " + " | ".join(FIXED + SCORED) + " |")
@@ -222,21 +194,13 @@ def print_markdown(record):
     for name in record["protocol"]["conditions"]:
         cells = []
         for arm in FIXED + SCORED:
-            e = entry(name, 0, arm, None if arm in FIXED else DECISION_EPSILON)
+            e = summary_entry(record["summary"], name, 0, arm, None if arm in FIXED else DECISION_EPSILON)
             cell = percent(e["open_acceptance"]).strip()
             if arm in FIXED:
                 cell += f" ({percent(e['coverage']).strip()} / {percent(e['risk']).strip()})"
             cells.append(cell)
         print(f"| {name} | " + " | ".join(cells) + " |")
-    print(f"\n**Paired coverage differences at epsilon {DECISION_EPSILON:.0%}** (points)\n")
-    print(f"| comparison | dataset | {header} |")
-    print("|---|---|" + "---|" * len(shots_levels))
-    for arm, baseline in COMPARISONS:
-        for name in record["protocol"]["conditions"]:
-            cells = [percent(next(p for p in record["paired"] if (p["dataset"], p["shots"] or 0, p["arm"],
-                                                                   p["baseline"]) == (name, shots, arm, baseline))
-                             ["coverage_difference"]).strip() for shots in shots_levels]
-            print(f"| {arm} − {baseline} | {name} | " + " | ".join(cells) + " |")
+    print_paired_table(record, COMPARISONS, DECISION_EPSILON)
     print_verdict(record["verdict"])
 
 
