@@ -110,7 +110,7 @@ A shadow module gets a router column fitted from the logs, and promotion becomes
 
 **Features.** The embedding is centred on a background mean, as in SimpleShot and relative Mahalanobis distance. Arm R6 tests Ledoit–Wolf whitening and adding the system-prompt embedding.
 
-**Model.** One-vs-all ridge from features to C, with λ chosen by leave-one-cluster-out as in v1. Column k depends only on the shared Gram matrix and column k of ΦᵀC. Therefore:
+**Model.** One-vs-all ridge from features to C, with λ by exact leave-one-out (the compiler's rule since G1a). Column k depends only on the shared Gram matrix and column k of ΦᵀC. Therefore:
 - adding module j computes one new column, and every other column stays bit-for-bit the same (a testable claim, R3);
 - archiving module j deletes its column;
 - new traces refit every column exactly in one solve. That is the n × n dual form while n < 768, as `kasc_build.solve_ridge` does today, or running sums when n ≫ 768.
@@ -280,6 +280,8 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - **H3:** grouped is within 2 points of the best rule's certified coverage at every condition and compile size where any rule certifies.
 - *Decision:* the compiler adopts the simplest rule that is within 2 points of the best everywhere (loo before grouped). If none qualifies, loo, with the failure documented.
 
+**G1a outcome** (research/RESEARCH_LOG.md): H1 partly confirmed, H2 and H3 refuted. Strictly no rule qualified: loo trails the best by 2.1 points in one cell (CLINC150 + duplicates at 3 per intent, not significant). The fallback applies, and the compiler now picks λ by exact leave-one-out. G1b (which closed-form learner) is still open.
+
 | R2 | Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
@@ -293,7 +295,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* Then G1 (v1's λ rule is broken; R1 finding 1), R1b, R3, then G2.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* Then R1b, G1b, R3, then G2.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
