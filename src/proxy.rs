@@ -644,6 +644,7 @@ fn set_kasc_headers(headers: &mut HeaderMap, routing: &Routing, latency_us: u64,
     };
     set("x-kasc-status", status_name(&routing.outcome).to_string());
     set("x-kasc-latency-us", latency_us.to_string());
+    set("x-kasc-embed-us", routing.embed_us.to_string());
     set("x-kasc-reflex-us", routing.reflex_us.to_string());
     match &routing.outcome {
         Outcome::Hit { module, .. } => set("x-kasc-module", module.clone()),

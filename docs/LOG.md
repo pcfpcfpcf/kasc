@@ -2,6 +2,36 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-06: a module that reads no embedding answers without one
+
+The previous entry left this open: a table HIT spent nearly all its time embedding a request its module never reads. kascd now skips that embedding on the fast lane.
+
+**Decisions**
+- *kascd reads off a module's weights, at load time, whether it reads the embedding.* It reads none when its Stage 2 gate (if it has one) and the embedding rows of `w0` are all zero, as a decision table's are.
+  - Rejected: a flag in `kasc.abi`. A file could set it wrongly; the weights cannot be wrong about themselves. There is no format change, and every v1 and `embed_head` module still reads the embedding.
+  - Rejected: keying on the `table` template. The runtime knows nothing of templates, and a hand-built module with zero rows gets the same speed.
+  - Not counted: an embedding column whose `input_scale` is 0. Such a module is still embedded, which is slower but never wrong.
+- *Only the fast lane skips it.* Stage 1 ranks candidates by the embedding's cosine with each centroid. A route with two modules, or with any global module, therefore still embeds the request, once per text as before.
+- *The module gets zeros in place of the embedding.* Its zero rows make the decision the same for any embedding, and a unit test checks that.
+- *`X-Kasc-Embed-Us` joins the response headers.* It is the part of the routing time spent embedding, and 0 on a table HIT.
+
+**Verified**
+- Unit tests: 68, 2 of them new. The router test fails with the skip turned off.
+- `e2e_compile.rs` asserts `X-Kasc-Embed-Us: 0` on every refund (table) HIT and a non-zero value on the policy (`embed_head`) HIT.
+- Refund HIT latency: `X-Kasc-Latency-Us`, 9 HITs per run, release build, the two builds alternated three times at load average 3.5 to 8.1.
+
+  | Build | Median, per run | All HITs |
+  |---|---|---|
+  | `d6df4fc` (embeds) | 16.3, 16.2, 15.4 ms | 14.0–28.8 ms |
+  | this change | 20, 20, 21 µs | 16–33 µs |
+
+  - The header runs from receiving the request to the end of routing; the client also pays the local HTTP round trip.
+  - In the same runs, the text modules still spend 8–62 ms per HIT embedding.
+- Every `cargo test --release` suite, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+
+**Not done**
+- *Throughput.* The target is thousands of requests per second, and nothing measures requests per second yet. A table HIT no longer queues behind the embedder's sessions, but the embedder still bounds every route that reads text.
+
 ## 2026-12-06: the compile worker asks for decision tables
 
 The first decision G3 led to (entry below) is now in kascd: the background compiler's synthesis LLM writes a decision table, and `scripts/kasc_compile_worker.py` compiles, checks and certifies it.

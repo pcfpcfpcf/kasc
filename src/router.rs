@@ -4,7 +4,9 @@
 //! request's, plus every `scope: "global"` module. Nothing else ever sees it, so a module can
 //! only answer the prompts it was compiled from.
 //!
-//! - Stage 0 (fast lane): exactly one route module and no global ones; it alone decides.
+//! - Stage 0 (fast lane): exactly one route module and no global ones; it alone decides. If
+//!   no embedding column can change its decision (a decision table), the request is not
+//!   embedded at all.
 //! - Stage 1 (semantic recall): otherwise the candidates are ranked by cosine of the request
 //!   embedding against each centroid; the top `SEMANTIC_TOP_K` go on.
 //! - Stage 2 (entry gate): each candidate's own gate and decision margin, inside `forward`.
@@ -193,7 +195,7 @@ impl Registry {
         let route_key = route_key(query.system, query.response_format);
         let mut routing =
             Routing { outcome: miss(""), route_key, stage: None, embed_us: 0, reflex_us: 0, shadow: Vec::new() };
-        let mut embeddings = Embeddings { embed, cache: HashMap::new(), spent_us: 0 };
+        let mut embeddings = Embeddings { embed, cache: HashMap::new(), blank: None, spent_us: 0 };
         routing.outcome = self.select(query, &mut embeddings, &mut routing);
         if !matches!(routing.outcome, Outcome::Hit { .. }) {
             routing.shadow = self.shadow_answers(query, &mut embeddings, &routing.route_key);
@@ -267,7 +269,8 @@ impl Registry {
     }
 
     /// The candidates whose schema the request fits, with their inputs and embeddings, ranked
-    /// and cut to `SEMANTIC_TOP_K` on Stage 1. `Err` when none fits or embedding failed.
+    /// and cut to `SEMANTIC_TOP_K` on Stage 1. `Err` when none fits or embedding failed. Stage 1
+    /// ranks by the embedding, so only the fast lane may skip it.
     fn eligible(
         &self,
         candidates: &[usize],
@@ -281,7 +284,11 @@ impl Registry {
             let module = self.modules[index].0.metadata();
             match features::extract(&module.abi.input_schema, request) {
                 Ok(input) => {
-                    let embedding = embeddings.get(&input.text)?;
+                    let embedding = if stage == Stage::FastLane && !module.reads_embedding() {
+                        embeddings.blank(module.abi.embedder.dim)
+                    } else {
+                        embeddings.get(&input.text)?
+                    };
                     eligible.push((index, input, embedding));
                 }
                 Err(reason) => {
@@ -309,6 +316,7 @@ type Eligible = (usize, ModuleInput, Arc<Vec<f32>>);
 struct Embeddings<'a> {
     embed: &'a mut dyn FnMut(&str) -> Result<Vec<f32>, EmbedError>,
     cache: HashMap<String, Arc<Vec<f32>>>,
+    blank: Option<Arc<Vec<f32>>>,
     spent_us: u64,
 }
 
@@ -322,6 +330,12 @@ impl Embeddings<'_> {
         self.spent_us += start.elapsed().as_micros() as u64;
         self.cache.insert(text.to_string(), vector.clone());
         Ok(vector)
+    }
+
+    /// Zeros in place of an embedding, for a module that reads none of it. Every mounted module
+    /// shares kascd's embedder, so one `dim` serves them all.
+    fn blank(&mut self, dim: usize) -> Arc<Vec<f32>> {
+        self.blank.get_or_insert_with(|| Arc::new(vec![0.0; dim])).clone()
     }
 }
 
@@ -357,7 +371,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kasc::tests::{scratch_dir, write_tiny_kasc_with};
+    use crate::kasc::tests::{scratch_dir, write_fields_only_tiny_kasc, write_tiny_kasc_with};
     use serde_json::json;
 
     /// Computed by research/compile_text_kasc.py: route_key(TRIAGE_SYSTEM_PROMPT).
@@ -399,10 +413,14 @@ mod tests {
             fields.as_object_mut().unwrap().extend(abi.as_object().unwrap().clone());
             write_tiny_kasc_with(&dir, name, fields);
         }
-        let (modules, failures) = load_dir(&dir, 1).unwrap();
+        mount(&dir, &specs.iter().map(|(name, _, mode)| (*name, *mode)).collect::<Vec<_>>())
+    }
+
+    /// Mounts the modules in `dir` that `modes` names, in those modes.
+    fn mount(dir: &Path, modes: &[(&str, Mode)]) -> Registry {
+        let (modules, failures) = load_dir(dir, 1).unwrap();
         assert!(failures.is_empty(), "{:?}", failures.iter().map(|f| &f.error).collect::<Vec<_>>());
-        let modes = specs.iter().map(|(name, _, mode)| (name.to_string(), *mode)).collect();
-        Registry::new(modules, &modes)
+        Registry::new(modules, &modes.iter().map(|(name, mode)| (name.to_string(), *mode)).collect())
     }
 
     /// The tiny module's "embedding" is the number written in the user text.
@@ -439,6 +457,32 @@ mod tests {
         assert_eq!(other.outcome, Outcome::Miss { reason: "no module for this route".into() });
         assert_eq!(other.stage, None);
         assert!(other.shadow.is_empty());
+    }
+
+    #[test]
+    fn the_fast_lane_does_not_embed_for_a_module_that_reads_only_fields() {
+        let dir = scratch_dir("router-fields-only");
+        for name in ["table", "second"] {
+            write_fields_only_tiny_kasc(&dir, name, json!({"route_key": tiny_route()}));
+        }
+        let meta = json!({"n": 0.8});
+        let alone = mount(&dir, &[("table", Mode::Active)]);
+        let mut never_embed = |_: &str| -> Result<Vec<f32>, EmbedError> { panic!("the request was embedded") };
+        let hit = alone.route(&query("tiny", "not a number", &meta), &mut never_embed);
+        assert_eq!(hit.stage, Some(Stage::FastLane));
+        assert!(matches!(hit.outcome, Outcome::Hit { ref answer, .. } if answer == "B"), "{hit:?}");
+        assert_eq!(hit.embed_us, 0);
+
+        // Stage 1 ranks the candidates by the request embedding, so there it is computed.
+        let shared = mount(&dir, &[("table", Mode::Active), ("second", Mode::Active)]);
+        let mut embedded = 0;
+        let routed = shared.route(&query("tiny", "0.6", &meta), &mut |text| {
+            embedded += 1;
+            embed_number(text)
+        });
+        assert_eq!(routed.stage, Some(Stage::Semantic));
+        assert!(matches!(routed.outcome, Outcome::Hit { .. }), "{routed:?}");
+        assert_eq!(embedded, 1, "one text, embedded once for both candidates");
     }
 
     #[test]

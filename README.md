@@ -42,12 +42,12 @@ A HIT bills zero tokens (`usage: 0`), so savings on a route equal its local hit 
 | Measurement | Local coverage | Agreement | Latency |
 |---|:-:|:-:|---|
 | Support-ticket triage, 500 held-out tickets ¹ | **85.0%** (15% abstain) | 93.4% | Reflex p50 **8.6 µs** · p99 26.8 µs · embedder p50 ~24 ms |
-| Self-compiled module, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **18.3–21.7 ms** end to end |
+| Self-compiled decision table, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **20–21 µs** in kascd (15.4–16.3 ms while it still embedded the request) |
 | Acceptance suite (`verify_v0_e2e.py`) ³ | 6 / 6 held-out | 100% | HIT ~20 ms vs upstream MISS 407 ms |
 
-On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. Nearly all HIT latency is the CPU embedder (bge-base); the module itself runs in microseconds.
+On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. A module that reads text spends nearly all its HIT latency in the CPU embedder (bge-base); the module itself runs in microseconds. A decision table reads no embedding, so kascd computes none for it.
 
-<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs on a shared host; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. All figures come from reproducible benchmarks and tests, not production billing.</sub>
+<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs alternated with the previous build on a shared host (load average 3.5–8.1); the latency is `X-Kasc-Latency-Us`, without the local HTTP round trip; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. All figures come from reproducible benchmarks and tests, not production billing.</sub>
 
 **Documentation:** [Architecture & Direction](docs/GENERAL_DIRECTION.md) · [v1 Design](docs/V1_DESIGN.md) · [`.kasc` Format](docs/KASC_FORMAT.md) · [Engineering Log](docs/LOG.md) · [Research](research/RESEARCH_LOG.md) · [Changelog](CHANGELOG.md)
 
@@ -254,7 +254,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 | `POST /v1/reload` | Atomic hot reload of `modules/`. Copy a file in to mount it; `rm` it to unmount. |
 | Any other path | Proxied upstream unmodified. |
 
-* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on MISS and ABSTAIN) · `X-Kasc-Id` (on HIT).
+* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Embed-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on MISS and ABSTAIN) · `X-Kasc-Id` (on HIT).
 * **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured fields a module declares in `kasc.abi.input_schema`. `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) reports how an earlier local answer worked out.
 
 ## Limits of v1.0

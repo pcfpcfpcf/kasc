@@ -5,6 +5,7 @@ Newest first. Versions follow the `version` in Cargo.toml.
 ## Unreleased (branch `v2`)
 
 ### Added
+- `X-Kasc-Embed-Us` response header: the part of `X-Kasc-Latency-Us` spent embedding the request (0 when no candidate read it).
 - macOS: ONNX Runtime fetched per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64), `libonnxruntime.dylib` discovery, and a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests (the sandbox now lives in `experiments/`, below).
 - `requirements.txt`, pinned for Python 3.10–3.13. `scripts/setup.sh` creates `.venv` and installs it.
 - `experiments/`: the offline v2 bench (pinned public datasets, an embedding cache, closed-form ridge pinned to the compiler's, Clopper–Pearson and Learn-then-Test certification) experiments R1 (router and structure), G1a (the lambda rule for the compiler's ridge heads), R1b (confirming the confidence-aware router on unseen data) G2 (abstention: gate, learned ABSTAIN column, router) and G2b (recompiling on the traffic a module sees in service), with the D2 guardrail dataset (docs/V2_PROPOSAL.md section 7). G3's bench: twenty policy routes over JSON fields, a decision-tree baseline, and the runner that asks Claude Opus 5.5 to write each module through the Message Batches API under a spending cap (`anthropic` in `requirements.txt`; the key comes from the environment or a git-ignored `.env`).
@@ -17,6 +18,7 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `kasc_build.write_kasc(..., exact=True)` stores biases and scales as FP32 (kascd already reads FP32): FP16 moves a programmed threshold by up to 1 part in 2,000.
 
 ### Changed
+- A module whose Stage 2 gate and first layer read no embedding column (a decision table) answers on the fast lane without the request being embedded; it gets zeros in their place. kascd reads this off the weights at load time, so no format change. Refund HITs in `tests/e2e_compile.rs` went from 15–16 ms to 20–21 µs (medians; docs/LOG.md). Stage 1 still embeds every request, because it ranks candidates by the embedding.
 - The background compiler's synthesis LLM writes a decision table instead of a WSP script (experiment G3). The spec is `{"template": "embed_head" | "table", "label_map", "critical_outputs", "text_field", "table"}`; `output_columns`, `input_schema` and `wsp_script` are gone. A `table` module is compiled by `scripts/kasc_table.py`, checked against the table on both sides of every threshold, and stored with FP32 scales and biases (`kasc.abi.storage` `int8_fp32`); it has no Stage 2 gate, and its receipt holds the table. A table that cannot be served exactly falls back to `embed_head`. kascd no longer writes `exact_wsp` or `hybrid` modules, and still loads them.
 - The compile worker scores candidates in float32, as kascd computes.
 - The WSP sandbox and helper (`kasc_sandbox.py`, `kasc_wsp.py`) and the sandbox tests move from `scripts/` to `experiments/`: kascd runs no generated code, and only experiment G3's script arm uses them. `cargo test` no longer runs the sandbox suite; the experiments' tests do.

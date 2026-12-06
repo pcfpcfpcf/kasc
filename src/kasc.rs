@@ -5,7 +5,7 @@
 //!
 //! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate (if any)
 //! followed by the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module
-//! is for.
+//! is for; whether it reads the request embedding at all is read off its weights.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -163,6 +163,7 @@ pub struct Kasc {
     input_shift: Vec<f32>,
     layers: Vec<Layer>,
     gate: Option<Gate>,
+    reads_embedding: bool,
 }
 
 /// Stage 2: the module answers only where `u.x - tau > 0`. A recompiled module has none; its
@@ -300,6 +301,7 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
         return Err(format_error("last layer width != kasc.abi.output_columns"));
     }
 
+    let reads_embedding = embedding_is_read(abi.embedder.dim, gate.as_ref(), &layers[0]);
     let mut tensors: Vec<TensorSummary> = st
         .tensors()
         .into_iter()
@@ -319,7 +321,16 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
         input_shift,
         layers,
         gate,
+        reads_embedding,
     })
+}
+
+/// Whether an embedding column can change a decision: through a non-zero gate weight or a
+/// non-zero row of the first layer. A decision table's are all zero, so it decides from its
+/// fields alone.
+fn embedding_is_read(dim: usize, gate: Option<&Gate>, first: &Layer) -> bool {
+    let nonzero = |values: &[f32]| values.iter().any(|&v| v != 0.0);
+    gate.is_some_and(|gate| nonzero(&gate.u[..dim])) || nonzero(&first.weights[..dim * first.cols])
 }
 
 impl Kasc {
@@ -329,6 +340,11 @@ impl Kasc {
 
     pub fn layers(&self) -> &[Layer] {
         &self.layers
+    }
+
+    /// False when no embedding column can change a decision; the router then passes zeros.
+    pub fn reads_embedding(&self) -> bool {
+        self.reads_embedding
     }
 
     /// Stage 2: `u.x - tau > 0`, or always for a module without a gate.
@@ -388,6 +404,7 @@ pub mod tests {
 
     /// A 2-input module: embedding dim 1 plus one `number` field. One INT8 layer computes
     /// [A, B, ABSTAIN] = [x0 - 0.3, x1, 0]; the gate opens when the embedding x0 exceeds 0.5.
+    /// `EMBEDDING_ROW` is w0's row for x0, in INT8.
     pub fn write_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
         write_tiny_kasc_with(dir, name, json!({}))
     }
@@ -403,21 +420,33 @@ pub mod tests {
 
     /// The tiny module without a Stage 2 gate, as the compiler writes a recompiled module.
     pub fn write_gateless_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
-        write_kasc_routed(dir, name, 1, json!({}), json!({"stage1": {"centroid": "c"}}), json!({}))
+        write_kasc_routed(dir, name, 1, json!({}), gateless_router(), json!({}), EMBEDDING_ROW)
+    }
+
+    /// The gateless tiny module with w0's embedding row zeroed, as a decision table is written:
+    /// [A, B, ABSTAIN] = [-0.3, x1, 0], whatever the embedding.
+    pub fn write_fields_only_tiny_kasc(dir: &Path, name: &str, abi_fields: Value) -> PathBuf {
+        write_kasc_routed(dir, name, 1, abi_fields, gateless_router(), json!({}), [0; 3])
     }
 
     /// The tiny module with `abi_fields` and the receipt the compiler writes, e.g.
     /// `{"route_traces_seen": 40, "round": 1}`.
     pub fn write_compiled_tiny_kasc(dir: &Path, name: &str, abi_fields: Value, receipt: Value) -> PathBuf {
-        write_kasc_routed(dir, name, 1, abi_fields, gated_router(), receipt)
+        write_kasc_routed(dir, name, 1, abi_fields, gated_router(), receipt, EMBEDDING_ROW)
     }
+
+    const EMBEDDING_ROW: [i8; 3] = [2, 0, 0];
 
     fn gated_router() -> Value {
         json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}})
     }
 
+    fn gateless_router() -> Value {
+        json!({"stage1": {"centroid": "c"}})
+    }
+
     fn write_kasc(dir: &Path, name: &str, embed_dim: usize, abi_fields: Value) -> PathBuf {
-        write_kasc_routed(dir, name, embed_dim, abi_fields, gated_router(), json!({}))
+        write_kasc_routed(dir, name, embed_dim, abi_fields, gated_router(), json!({}), EMBEDDING_ROW)
     }
 
     fn write_kasc_routed(
@@ -427,6 +456,7 @@ pub mod tests {
         abi_fields: Value,
         router: Value,
         receipt: Value,
+        embedding_row: [i8; 3],
     ) -> PathBuf {
         let mut abi = json!({
             "format": FORMAT_VERSION, "runner": SUPPORTED_RUNNER, "num_layers": 1,
@@ -442,8 +472,8 @@ pub mod tests {
             };
         }
         let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-        // w0 = [[1, 0, 0], [0, 1, 0]] stored as INT8 with column scales [0.5, 0.5, 1].
-        let w0: Vec<u8> = [2i8, 0, 0, 0, 2, 0].iter().map(|&v| v as u8).collect();
+        // w0 = [embedding_row, [0, 2, 0]] in INT8 with column scales [0.5, 0.5, 1].
+        let w0: Vec<u8> = embedding_row.iter().chain(&[0, 2, 0]).map(|&v| v as u8).collect();
         let tensors = [
             ("w0", Dtype::I8, vec![2, 3], w0),
             ("w0.scale", Dtype::F32, vec![3], f32s(&[0.5, 0.5, 1.0])),
@@ -503,6 +533,20 @@ pub mod tests {
         assert!(matches!(gateless.decide(&[0.4, 0.9]), Verdict::Answer { column: 1, .. }));
         assert_eq!(gateless.decide(&[0.4, 0.1]), Verdict::LowMargin);
         assert!(!gateless.tensors.iter().any(|t| t.name == "u"), "no gate tensors are needed");
+    }
+
+    #[test]
+    fn a_module_reads_the_embedding_through_its_gate_or_its_first_layer() {
+        let dir = scratch_dir("kasc-reads");
+        assert!(load_kasc(&write_tiny_kasc(&dir, "both")).unwrap().reads_embedding());
+        assert!(load_kasc(&write_gateless_tiny_kasc(&dir, "layer")).unwrap().reads_embedding());
+        let gate_only = write_kasc_routed(&dir, "gate", 1, json!({}), gated_router(), json!({}), [0; 3]);
+        assert!(load_kasc(&gate_only).unwrap().reads_embedding());
+        let fields_only = load_kasc(&write_fields_only_tiny_kasc(&dir, "fields", json!({}))).unwrap();
+        assert!(!fields_only.reads_embedding());
+        // Its answer is the same whatever the embedding holds.
+        assert_eq!(fields_only.decide(&[0.0, 0.8]), fields_only.decide(&[0.9, 0.8]));
+        assert!(matches!(fields_only.decide(&[0.0, 0.8]), Verdict::Answer { column: 1, .. }));
     }
 
     #[test]

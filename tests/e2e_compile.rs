@@ -5,7 +5,8 @@
 //! certified at epsilon = 5%, so a full compile waits for `SAMPLES_TO_CERTIFY` samples.
 //! - refunds (full path): a rule over a JSON field. The mock LLM returns a decision table, the
 //!   worker compiles and checks it, the module certifies, mounts in shadow, earns 25 agreeing
-//!   shadow observations, is promoted and then answers HITs under 30 ms.
+//!   shadow observations, is promoted and then answers HITs under 30 ms without embedding
+//!   the request.
 //! - policy (cold path): one question asked three times compiles without asking the LLM; after
 //!   promotion the oracle changes its answer and the canary archives the module.
 //! - coin tosses (full path): the replies do not follow from the text, so no answer threshold
@@ -207,6 +208,7 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
         assert_eq!(hit.status, "HIT", "{}", hit.body);
         let expected = if f64::from(*amount) > REVIEW_ABOVE { "REVIEW" } else { "APPROVE" };
         assert!(hit.body.contains(expected), "{amount}: {}", hit.body);
+        assert_eq!(header(&hit, "x-kasc-embed-us"), "0", "a decision table never reads the embedding");
         latencies.push(header(&hit, "x-kasc-latency-us").parse::<u64>().unwrap());
     }
     latencies.sort_unstable();
@@ -216,6 +218,7 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
     let window = send(&client, &url, &[], request(POLICY_SYSTEM, WINDOW_QUESTION)).await;
     assert_eq!(window.status, "HIT");
     assert!(window.body.contains("30 days"));
+    assert!(header(&window, "x-kasc-embed-us").parse::<u64>().unwrap() > 0, "the policy module reads its embedding");
 
     // 5. The oracle changes its answer: canaries disagree and archive the policy module. The
     //    HIT above has its own canary in flight; it lands (and agrees) before the flip.

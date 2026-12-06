@@ -209,10 +209,11 @@ pub fn calls_to(calls: &Calls, path: &str) -> Vec<Call> {
 
 pub fn receipt(case: &str, reply: &Reply, detail: &str) {
     println!(
-        "{case:<44} status={:<7} module={:<18} latency_us={:<6} reflex_us={:<3} stage={} {detail}",
+        "{case:<44} status={:<7} module={:<18} latency_us={:<6} embed_us={:<6} reflex_us={:<3} stage={} {detail}",
         reply.status,
         header(reply, "x-kasc-module"),
         header(reply, "x-kasc-latency-us"),
+        header(reply, "x-kasc-embed-us"),
         header(reply, "x-kasc-reflex-us"),
         header(reply, "x-kasc-stage"),
     );

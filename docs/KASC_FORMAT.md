@@ -127,7 +127,7 @@ A candidate the background compiler did not mount leaves a negative receipt `arc
 | `X-Kasc-Module` | HIT, ABSTAIN | the module that answered or declined |
 | `X-Kasc-Reason` | MISS, ABSTAIN | why it went upstream |
 | `X-Kasc-Stage` | when an active module was a candidate | `0` (fast lane) or `1` (semantic) |
-| `X-Kasc-Latency-Us`, `X-Kasc-Reflex-Us` | chat requests | routing time, and the module's own share |
+| `X-Kasc-Latency-Us`, `X-Kasc-Embed-Us`, `X-Kasc-Reflex-Us` | chat requests | routing time; its share spent embedding the request (0 when no candidate reads the embedding); the modules' own share |
 | `X-Kasc-Id` | HIT | the response id in the body; name it in `X-Kasc-Outcome` |
 
 A client reports how an answer worked out by sending `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass; id=…`) on any later request. kascd remembers the newest 65,536 ids, and each id counts once.
