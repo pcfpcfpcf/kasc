@@ -557,7 +557,7 @@ impl Compiler {
                 &name,
                 reason,
                 detail,
-                job["examples"].as_array().map_or(0, Vec::len),
+                ["examples", "samples"].iter().map(|key| job[key].as_array().map_or(0, Vec::len)).sum(),
             );
         }
         outcome

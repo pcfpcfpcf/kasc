@@ -171,6 +171,8 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
     assert!(refusal["reason"].as_str().unwrap().starts_with("no answer threshold certifies"), "{refusal}");
     assert!(refusal["gates"].as_array().unwrap().iter().any(|g| g["passed"] == false));
     assert_eq!(refusal["try"], 1);
+    let counted = refusal["trace_count"].as_u64().unwrap();
+    assert!(counted >= 222, "the receipt counts the samples it was refused on (min_samples at 5%): {counted}");
     println!("refused: {} ({})", refusal["reason"], refusal["retry"]);
     // Backoff: fewer than double the traces start no new attempt.
     for i in COIN_TRACES..COIN_TRACES + 10 {
