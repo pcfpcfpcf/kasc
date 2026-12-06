@@ -1,4 +1,7 @@
 """kasc-sandbox: runs one untrusted WSP script with no network and no writes outside a temp dir.
+v1's compile worker ran the scripts its synthesis LLM wrote here; kascd now asks for decision
+tables and runs no generated code, so only experiment G3's script arm (experiments/v1_script.py)
+uses it.
 
     run(script_text, payload) -> dict      # raises SandboxRefused; never returns a partial result
 
@@ -22,7 +25,7 @@ else (a missing primitive, a non-zero exit, a timeout, output that is not one JS
 SandboxRefused: the sandbox fails closed and the caller falls back to a template that runs no
 generated code.
 
-`python scripts/kasc_sandbox.py --inside DIR SCRIPT` is the in-sandbox bootstrap; it is not
+`python experiments/kasc_sandbox.py --inside DIR SCRIPT` is the in-sandbox bootstrap; it is not
 meant to be run by hand.
 """
 

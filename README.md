@@ -271,7 +271,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 
 ```sh
 cargo build --release
-cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (sandbox fail-closed, compile worker, decision tables)
+cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (compile worker, decision tables)
 .venv/bin/python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
 ```
 
@@ -298,12 +298,12 @@ cargo test                         # unit tests; live-daemon E2E for the proxy, 
 | `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, certificate, Reality Gate, shadow install |
 | `scripts/kasc_table.py` | Decision tables: validation, the compiler to exact layers, and the check against the table |
 | `scripts/kasc_synth.py` | The four synthesis backends behind one `synthesize()` call |
-| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | v1's WSP sandbox and script helper; kascd no longer runs them, only experiment G3's script arm does |
 | `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
 | `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh`, `requirements.txt` | One-shot setup; pinned ONNX Runtime fetch per platform; pinned Python packages |
 | `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
 | `tests/` | Live-daemon E2E tests and the runner for the Python suites under `scripts/`; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
-| `research/` | Proof Gate 1: the hand-written triage module and its research log |
+| `experiments/` | The offline v2 bench, its pre-registered experiments and their result files ([experiments/README.md](experiments/README.md)) |
+| `research/` | Proof Gate 1: the hand-written triage module, and the research log of every experiment |
 
 ## License
 

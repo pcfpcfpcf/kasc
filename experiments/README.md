@@ -45,6 +45,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `g3_policy.py` | G3: a frontier model writes the module of a rule-over-fields route (decision table or v1 WSP script), against fitted trees and `embed_head` |
 | `tree.py` | G3's fitted baseline: a decision tree on traced JSON messages, turned into a decision table |
 | `v1_script.py` | G3's script arm: v1's synthesis spec, its validation and the WSP layer check, frozen as G3 ran them (kascd now asks for a decision table) |
+| `kasc_sandbox.py`, `kasc_wsp.py` | v1's WSP sandbox (Linux: `unshare` and Landlock; macOS: `sandbox-exec`; fails closed) and the helper the scripts build layers with. kascd's compile worker ran them until it switched to decision tables; G3's script arm still does. `tests/test_kasc_sandbox.py` checks that a rogue script is blocked and rejected |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |

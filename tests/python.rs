@@ -1,10 +1,8 @@
 //! The Python suites under scripts/, run here so `cargo test` covers the compiler's Python side:
-//! - test_kasc_sandbox.py: the WSP sandbox fails closed. A rogue synthesis script cannot reach the
-//!   network, write or read outside its temp dir, or see kascd's environment, and a script that
-//!   tries is rejected.
 //! - test_kasc_compile_worker.py: the compile worker certifies each module's threshold on samples
-//!   it never trained on, recompiles a route on what its module declined, and refuses a candidate
-//!   it cannot vouch for (no certificate, no gain over the active module, non-finite tensors).
+//!   it never trained on, compiles a synthesis LLM's decision table into an exact module,
+//!   recompiles a route on what its module declined, and refuses a candidate it cannot vouch for
+//!   (no certificate, no gain over the active module, non-finite tensors).
 //! - test_kasc_table.py: a decision table compiles to an INT8 network that answers exactly as the
 //!   table does on both sides of every threshold, and a table that cannot be compiled is refused.
 
@@ -22,11 +20,6 @@ fn run_suite(suite: &str) {
     let report = String::from_utf8_lossy(&output.stderr);
     println!("{report}");
     assert!(output.status.success(), "{suite} failed:\n{report}");
-}
-
-#[test]
-fn rogue_wsp_scripts_are_blocked_and_rejected() {
-    run_suite("test_kasc_sandbox.py");
 }
 
 #[test]

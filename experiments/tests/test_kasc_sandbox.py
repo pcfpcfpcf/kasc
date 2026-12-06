@@ -2,7 +2,7 @@
 its temp dir, or see the parent's environment, and a script that tries is rejected. The same
 tests run on Linux (unshare + Landlock) and macOS (sandbox-exec); only the error texts differ.
 
-Run: python3 scripts/test_kasc_sandbox.py   (also run by `cargo test`, tests/python.rs)
+Run: .venv/bin/python -m unittest experiments.tests.test_kasc_sandbox   (with the other experiment tests)
 """
 
 import os
@@ -15,9 +15,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent))
-import kasc_sandbox  # noqa: E402
-from kasc_sandbox import SandboxRefused, run  # noqa: E402
+from experiments import kasc_sandbox
+from experiments.kasc_sandbox import SandboxRefused, run
 
 GOOD = textwrap.dedent("""
     import kasc_wsp as wsp

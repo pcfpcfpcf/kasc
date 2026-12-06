@@ -13,6 +13,7 @@ The first decision G3 led to (entry below) is now in kascd: the background compi
   - Traced JSON messages are shown as JSON, as G3 showed them; v1 showed them as escaped strings. Other messages stay JSON-quoted, one per line.
 - *kascd no longer writes `exact_wsp` or `hybrid` modules, and runs no LLM-written code.* It still loads v1 files of either template.
   - `hybrid` had no route in any test (entry of 2026-12-02). A route whose reply reads both text and fields gets an `embed_head` until G4 defines learned perception under a written table.
+  - The WSP sandbox, its helper and its tests move to `experiments/`, where G3's script arm still runs them. They leave kascd's trust boundary: nothing kascd runs executes code an LLM wrote. `kasc_wsp.py`'s docstring keeps its old path, because G3's script prompt quotes it.
 - *A table that cannot be served exactly falls back to `embed_head`,* as a refused WSP script did. The reason is in the receipt as `table_refused`. A table is refused for:
   - an unknown field or reply;
   - a threshold float32 cannot resolve;

@@ -187,7 +187,7 @@ All are closed form and fit in one or two `.kasc` layers. kNN is a stored-protot
 - **The LLM writes a decision table** (conditions on fields and latent classes, mapped to answers in priority order), not Python that emits weights. The LLM writes code but never weights.
 - **A deterministic compiler emits the layers.** This is the KBANN/Sethi construction that `kasc_wsp.py` provides by hand today.
 - **An equivalence check runs the table and the INT8 network side by side.** It covers every combination of boolean facts, plus probes at each threshold and at the edges of each ramp. Any mismatch refuses the module. Inputs inside a ramp get an explicit abstain unit.
-- **The v1 WSP-script path stays only as G3's comparison arm,** so the sandbox is needed only to run that arm. *Built after G3:* the compile worker asks for a table (docs/LOG.md).
+- **The v1 WSP-script path stays only as G3's comparison arm,** so the sandbox is needed only to run that arm. *Built after G3:* the compile worker asks for a table, and the sandbox moved to `experiments/` (docs/LOG.md).
 
 ### 6.3 Abstention: three sources, one certificate
 - *Policy ambiguity:* the plausible latent classes lead to different answers (the Proof Gate 1 rule in `research/compile_text_kasc.py`).

@@ -16,9 +16,10 @@ import json
 
 import numpy as np
 
+from experiments import kasc_sandbox as sandbox
 from experiments.paths import compiler_module
 
-synth, sandbox = compiler_module("kasc_synth"), compiler_module("kasc_sandbox")
+synth = compiler_module("kasc_synth")
 
 TEMPLATES = ("embed_head", "exact_wsp", "hybrid")
 ENCODINGS = ("number", "one_hot")
