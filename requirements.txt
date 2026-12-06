@@ -3,6 +3,8 @@
 # onnxruntime stays at the version scripts/fetch_onnxruntime.sh fetches for kascd, so the
 # compiler and the runtime compute the same embeddings. Every pin supports Python 3.10-3.13,
 # the versions onnxruntime publishes wheels for.
+# anthropic: experiment G3 asks Claude for modules (experiments only; kascd never imports it).
+anthropic==2.17.0
 huggingface_hub==2.5.0
 numpy==2.2.6
 onnxruntime==1.23.2

@@ -16,6 +16,8 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.r1b_confirm                        # R1b; writes experiments/results/r1b_confirm.json (--markdown as above)
 .venv/bin/python -m experiments.g2_abstention                      # G2; writes experiments/results/g2_abstention.json (--markdown as above)
 .venv/bin/python -m experiments.g2b_recompile                      # G2b; writes experiments/results/g2b_recompile.json (--markdown as above)
+.venv/bin/python -m experiments.g3_policy --synthesize         # G3: asks Claude Opus 5.5 for each module (spends, capped; needs ANTHROPIC_API_KEY)
+.venv/bin/python -m experiments.g3_policy                      # G3; builds and scores from the saved replies, writes experiments/results/g3_policy.json
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -26,7 +28,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 |---|---|
 | `paths.py` | Repository paths; the one place the compiler's scripts become importable |
 | `datasets.py` | Pinned public datasets (URL + sha256) and the generated ones, as one `Dataset` shape: text, upstream reply, domain, split |
-| `generators/` | Generated datasets ported from the benchmark branch: D1 tickets (`tickets.py`), D2 guardrail around two public injection sets (`guardrail.py`) and D3 coding-agent turns (`agent_turns.py`) |
+| `generators/` | Generated datasets ported from the benchmark branch: D1 tickets (`tickets.py`), D2 guardrail around two public injection sets (`guardrail.py`) and D3 coding-agent turns (`agent_turns.py`); G3's policy routes (`policies.py`) |
 | `embeddings.py` | The compiler's embedder with an on-disk cache keyed by model snapshot and texts |
 | `splits.py` | Seeded, stratified compile subsamples and tune / certify / test roles |
 | `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules; the grouped lambda rule G1a tests |
@@ -40,6 +42,8 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `r1b_confirm.py` | R1b: the confidence-aware router against the certified top score, on data R1 did not see |
 | `g2_abstention.py` | G2: how a module should leave upstream the requests it must not answer (gate, ABSTAIN column, router, joint) |
 | `g2b_recompile.py` | G2b: recompiling a module on the traffic it sees in service (full or selective replies, ABSTAIN column, gate) |
+| `g3_policy.py` | G3: a frontier model writes the module of a rule-over-fields route (decision table or v1 WSP script), against fitted trees and `embed_head` |
+| `tree.py` | G3's fitted baseline: a decision tree on traced JSON messages, turned into a decision table |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |
