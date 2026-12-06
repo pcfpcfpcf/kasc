@@ -32,7 +32,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `ridge.py` | Closed-form ridge solved in the primal, pinned to the compiler's solver and lambda rules; the grouped lambda rule G1a tests |
 | `modules.py` | `embed_head` modules as kascd builds and serves them, optionally with a learned ABSTAIN column and leave-one-out training outputs, compiled from dataset rows; v1's library routing |
 | `routers.py` | The v2 correctness router (one-vs-all ridge on "would this module agree with the upstream") and the confidence features it can read |
-| `certify.py` | Clopper–Pearson bounds, Learn-then-Test thresholds, risk–coverage curves |
+| `certify.py` | Clopper–Pearson bounds and Learn-then-Test thresholds (the compiler's own `scripts/kasc_certify.py`, re-exported), risk–coverage curves |
 | `protocol.py` | The section 7.3 protocol every experiment shares: draws, data roles, fixed and certified scoring, summaries across seeds, certificate validity, the shared markdown tables |
 | `report.py` | Run records: environment, intervals across seeds, result files |
 | `r1_router.py` | R1: router and structure factorial |
