@@ -4,10 +4,10 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 
 **Principle:** the router is a model the compiler generates. It predicts which module, if any, will agree with the upstream on a request, and every local answer it allows has a certified error rate.
 
-**Where the bets stand (2026-12-03, after R1, G1a, R1b, G2 and G2b; research/RESEARCH_LOG.md):**
+**Where the bets stand (2026-12-06, after R1, G1a, R1b, G2, G2b and G3; research/RESEARCH_LOG.md):**
 - *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
 - *Bet 2 (certified thresholds):* holds. Of 1,800 certificates across five experiments, 6 were significantly violated, all from 3 unlucky draws, as chance predicts.
-- *Bet 3 (perception and policy):* untested (G1b, G3–G5).
+- *Bet 3 (perception and policy):* the policy half holds. A frontier model writes a decision table, a compiler emits exact weights, and the check proves them equal: 52 of 52 compiled tables were exact, and tables beat fitting by 77–87 points at 64 traces (G3). Shared perception (G1b, G4) and critical outputs (G5) are untested.
 - *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
 
 The principle that survives: one module per route, answering only above a certified threshold, and recompiled on the replies to what it declines (prose replies teach its ABSTAIN column; G2b).
@@ -421,6 +421,18 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - The traffic is synthetic, with thresholds oversampled, which helps the fitted arms.
   - One model at one effort level.
   - Yes/no fields are sent as strings, because kascd's input schema has no boolean encoding.
+
+**G3 outcome** (research/RESEARCH_LOG.md): H1–H3 confirmed, with no certificate violated (375).
+- *Tables:* Claude Opus 5.5's tables certify ≥ 90% at ε = 2% on 17 of 20 policies. Every table that compiled on a constant-threshold policy is exact (52 of 52).
+- *Tables against scripts:* tables beat v1's scripts by 21 points of certified coverage. The scripts misread the payload contract, got their weight algebra wrong, or left inputs inside v1's fixed-slope ramps.
+- *Tables against fitting:* at 64 traces, tables lead a fitted tree by 77 points and kascd's `embed_head` by 87. At 512, the tree still trails tables written from 64 by 6 points.
+- *Cost:* $0.017 per table module; $2.94 for the whole experiment.
+- *Decisions:*
+  - the synthesis path becomes table → compiler → check, and v1's script path is retired;
+  - routes whose replies follow a rule over fields get a written module from the first traces.
+- *Open:*
+  - a two-field linear condition (*inventory_reorder*: no arm certifies it);
+  - taking a field's step from the traces when the declared one is finer than float32 resolves.
 
 Remaining experiments:
 

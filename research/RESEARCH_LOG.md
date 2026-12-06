@@ -2,6 +2,148 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## G3: a frontier model programs a route's module (v2, 2026-12-06)
+
+Question: on routes whose reply is a business rule over the fields of a JSON message, can a frontier model write the module from what kascd's compiler shows it? Should it write a decision table that a compiler turns into weights, or v1's script that emits the weights? And does writing beat fitting when a route has little traffic? Pre-registered in commit `dc678c5` (docs/V2_PROPOSAL.md 7.4) before any synthesis. Code: `experiments/g3_policy.py`. Replies: `experiments/results/g3_replies.json`, commit `cc56f1d`. Result file: `experiments/results/g3_policy.json`, from that commit, clean tree.
+- *Model:* Claude Opus 5.5 (`claude-opus-5-5`, effort medium), through the Message Batches API.
+- *Prompt:* what kascd's compiler sends: the route's system prompt, its classes, the reply histogram and 64 traced messages with their replies.
+- *Attempts:* 3 per policy and arm, every reply counted.
+- *Cost:* 120 of 120 requests succeeded, for **$2.86**: tables $0.017 per module, scripts $0.030. A 4-request smoke run on the two pilot policies cost $0.08. That pilot implied about $2.50 for the run, so the attempts stayed at 3 and nothing was amended. Total **$2.94** against the maintainer's $10.
+- *Routes:* 20 policies.
+  - 18 compare a field with a constant.
+  - 2 (*inventory_reorder*, *debt_to_income*) compare a field with a multiple of another, which a decision table cannot express.
+  - Traffic per policy: 512 compile, 400 certify and 2,000 test messages.
+  - The reference rule stands in for the upstream.
+
+**Verdict on the pre-registered hypotheses** (ε = 2%)
+- *H1, a frontier model programs exact modules:* **confirmed.** The table arm certifies ≥ 90% on 17 of 20 policies (16 needed); its mean certified coverage is 89.8 ± 12.6%.
+- *H2, table matches or beats script:* **confirmed.**
+  - Build rate: 93% for tables, 87% for scripts.
+  - Mean certified coverage: +21.0 points for tables (89.8% against 68.8%).
+- *H3, writing beats fitting where traffic is scarce:* **confirmed.** At 64 traces the table arm leads *tree_64* by 76.7 points and *embed_64* by 87.1.
+- *Validity:* 375 certificates across all arms and ε, none violated on the test set.
+- *Decisions, as pre-registered:*
+  - the compiler's synthesis path becomes table → compiler → check, and v1's script path is retired (H2);
+  - kascd asks its synthesis LLM for the module of every route whose replies follow a rule over fields, from the first traces, instead of waiting to fit one (H1 and H3).
+
+**Findings**
+1. **Every table that compiled on a constant-threshold policy was exact.**
+   - Of 54 attempts on those 18 policies, 52 compiled, and all 52 agree with the rule on all 2,000 test messages each, at every threshold. Each certifies 100% of the route at ε = 1%.
+   - The other 2 are *claim_routing* tables in which the model declared `claim_amount` in cents (step 0.01) on a field that holds whole dollars up to 100,000. A threshold at $50,000.005 is beyond float32, and the compiler refused them. The third attempt declared whole dollars and was exact.
+   - The compiler could take the coarser of the declared step and the step the traces show; G3 ran as pre-registered.
+2. **Scripts fail in three ways that tables remove.** In the scripts examined for this log the thresholds were right; the weights around them were not.
+   - *Contract misread (8 of the 8 script build failures):*
+     - The scripts loop over the payload's `features` as if they were names. They are `{"name", "kind"}` objects.
+     - v1's helper (`scripts/kasc_wsp.py`) shows `{"features": [...]}` and never says what an entry is.
+   - *Weight algebra:* *late_payment_fee* script #0 has the right thresholds (5.5, 15.5 and 60.5 days, $24.995). It adds two overlapping cases where it needs their OR, so a payment 16 days late fires COLLECTIONS (277 of 2,000 wrong). The literature's warning holds: models write correct rules a generation before they write correct weights (Goworek et al.; Lehmann; 2026 preprints).
+   - *Fuzzy thresholds (P5):*
+     - v1's `above`/`below` have a fixed slope in min-max units, so the ramp spans about 1/200 of a field's observed range: ±12 km/h on *login_risk*, ±$12 on *checkout_discount*.
+     - Inputs inside the ramp get fractional outputs and wrong answers (96 and 121 of 2,000).
+     - The table compiler sets each threshold's slope from the field's step, so a grid value never lands in a ramp.
+   - Net: 24 of 60 scripts are exact against 52 of 60 tables, and scripts certify 68.8% against 89.8%.
+3. **The model used `null` where the format falls short.**
+   - On *debt_to_income*, every table states bankruptcy and late payments exactly and leaves the 36% and 43% ratio checks to the LLM. That is 63% of traffic answered locally with no error.
+   - On *inventory_reorder*, two attempts tried to approximate stock < k × daily_sales by bucketing daily sales. One wrote invalid JSON (a condition without `"op"`) and one ran out of its 16,000 tokens; the runner reports both as "fields: a non-empty list", the first object it could parse. The attempt that compiled certified nothing.
+   - No arm certifies *inventory_reorder*. A table condition reading two fields (a linear form) is the missing piece; a script can express it but got it wrong in all 3 attempts.
+4. **Fitting needs traffic that writing does not.**
+   - A decision tree on 64 traces certifies 13.1%. On 512 it certifies 83.7%, still 6 points below tables written from 64. And this traffic oversamples every threshold, which favours the tree.
+   - Its leaves place each threshold between the values seen, so it is exact on only 8 of 20 policies even at 512.
+   - A written module needs traffic only to be certified: 149 clean answers at 2%.
+5. **What kascd builds today does not work on these routes.**
+   - `embed_head` on the message text certifies 2.7% at 64 traces and 17.4% at 512. A text embedding does not order numbers.
+   - At 5% it reaches 51.8% at 512, a level the table arm passes at 2% from 64 traces.
+6. **A programmed module is certified all or nothing.**
+   - Its outputs are exactly 0 or 1, so there is no score to trade coverage for risk.
+   - *tree_512* on *loan_precheck* agrees with the rule on 99.6% of the test set. Its certify split held enough errors to keep the bound above 2%, and it certifies nothing.
+   - A written table is either exact, and certifies everything, or it is wrong somewhere, and the certificate catches it.
+
+**What this means for kascd:** for routes whose replies follow a rule over fields, the module should be written, not fitted.
+1. Ask the synthesis LLM for a decision table from the first traces, using about $0.02 of a frontier model per route.
+2. Compile it.
+3. Check it against itself.
+4. Certify it on samples as they arrive.
+
+Next:
+- Wire `scripts/kasc_table.py` into the compile worker, retiring the v1 script path.
+- Infer each field's step from the traces when the declared one is finer.
+- Add a two-field linear condition to the table format.
+- Fix v1's contract text while the script path remains.
+
+**Caveats**
+- *A rule-abiding teacher:* the reference rule stands in for an upstream LLM that follows its own prompt. A real LLM that errs near thresholds would cost every arm coverage, and the written module would disagree with the LLM where the LLM is wrong.
+- *Synthetic traffic,* with thresholds oversampled; 20 policies written for this experiment, each stated precisely in its prompt.
+- *One model at one effort level,* 3 attempts each.
+- *Development runs:* the tree baseline was run on these policies during development, on other draws.
+
+### Tables (generated by `python -m experiments.g3_policy --markdown`)
+
+Commit `cc56f1d`; model claude-opus-5-5, effort medium; synthesis cost $2.94.
+
+| arm | ε | certified coverage (mean over policies, 95% CI) | modules built | exact on test | certificates valid |
+|---|---|---|---|---|---|
+| table | 1% | 86.7% ± 15.5 | 56/60 | 52/60 | 52/52 |
+| table | 2% | 89.8% ± 12.6 | 56/60 | 52/60 | 55/55 |
+| table | 5% | 89.8% ± 12.6 | 56/60 | 52/60 | 55/55 |
+| script | 1% | 57.3% ± 18.9 | 52/60 | 24/60 | 36/36 |
+| script | 2% | 68.8% ± 16.3 | 52/60 | 24/60 | 43/43 |
+| script | 5% | 77.4% ± 14.9 | 52/60 | 24/60 | 47/47 |
+| tree_64 | 1% | 10.0% ± 14.4 | 19/20 | 2/20 | 2/2 |
+| tree_64 | 2% | 13.1% ± 15.3 | 19/20 | 2/20 | 3/3 |
+| tree_64 | 5% | 31.0% ± 20.7 | 19/20 | 2/20 | 7/7 |
+| tree_512 | 1% | 68.7% ± 21.7 | 20/20 | 8/20 | 14/14 |
+| tree_512 | 2% | 83.7% ± 16.9 | 20/20 | 8/20 | 17/17 |
+| tree_512 | 5% | 88.7% ± 14.3 | 20/20 | 8/20 | 18/18 |
+| embed_64 | 1% | 0.0% ± 0.0 | 20/20 | 0/20 | 0/0 |
+| embed_64 | 2% | 2.7% ± 5.7 | 20/20 | 0/20 | 1/1 |
+| embed_64 | 5% | 11.8% ± 10.7 | 20/20 | 0/20 | 5/5 |
+| embed_512 | 1% | 0.0% ± 0.0 | 20/20 | 0/20 | 0/0 |
+| embed_512 | 2% | 17.4% ± 15.1 | 20/20 | 0/20 | 5/5 |
+| embed_512 | 5% | 51.8% ± 17.4 | 20/20 | 0/20 | 15/15 |
+
+Certified coverage at ε = 2% per policy (LLM arms: mean of 3 attempts):
+
+| policy | table | script | tree_64 | tree_512 | embed_64 | embed_512 |
+|---|---|---|---|---|---|---|
+| loan_precheck | 100% | 99% | 0% | 0% | 0% | 0% |
+| refund_request | 100% | 33% | 62% | 95% | 0% | 0% |
+| card_fraud | 100% | 91% | 0% | 100% | 0% | 0% |
+| support_priority | 100% | 67% | 0% | 99% | 0% | 0% |
+| claim_routing | 33% | 88% | 0% | 98% | 0% | 0% |
+| shipping_method | 100% | 100% | 100% | 100% | 0% | 69% |
+| age_rating | 100% | 100% | 0% | 100% | 0% | 0% |
+| overtime_pay | 100% | 100% | 100% | 100% | 0% | 84% |
+| inventory_reorder (linear) | 0% | 0% | 0% | 0% | 0% | 0% |
+| debt_to_income (linear) | 63% | 0% | 0% | 0% | 0% | 55% |
+| alert_severity | 100% | 66% | 0% | 96% | 0% | 0% |
+| login_risk | 100% | 53% | 0% | 100% | 0% | 0% |
+| checkout_discount | 100% | 56% | 0% | 100% | 0% | 0% |
+| vitals_triage | 100% | 100% | 0% | 100% | 0% | 0% |
+| moderation_queue | 100% | 100% | 0% | 100% | 0% | 0% |
+| hotel_upgrade | 100% | 100% | 0% | 100% | 0% | 0% |
+| assignment_grade | 100% | 33% | 0% | 87% | 0% | 44% |
+| warranty_claim | 100% | 67% | 0% | 100% | 0% | 0% |
+| access_request | 100% | 100% | 0% | 100% | 54% | 95% |
+| late_payment_fee | 100% | 24% | 0% | 100% | 0% | 0% |
+
+LLM modules not built, and why:
+
+- refund_request script #1: sandbox refused the script: KeyError: 'item_condition:damaged'
+- support_priority script #2: sandbox refused the script: KeyError: 'plan=ENTERPRISE'
+- claim_routing table #0: table refused: rule 2: claim_amount > 50000 is 5000000 steps from 0, more than float32 resolves (1048576)
+- claim_routing table #1: table refused: rule 2: claim_amount > 50000 is 5000000 steps from 0, more than float32 resolves (1048576)
+- inventory_reorder table #1: table refused: fields: a non-empty list
+- inventory_reorder table #2: table refused: fields: a non-empty list
+- alert_severity script #0: sandbox refused the script: KeyError: 'critical'
+- login_risk script #0: sandbox refused the script: KeyError: 'new_device=yes'
+- assignment_grade script #0: sandbox refused the script: WSP script exited 1: feature not found: plagiarism_flag yes
+- assignment_grade script #2: sandbox refused the script: AttributeError: 'dict' object has no attribute 'startswith'
+- warranty_claim script #1: sandbox refused the script: AttributeError: 'dict' object has no attribute 'startswith'
+- late_payment_fee script #1: sandbox refused the script: KeyError: 'autopay=yes'
+
+**H1** (table ≥ 90% on ≥ 16 policies): 17/20, holds.
+**H2** (table matches or beats script): build rate table 93%, script 87%; coverage gap +21.0 points; holds.
+**H3** (table beats the fitted arms at 64 traces by ≥ 20 points): tree_64 +76.7, embed_64 +87.1; holds.
+
 ## Live test: kascd in front of a real LLM (v2, 2026-12-06, not pre-registered)
 
 Question: does kascd, as built on `v2` (commit `26730c6`), generate useful modules from a real LLM's replies? This is a demonstration, not a pre-registered experiment. Its scripts and logs stayed in the session's scratch folder.

@@ -559,7 +559,10 @@ def markdown(record):
     print("\nLLM modules not built, and why:\n")
     for r in rows:
         if r["arm"] in LLM_ARMS and not r["built"]:
-            print(f"- {r['policy']} {r['arm']} #{r['attempt']}: {r['error']}")
+            reason = r["error"].strip().splitlines()
+            # A sandbox traceback ends with the exception; the reason's first line names the stage.
+            why = reason[0] if len(reason) == 1 else f"{reason[0].split(':')[0]}: {reason[-1].strip()}"
+            print(f"- {r['policy']} {r['arm']} #{r['attempt']}: {why}")
     v = record["verdict"]
     print(f"\n**H1** (table ≥ {H1_MIN_COVERAGE:.0%} on ≥ {H1_MIN_POLICIES} policies): "
           f"{v['H1']['policies_at_or_above']}/20, {'holds' if v['H1']['holds'] else 'refuted'}.")

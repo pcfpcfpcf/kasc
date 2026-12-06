@@ -2,6 +2,20 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-06: modules for rules over fields are written, as decision tables
+
+Experiment G3 (research/RESEARCH_LOG.md) confirmed every pre-registered hypothesis. The decisions follow it. None is wired into kascd's compile worker yet; that is the next step on `v2`.
+
+**Decisions**
+- *The synthesis LLM writes a decision table, not weights.* `scripts/kasc_table.py` compiles it and checks the INT8 network against it on both sides of every threshold.
+  - v1's WSP-script path is retired. Its scripts misread the payload contract (8 of 8 build failures), mis-added overlapping cases, and left inputs inside the helper's fixed-slope ramps. Tables certified 21 points more.
+- *A route whose replies follow a rule over fields gets a written module from its first traces.* It needs traffic only to be certified (149 clean answers at ε = 2%), where a fitted module needs it to learn the thresholds as well.
+- *Programmed modules are stored with FP32 biases and scales* (`write_kasc(exact=True)`). kascd already reads FP32, and FP16 moves a threshold by up to 1 part in 2,000.
+- *Field modules have no Stage 2 gate.* A message that fits the module's schema is in its domain; one that does not fit never reaches the module.
+- *Open:*
+  - a condition on a linear form of two fields;
+  - when the declared step is finer than float32 resolves at the threshold, taking the step the traces show (two *claim_routing* tables were refused for declaring cents on whole dollars).
+
 ## 2026-12-06: certified modules, and recompiling on what a module declines
 
 docs/V2_PROPOSAL.md section 8 (commit `ea737f6`) brings G2b's loop into kascd. The design is there. The decisions below were made while building it.
