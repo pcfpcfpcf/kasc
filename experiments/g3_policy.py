@@ -46,6 +46,7 @@ from pathlib import Path
 import numpy as np
 
 from experiments import report, tree
+from experiments import v1_script as v1
 from experiments.embeddings import embedder_dir
 from experiments.generators import policies as P
 from experiments.modules import compile_rows
@@ -53,8 +54,7 @@ from experiments.paths import CACHE, REPO, RESULTS, compiler_module
 from experiments.protocol import prepare
 
 kb, kt = compiler_module("kasc_build"), compiler_module("kasc_table")
-worker, synth, sandbox = (compiler_module("kasc_compile_worker"), compiler_module("kasc_synth"),
-                          compiler_module("kasc_sandbox"))
+worker, synth = compiler_module("kasc_compile_worker"), compiler_module("kasc_synth")
 
 MODEL = "claude-opus-5-5"
 EFFORT = "medium"
@@ -107,14 +107,6 @@ way. List every field the rule reads. A message without one of them, or with an 
 table does not list, is left to the upstream model."""
 
 
-def script_format():
-    """v1's synthesis instructions (scripts/kasc_compile_worker.py `ask_for_spec`), with the
-    template fixed to exact_wsp."""
-    return "\n".join(["Reply with ONE JSON object matching this schema and nothing else:",
-                      json.dumps(synth.SPEC_SCHEMA, indent=1), "", "Templates:", worker.TEMPLATE_CONTRACTS,
-                      "Use the exact_wsp template."])
-
-
 def route_section(policy, compile_rows_):
     shown = compile_rows_[:PROMPT_EXAMPLES]
     replies = [reply for _, _, reply in compile_rows_]
@@ -129,7 +121,7 @@ def route_section(policy, compile_rows_):
 
 
 def prompt_for(arm, policy, traffic):
-    instructions = TABLE_FORMAT if arm == "table" else script_format()
+    instructions = TABLE_FORMAT if arm == "table" else v1.format_instructions()
     return "\n\n".join([HEADER, instructions, route_section(policy, traffic["compile"])])
 
 
@@ -332,7 +324,7 @@ def raw_columns(values, fields):
 
 def script_module(text, classes, traffic):
     try:
-        spec = synth.validate(synth.extract_object(text), list(classes))
+        spec = v1.validate(synth.extract_object(text), list(classes))
     except synth.Unavailable as reason:
         return Built(f"spec refused: {reason}")
     if spec["template"] != "exact_wsp":
@@ -344,11 +336,11 @@ def script_module(text, classes, traffic):
     rows = [i for i, p in enumerate(parsed) if p is not None]
     if not rows:
         return Built("no traced message fits the spec's input_schema")
-    x_raw, scale, shift, features = worker.encode_fields([parsed[i][1] for i in rows], fields)
+    x_raw, scale, shift, features = v1.encode_fields([parsed[i][1] for i in rows], fields)
     labels = [columns.index(shown[i][2]) if shown[i][2] in columns else 0 for i in rows]
     try:
-        layers = worker.wsp_layers(spec["wsp_script"], features, columns, x_raw * scale + shift, labels)
-    except sandbox.SandboxRefused as reason:
+        layers = v1.wsp_layers(spec["wsp_script"], features, columns, x_raw * scale + shift, labels)
+    except v1.sandbox.SandboxRefused as reason:
         return Built(f"sandbox refused the script: {reason}")
     layers[-1] = worker.with_abstain(*layers[-1])
     tensors = {"input_scale": scale, "input_shift": shift}

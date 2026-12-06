@@ -44,6 +44,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `g2b_recompile.py` | G2b: recompiling a module on the traffic it sees in service (full or selective replies, ABSTAIN column, gate) |
 | `g3_policy.py` | G3: a frontier model writes the module of a rule-over-fields route (decision table or v1 WSP script), against fitted trees and `embed_head` |
 | `tree.py` | G3's fitted baseline: a decision tree on traced JSON messages, turned into a decision table |
+| `v1_script.py` | G3's script arm: v1's synthesis spec, its validation and the WSP layer check, frozen as G3 ran them (kascd now asks for a decision table) |
 | `perturb.py` | Deterministic noisy copies of a request (typos, case, punctuation), as logs repeat requests |
 | `tests/` | Unit tests for all of the above |
 | `results/` | One JSON per run, committed as the evidence behind the research log |
