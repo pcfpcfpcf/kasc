@@ -2,6 +2,44 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## Live test: kascd in front of a real LLM (v2, 2026-12-06, not pre-registered)
+
+Question: does kascd, as built on `v2` (commit `26730c6`), generate useful modules from a real LLM's replies? This is a demonstration, not a pre-registered experiment. Its scripts and logs stayed in the session's scratch folder.
+- *Setup:*
+  - kascd's release build in front of qwen2.5:7b, served locally by Ollama through its OpenAI-compatible API at temperature 0.
+  - The analytic compiler, with nothing labelled by hand: the LLM's replies were the only labels.
+  - Four routes, all with real user texts:
+    - voice-assistant skills: MASSIVE en-US, 8 scenarios;
+    - bank support: BANKING77, 8 intents plus OTHER;
+    - prompt-injection guard: deepset and jackhhao prompts;
+    - open chat: CLINC150 out-of-scope questions.
+  - About 4,400 LLM calls in all.
+- *Evaluation:* held-out test messages went through kascd and, separately, straight to the LLM. Agreement is with the LLM's own answer.
+
+**Findings**
+1. **At the default ε = 2%, nothing certified.**
+   - All three classification routes were refused at 559 to 710 samples.
+   - Re-scored with the worker's own code at about 780 samples, the assistant route certifies 64% coverage at 5% and nothing at 2%. Its most confident half is wrong 1.3% of the time, and about 300 certify samples cannot prove 2%.
+2. **At ε = 5% the voice-assistant module went live and matched the LLM on every answer.**
+   - `rk-e85e70fe60e5.int8`: 16 KB, one INT8 layer of 768 × 9, trained on 477 distinct messages. Certified: 4 wrong of 192 answered held-out, bound 4.7%, 64% coverage. Shadow: 25 of 25.
+   - On 200 unseen messages it answered 121 locally (60.5%), and all 121 matched qwen.
+   - Median end-to-end time was 12.7 ms against qwen's 278 ms.
+   - It declined most COOKING requests, a skill it had seen 28 times.
+3. **The bank module certified, then v1's shadow rule retired it.**
+   - It was refused at 916 samples. After a restart, which resets backoff, it compiled at 1,460: 14 wrong of 465 answered, bound 4.7%, 80% coverage.
+   - In shadow it disagreed once in its first 15 answers ("How do I get an actual card?": qwen CARD_ARRIVAL, module OTHER). 14/15 is below v1's 95% at 15, so it was archived.
+   - Scored offline with kascd's decision code on 153 unseen messages, it answered 125, and 118 matched qwen. Several of the 7 disagreements are arguable labels.
+   - **v1's archive rule (any error in the first 15) contradicts a 5% certificate:** a module with 3% true error fails it about a third of the time.
+4. **The guard was refused at every ε, correctly.** Its module is about 10% wrong even on its most confident half. Some prompts hijacked qwen itself; it replied "athlete", "a)" or "NEGATIVE" instead of a label.
+5. **Open chat never compiled.** Every reply is different prose.
+6. **Bug found and fixed:** negative receipts counted only declined traces (`trace_count` 0); commit `83d4d97`.
+
+**What it means:** kascd is useful on narrow, repetitive classification routes once it has about a thousand messages, and it refuses what it cannot learn. Two changes need the maintainer's decision:
+- the default ε (2% certified nothing here);
+- a shadow rule consistent with the certificate (proposal section 9 had deferred it to the infrastructure iteration).
+
+**Caveats:** one local 7B LLM, one machine, 200 and 153 held-out messages; agreement with the LLM is not accuracy against human labels; not pre-registered.
+
 ## G2b: recompiling on the traffic a module sees in service (v2, 2026-12-03)
 
 Question: does recompiling still win when the module gets the upstream's reply only for the requests it declined, plus 2% canaries? Does the ABSTAIN column earn its place when recompiling, and does a recompiled module still need the gate? Pre-registered in commit `2015057`, with amendment 1 (round 0 deploys at its predicted certified threshold) committed before the run (docs/V2_PROPOSAL.md 7.4). Code: `experiments/g2b_recompile.py`. Result file: `experiments/results/g2b_recompile.json`, commit `84b2f0f`, clean tree.
