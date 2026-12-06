@@ -77,6 +77,16 @@ class CompiledTable(unittest.TestCase):
         table = kt.validate({"fields": [{"name": "n", "type": "number", "step": 1}], "otherwise": "REVIEW"}, CLASSES)
         self.assertEqual(kt.mismatches(table, served(table, CLASSES), CLASSES, [{"n": -3}, {"n": 0}, {"n": 7}]), [])
 
+    def test_a_threshold_between_grid_values_separates_its_neighbours(self):
+        raw = {"fields": [{"name": "n", "type": "number", "step": 1}],
+               "rules": [{"if": [{"field": "n", "op": ">", "value": 100.5}], "then": "REVIEW"},
+                         {"if": [{"field": "n", "op": "<", "value": 7.5}], "then": "DECLINE"}],
+               "otherwise": "APPROVE"}
+        table = kt.validate(raw, CLASSES)
+        probes = kt.probes(table)
+        self.assertLessEqual({100.0, 101.0, 7.0, 8.0}, {m["n"] for m in probes})
+        self.assertEqual(kt.mismatches(table, served(table, CLASSES), CLASSES, probes), [])
+
     def test_the_input_schema_lists_the_fields_as_kascd_fills_them(self):
         schema = kt.input_schema(self.table)
         self.assertEqual([f["encoding"] for f in schema["fields"]], ["number", "number", "one_hot", "one_hot"])

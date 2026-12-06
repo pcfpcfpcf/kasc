@@ -22,7 +22,8 @@ The first rule whose conditions all hold gives the answer; none holding gives `o
 answer of null leaves the request to the upstream LLM (the ABSTAIN column). A number condition
 compares with `>`, `>=`, `<` or `<=`; an enum condition lists values `in` or `not_in`. A number
 field's `step` is the smallest difference between two values it takes (1 for whole numbers, 0.01
-for cents). Each threshold sits half a step from its value, so the module is exact on that grid.
+for cents); a field's values are multiples of it. Each threshold sits halfway between the two grid
+values its condition separates, half a step from each, so the module is exact on the grid.
 
 The network, every unit `clip(w.h + b, 0, 1)`, every unit exactly 0 or 1 on grid inputs:
 1. one unit per distinct condition: a threshold of slope GAIN_STEPS per step on a number column,
@@ -36,6 +37,8 @@ FP16 would move a threshold by up to 1 part in 2,000 of its value.
 """
 
 import itertools
+import math
+from decimal import Decimal
 
 import numpy as np
 
@@ -47,6 +50,8 @@ GAIN_STEPS = 4.0
 # |value| / step at a threshold beyond which float32 (24-bit mantissa) no longer keeps neighbouring
 # grid values apart inside g.x + b: 2^20 leaves the rounding of g.x + b at most 0.5 unit.
 MAX_STEPS = 2 ** 20
+# A threshold within this many steps of a grid value is on the grid (float division noise).
+ON_GRID = 1e-6
 MAX_RULES = 100
 MAX_PROBES = 50_000
 PROBE_SEED = 0
@@ -155,6 +160,18 @@ def holds(cond, value):
     return (value in target) == (op == "in")
 
 
+def boundary(op, value, step):
+    """The grid index m such that the condition separates grid values m*step and (m+1)*step."""
+    q = value / step
+    q = round(q) if abs(q - round(q)) < ON_GRID else q
+    return math.floor(q) if op in (">", "<=") else math.ceil(q) - 1
+
+
+def grid_value(index, step):
+    """index * step as the float a JSON number on that grid parses to (2500.5, not 2500.5000000000005)."""
+    return float(Decimal(index) * Decimal(repr(step)))
+
+
 def answer(table, message):
     """The table's reply to one message (a dict of field values): a class, or None for the upstream."""
     for rule in table["rules"]:
@@ -210,8 +227,7 @@ def compile_layers(table, classes):
     for unit, (name, op, value) in enumerate(atoms):
         if op in NUMBER_OPS:
             step = steps[name]
-            # Half a step past `value`, on the side that excludes it for > and <, includes it for >= and <=.
-            cut = value + step / 2 if op in (">", "<=") else value - step / 2
+            cut = (boundary(op, value, step) + 0.5) * step
             gain = GAIN_STEPS / step
             sign = 1.0 if op in (">", ">=") else -1.0
             w1[index[name], unit] = sign * gain
@@ -259,8 +275,9 @@ def tensors(table, classes):
 
 def probes(table, observed=()):
     """Messages that put every field on both sides of each of its thresholds: for a number field,
-    each threshold value, a step either side, and the observed values' extremes; for an enum, each
-    value. Every combination when there are at most MAX_PROBES, else that many drawn at random."""
+    the two grid values each threshold separates and one more beyond each, and the observed values'
+    extremes; for an enum, each value. Every combination when there are at most MAX_PROBES, else
+    that many drawn at random."""
     values = {}
     for field in table["fields"]:
         name = field["name"]
@@ -272,7 +289,8 @@ def probes(table, observed=()):
         for rule in table["rules"]:
             for cond in rule["if"]:
                 if cond["field"] == name:
-                    candidates |= {cond["value"] - step, cond["value"], cond["value"] + step}
+                    m = boundary(cond["op"], cond["value"], step)
+                    candidates |= {grid_value(m + k, step) for k in (-1, 0, 1, 2)}
         seen = [m[name] for m in observed if is_number(m.get(name))]
         if seen:
             candidates |= {float(min(seen)), float(max(seen))}
