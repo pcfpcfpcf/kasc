@@ -2,6 +2,44 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-06: the compile worker asks for decision tables
+
+The first decision G3 led to (entry below) is now in kascd: the background compiler's synthesis LLM writes a decision table, and `scripts/kasc_compile_worker.py` compiles, checks and certifies it.
+
+**Decisions**
+- *The spec names one of two templates:* `embed_head`, with an optional `text_field`, or `table`, with the decision table under `table`.
+  - `output_columns` and `input_schema` leave the spec. A table declares its own fields, and the worker orders the columns.
+  - The prompt describes the table with `kasc_table.FORMAT`, the text G3 validated, inside the worker's template choice. G3 asked for a table directly, so the worker's prompt is close to G3's but not identical.
+  - Traced JSON messages are shown as JSON, as G3 showed them; v1 showed them as escaped strings. Other messages stay JSON-quoted, one per line.
+- *kascd no longer writes `exact_wsp` or `hybrid` modules, and runs no LLM-written code.* It still loads v1 files of either template.
+  - `hybrid` had no route in any test (entry of 2026-12-02). A route whose reply reads both text and fields gets an `embed_head` until G4 defines learned perception under a written table.
+- *A table that cannot be served exactly falls back to `embed_head`,* as a refused WSP script did. The reason is in the receipt as `table_refused`. A table is refused for:
+  - an unknown field or reply;
+  - a threshold float32 cannot resolve;
+  - fields that fit under 80% of the fit traces;
+  - any probe where the stored INT8 module and the table disagree.
+- *A step too fine for float32 gives way to the traces' step.* It changes only where the declared step puts a threshold past 2^20 steps, and only to the coarser step the traced values show. The table in the receipt keeps the declared one as `declared_step`.
+  - The module is then exact on the coarser grid only. Values between its points near a threshold are judged as if rounded, and the certificate on traffic is what covers them.
+- *A table module's threshold grid is its own outputs on the fit rows* (`grid: in_sample`). Those outputs are exactly 0 or 1, so the only candidate threshold is 1.
+- *The worker scores in float32, as kascd computes.* `module_inputs` returned float64, so numpy ran the served module in float64 against float32 tensors. A table's first layer multiplies raw amounts by up to 400 per unit, which is where the two can differ. `embed_head` certification now runs in float32 too; ridge still fits in float64.
+- *The receipt holds the table itself,* so `kascd inspect` shows the rule a module implements.
+
+**Fixed on the way** (commit `26df268`): a threshold between grid values (`n > 100.5`, step 1) had its ramp centred on a grid value, and the check probed off-grid values (25 − 0.01 = 24.990000000000002). G3 re-scored changes one count (research/RESEARCH_LOG.md).
+
+**Verified**
+- `scripts/test_kasc_compile_worker.py`, 9 tests. A table route compiles to a `table` module that answers every certify sample exactly as the rule does, with zero rows for the embedding and no gate. A table for another route's replies falls back to `embed_head` and says why.
+- `scripts/test_kasc_table.py`, 15 tests: a threshold between grid values, a step too fine for float32 coarsened from the traces, and the step the traces show.
+- `e2e_compile.rs`: the mock compiler LLM answers the refund route with a table. kascd compiles it, mounts it in shadow, promotes it and serves HITs.
+  - It passed in 2 of 4 runs. The other 2 missed its 30 ms HIT budget while unrelated jobs held the machine's load average at 18 to 35.
+  - kascd's own split shows where the time went: the embedding took 27–39 ms per HIT, and the table module 2–5 µs.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and every other test suite.
+- `experiments/`: 58 tests; G3's 44 prompts hash as before.
+
+**Not done**
+- *The second G3 decision:* a written module from a route's first traces. The full path still waits for 559 samples, as a fitted module does. A table needs about 64 traces to be written; the rest of the wait is certification.
+- *Skipping the embedding:* a table module never reads it, but kascd computes it for every request. That is most of a table HIT's latency.
+- *A condition on a linear form of two fields* (G3's *inventory_reorder*).
+
 ## 2026-12-06: modules for rules over fields are written, as decision tables
 
 Experiment G3 (research/RESEARCH_LOG.md) confirmed every pre-registered hypothesis. The decisions follow it. None is wired into kascd's compile worker yet; that is the next step on `v2`.

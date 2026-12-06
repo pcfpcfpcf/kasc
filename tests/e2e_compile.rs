@@ -3,8 +3,8 @@
 //! A mock upstream answers three routes from an oracle; the compiler LLM is
 //! tests/fixtures/mock_compiler_llm.py behind the vendor-neutral `command` backend. Modules are
 //! certified at epsilon = 5%, so a full compile waits for `SAMPLES_TO_CERTIFY` samples.
-//! - refunds (full path): a rule over a JSON field. The mock LLM returns an `exact_wsp` spec, the
-//!   WSP script runs in the sandbox, the module certifies, mounts in shadow, earns 25 agreeing
+//! - refunds (full path): a rule over a JSON field. The mock LLM returns a decision table, the
+//!   worker compiles and checks it, the module certifies, mounts in shadow, earns 25 agreeing
 //!   shadow observations, is promoted and then answers HITs under 30 ms.
 //! - policy (cold path): one question asked three times compiles without asking the LLM; after
 //!   promotion the oracle changes its answer and the canary archives the module.
@@ -141,19 +141,19 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
 
     // 2. Both compilable routes compile and mount in shadow; poetry does not.
     let rows = wait_for_modules_within(&client, &base, "two compiled shadow modules", COMPILE_TIMEOUT, |rows| {
-        find(rows, "exact_wsp", "full").is_some() && find(rows, "embed_head", "cold_prototype").is_some()
+        find(rows, "table", "full").is_some() && find(rows, "embed_head", "cold_prototype").is_some()
     })
     .await;
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert!(rows.iter().all(|r| r["mode"] == "shadow" && r["reason"].as_str().unwrap().starts_with("compiled")));
-    let refund = find(&rows, "exact_wsp", "full").unwrap()["name"].as_str().unwrap().to_string();
+    let refund = find(&rows, "table", "full").unwrap()["name"].as_str().unwrap().to_string();
     let policy = find(&rows, "embed_head", "cold_prototype").unwrap()["name"].as_str().unwrap().to_string();
     let sidecar: Value = serde_json::from_str(
         &std::fs::read_to_string(home.join("modules").join(format!("{refund}.state.json"))).unwrap(),
     )
     .unwrap();
     assert_eq!(sidecar["mode"], "shadow");
-    println!("compiled in shadow: {refund} (exact_wsp), {policy} (cold prototype)");
+    println!("compiled in shadow: {refund} (table), {policy} (cold prototype)");
 
     // The coin route is refused once, with a negative receipt naming the failing gates.
     let deadline = std::time::Instant::now() + COMPILE_TIMEOUT;

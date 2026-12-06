@@ -187,7 +187,7 @@ All are closed form and fit in one or two `.kasc` layers. kNN is a stored-protot
 - **The LLM writes a decision table** (conditions on fields and latent classes, mapped to answers in priority order), not Python that emits weights. The LLM writes code but never weights.
 - **A deterministic compiler emits the layers.** This is the KBANN/Sethi construction that `kasc_wsp.py` provides by hand today.
 - **An equivalence check runs the table and the INT8 network side by side.** It covers every combination of boolean facts, plus probes at each threshold and at the edges of each ramp. Any mismatch refuses the module. Inputs inside a ramp get an explicit abstain unit.
-- **The v1 WSP-script path stays only as G3's comparison arm,** so the sandbox is needed only to run that arm.
+- **The v1 WSP-script path stays only as G3's comparison arm,** so the sandbox is needed only to run that arm. *Built after G3:* the compile worker asks for a table (docs/LOG.md).
 
 ### 6.3 Abstention: three sources, one certificate
 - *Policy ambiguity:* the plausible latent classes lead to different answers (the Proof Gate 1 rule in `research/compile_text_kasc.py`).
@@ -430,9 +430,10 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *Decisions:*
   - the synthesis path becomes table → compiler → check, and v1's script path is retired;
   - routes whose replies follow a rule over fields get a written module from the first traces.
+- *Built since:* the table path in the compile worker, and taking a field's step from the traces when the declared one is finer than float32 resolves (docs/LOG.md).
 - *Open:*
   - a two-field linear condition (*inventory_reorder*: no arm certifies it);
-  - taking a field's step from the traces when the declared one is finer than float32 resolves.
+  - compiling a written module from a route's first traces (the full path still waits for enough samples to certify).
 
 Remaining experiments:
 
@@ -485,7 +486,7 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 
 **Format:** `kasc.router.stage2` becomes optional (none: no gate). `kasc.receipt` gains `certificate` (ε, δ, threshold, certify samples, answered, errors, bound, coverage, grid), `round` and `route_traces_seen`. `[compiler]` gains `epsilon` and `delta` (defaults per section 10).
 
-**Not built:** certificates per slice (G5); chaining certificates across rounds; the HIT ledger; the upstream model id in the certificate; recompiling `exact_wsp`, `hybrid` or cold modules into anything but `embed_head`; `kasc.abi.imports` (G3/G4); `scripts/kasc_build.py`, the manual compiler, keeps v1's rules.
+**Not built:** certificates per slice (G5); chaining certificates across rounds; the HIT ledger; the upstream model id in the certificate; recompiling `table`, v1's `exact_wsp` and `hybrid`, or cold modules into anything but `embed_head`; `kasc.abi.imports` (G3/G4); `scripts/kasc_build.py`, the manual compiler, keeps v1's rules.
 
 **Caveats:**
 - Samples from different periods are pooled, so a certificate assumes traffic has not drifted between them.

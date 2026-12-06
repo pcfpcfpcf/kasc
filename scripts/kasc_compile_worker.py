@@ -16,9 +16,11 @@ next. The worker:
    uncertified, as in v1;
 2. `full`, the route's first module: asks the compiler LLM for a synthesis spec
    (scripts/kasc_synth.py; a backend that cannot answer degrades to `embed_head`) and builds it on
-   the fit traces: `embed_head` (ridge, lambda by exact leave-one-out), `exact_wsp` or `hybrid`
-   (WSP layers run in scripts/kasc_sandbox.py; a refused sandbox falls back to `embed_head`). It
-   keeps the Stage 2 gate (experiment G2);
+   the fit traces. `embed_head`: ridge on the request embedding, lambda by exact leave-one-out,
+   with the Stage 2 gate (experiment G2). `table`: the LLM's decision table over the JSON
+   message's fields, compiled into exact layers by scripts/kasc_table.py and checked against the
+   table on both sides of every threshold (G3); no Stage 2 gate, and FP32 scales and biases. A
+   table that cannot be compiled exactly degrades to `embed_head`. No LLM-written code runs;
 3. `recompile`, a route whose active `embed_head` module has seen the route's traces double: an
    analytic `embed_head` on the fit samples plus the declined requests. Replies outside its
    classes train its ABSTAIN column, and it has no Stage 2 gate (G2b);
@@ -41,14 +43,15 @@ import json
 import sys
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 import kasc_build as kb
 import kasc_certify as kc
-import kasc_sandbox
 import kasc_synth
+import kasc_table as kt
 
 COLD_REPEATS = 3
 COLD_MIN_COSINE = 0.96
@@ -56,10 +59,9 @@ COLD_MAX_PROTOTYPES = 15
 FULL_MIN_TRACES = kb.RIDGE_MIN_TRACES
 MIN_PER_REPLY = kb.MIN_TRACES_PER_REPLY
 PROMPT_EXAMPLES = 64
-SCHEMA_MIN_FIT = 0.8  # share of traces a spec's input_schema must parse
-WSP_MAX_LAYERS = 8
-WSP_MAX_WIDTH = 256
-OOD_FIELD_SEED = 1
+SCHEMA_MIN_FIT = 0.8  # share of traces a spec's text_field or table fields must fit
+# kasc.abi storage: INT8 weights, with FP16 (STORAGE) or FP32 (EXACT_STORAGE) for everything else.
+STORAGE, EXACT_STORAGE = "int8", "int8_fp32"
 # The score of a request the module will not answer (gate closed, or ABSTAIN wins): below every
 # output, so no certified threshold can admit it.
 REFUSED = -1.0
@@ -74,15 +76,12 @@ MAX_CRITICAL_ERROR = 0.005
 
 TEMPLATE_CONTRACTS = """\
 embed_head: one clipped-ReLU layer from the request embedding (bge-base-en-v1.5) to one column per
-  class, fitted by ridge regression on the traces. No script. Use it when the reply depends on the
-  meaning of free text only.
-exact_wsp: the reply is a rule over structured fields of the user message (a JSON object). Give
-  input_schema.fields and a wsp_script that builds the rule from threshold/AND/OR units.
-hybrid: the reply depends on both: ridge text scores (features named "text:<class>", in [0, 1])
-  come first, then the schema fields; the wsp_script combines them.
-wsp_script contract: plain Python run with no network, no files outside its temp dir and only the
-  standard library plus kasc_wsp:
-""" + kasc_sandbox.HELPER.read_text(encoding="utf-8").split('"""')[1]
+  class, fitted by ridge regression on the traces. Use it when the reply depends on the meaning of
+  free text.
+table: the reply is a rule over fields of the user message (a JSON object). Write the rule as a
+  decision table under "table"; kascd compiles it into exact weights and checks them against it.
+  The decision table:
+""" + kt.FORMAT
 
 
 class Refused(Exception):
@@ -144,6 +143,15 @@ def consistent(examples):
     return kb.consistent_examples([{"user_text": e["text"], "upstream_response": e["reply"]} for e in examples])
 
 
+def json_object(text):
+    """The user message as a JSON object, or None when it is not one."""
+    try:
+        message = json.loads(text)
+    except ValueError:
+        return None
+    return message if isinstance(message, dict) else None
+
+
 def parse_inputs(texts, schema):
     """(embed text, raw field values) per user text under `schema`, or None where it does not fit.
     Mirrors src/features.rs: with a text_field the user message must be a JSON object."""
@@ -151,11 +159,7 @@ def parse_inputs(texts, schema):
     text_field = schema.get("text_field")
     parsed = []
     for text in texts:
-        try:
-            message = json.loads(text)
-        except ValueError:
-            message = None
-        message = message if isinstance(message, dict) else None
+        message = json_object(text)
         embed_text = text
         if message is not None and text_field is not None:
             embed_text = message.get(text_field)
@@ -176,115 +180,109 @@ def parse_inputs(texts, schema):
     return parsed
 
 
-def encode_fields(rows, fields):
-    """Raw x columns (as kascd builds them) plus the input_scale/input_shift that map them to
-    [0, 1] for the layers, and per-feature descriptions for the WSP payload."""
-    columns, scale, shift, features = [], [], [], []
+def field_columns(rows, fields):
+    """The schema fields' x columns, as kascd builds them (src/features.rs): a number as itself,
+    an enum one-hot over its values."""
+    columns = [np.zeros((len(rows), 0))]
     for index, field in enumerate(fields):
         values = [row[index] for row in rows]
         if field["encoding"] == "number":
-            low, high = float(min(values)), float(max(values))
-            span = high - low
-            columns.append(np.array(values, dtype=np.float64)[:, None])
-            scale.append(1.0 / span if span else 0.0)
-            shift.append(-low / span if span else 0.0)
-            features.append({"name": field["name"], "kind": "number", "raw_min": low, "raw_max": high})
+            columns.append(np.array(values, dtype=np.float64).reshape(len(rows), 1))
         else:
-            onehot = np.array([[1.0 if v == allowed else 0.0 for allowed in field["values"]] for v in values])
-            columns.append(onehot)
-            scale += [1.0] * len(field["values"])
-            shift += [0.0] * len(field["values"])
-            features += [{"name": f"{field['name']}={allowed}", "kind": "one_hot"} for allowed in field["values"]]
-    matrix = np.concatenate(columns, axis=1) if columns else np.zeros((len(rows), 0))
-    return matrix, np.array(scale), np.array(shift), features
+            onehot = [[1.0 if v == allowed else 0.0 for allowed in field["values"]] for v in values]
+            columns.append(np.array(onehot, dtype=np.float64).reshape(len(rows), len(field["values"])))
+    return np.concatenate(columns, axis=1)
 
 
 def module_inputs(texts, schema, embed):
-    """x as kascd builds it for each text that fits `schema` (embedding, then raw field columns),
-    and the indices of those texts; texts that do not fit are requests the module never sees."""
+    """x as kascd builds it for each text that fits `schema` (embedding, then field columns, in
+    float32 as kascd computes), and the indices of those texts; texts that do not fit are requests
+    the module never sees."""
     parsed = parse_inputs(texts, schema)
     rows = [i for i, p in enumerate(parsed) if p is not None]
     if not rows:
-        return np.zeros((0, 0)), rows
+        return np.zeros((0, 0), dtype=np.float32), rows
     x_text = embed([parsed[i][0] for i in rows])
-    x_fields, _, _, _ = encode_fields([parsed[i][1] for i in rows], schema.get("fields") or [])
-    return np.concatenate([x_text, x_fields], axis=1), rows
+    x_fields = field_columns([parsed[i][1] for i in rows], schema.get("fields") or [])
+    return np.concatenate([x_text, x_fields], axis=1).astype(np.float32), rows
 
 
 # --- Templates ---------------------------------------------------------------------------------
 
 
-def router_tensors(embeddings, background_mean, field_width):
-    u, tau, fit = kb.background_gate(embeddings, background_mean)
-    pad = np.zeros(field_width)
-    centroid = np.concatenate([kb.unit(embeddings.mean(axis=0)), pad])
-    return {"router_centroid": centroid[None, :], "router_u": np.concatenate([u, pad])[None, :],
-            "router_tau": np.array([tau])}, fit
+@dataclass
+class Candidate:
+    """A route's first module before certification: what kascd would serve, and what certifying
+    it needs."""
+
+    template: str
+    schema: dict  # kasc.abi input_schema
+    tensors: dict
+    router: dict  # kasc.router
+    exact: bool  # FP32 scales and biases (kasc_build.write_kasc)
+    payload: str  # sha256 of the stored tensors
+    served: dict  # the tensors as kascd loads them
+    x: np.ndarray  # the fit rows, as kascd builds them
+    labels: np.ndarray  # each fit row's column
+    tune_outputs: np.ndarray | None  # leave-one-out outputs on the fit rows; None: the served ones
+    x_ood: np.ndarray | None  # OOD probes as inputs; None for a module without a Stage 2 gate
+    facts: dict  # for the receipt
 
 
 def with_abstain(weights, bias):
     return np.concatenate([weights, np.zeros((weights.shape[0], 1))], axis=1), np.append(bias, 0.0)
 
 
-def wsp_layers(script, features, classes, train_rows, train_labels):
-    """Runs the script in the sandbox and checks what it returns; raises SandboxRefused."""
-    payload = {"features": features, "classes": classes,
-               "examples": [{"x": [round(float(v), 6) for v in row], "label": classes[label]}
-                            for row, label in zip(train_rows, train_labels)]}
-    result = kasc_sandbox.run(script, payload)
-    layers = result.get("layers")
-    if not isinstance(layers, list) or not 1 <= len(layers) <= WSP_MAX_LAYERS:
-        raise kasc_sandbox.SandboxRefused(f"WSP script must emit 1..{WSP_MAX_LAYERS} layers")
-    arrays, width = [], len(features)
-    for i, layer in enumerate(layers):
-        try:
-            w, b = np.array(layer["w"], dtype=np.float64), np.array(layer["b"], dtype=np.float64)
-        except (KeyError, TypeError, ValueError):
-            raise kasc_sandbox.SandboxRefused(f"layer {i}: needs numeric w and b") from None
-        if w.ndim != 2 or w.shape != (width, len(b)) or len(b) > WSP_MAX_WIDTH or not np.isfinite(w).all() \
-                or not np.isfinite(b).all():
-            raise kasc_sandbox.SandboxRefused(f"layer {i}: w must be {width} x n and b n finite numbers, "
-                                              f"n <= {WSP_MAX_WIDTH}")
-        arrays.append((w, b))
-        width = len(b)
-    if width != len(classes):
-        raise kasc_sandbox.SandboxRefused(f"the last layer has {width} units for {len(classes)} classes")
-    return arrays
+def embed_head_candidate(text_field, texts, labels, columns, embed, ood_texts, serve):
+    """Ridge from the request embedding (of `text_field`, else the whole message) to one column
+    per class, lambda by exact leave-one-out, plus an ABSTAIN column of zeros and the Stage 2 gate."""
+    schema = {"text_field": text_field, "fields": []}
+    parsed = parse_inputs(texts, schema)
+    facts = {}
+    if text_field is not None and sum(p is not None for p in parsed) < SCHEMA_MIN_FIT * len(texts):
+        log(f"degraded: text_field {text_field!r} fits {sum(p is not None for p in parsed)}/{len(texts)} traces; "
+            "embedding the whole message")
+        facts["text_field_refused"] = text_field
+        schema = {"text_field": None, "fields": []}
+        parsed = parse_inputs(texts, schema)
+    rows = [i for i, p in enumerate(parsed) if p is not None]
+    x_text, labels = embed([parsed[i][0] for i in rows]), labels[rows]
+    u, tau, gate_facts = kb.background_gate(x_text, embed(list(kb.BACKGROUND_TEXTS)).mean(axis=0))
+    weights, bias, ridge_facts, loo = kb.ridge_readout(x_text, labels, len(columns))
+    w0, b0 = with_abstain(weights, bias)
+    dim = x_text.shape[1]
+    tensors = {"input_scale": np.ones(dim), "input_shift": np.zeros(dim), "w0": w0, "b0": b0,
+               "router_centroid": kb.unit(x_text.mean(axis=0))[None, :], "router_u": u[None, :],
+               "router_tau": np.array([tau])}
+    payload, served = serve(tensors, False)
+    return Candidate("embed_head", schema, tensors, ROUTER_META, False, payload, served, x_text.astype(np.float32),
+                     labels, np.concatenate([np.clip(loo, 0, 1), np.zeros((len(loo), 1))], axis=1),
+                     embed(ood_texts).astype(np.float32), facts | gate_facts | ridge_facts | {"train_count": len(rows)})
 
 
-def build_full(spec, x_text, x_fields, field_scale, field_shift, features, labels, classes, background_mean):
-    """Tensors and fit facts for `spec['template']`, trained on every row given, plus each row's
-    leave-one-out outputs when the template is a plain ridge (`embed_head`), else None."""
-    dim, field_width = x_text.shape[1], x_fields.shape[1]
-    router, fit = router_tensors(x_text, background_mean, field_width)
-    scale = np.concatenate([np.ones(dim), field_scale])
-    shift = np.concatenate([np.zeros(dim), field_shift])
-    tensors = {"input_scale": scale, "input_shift": shift} | router
-    template = spec["template"]
-    if template == "embed_head":
-        weights, bias, ridge_fit, loo = kb.ridge_readout(x_text, labels, len(classes))
-        w0, b0 = with_abstain(np.concatenate([weights, np.zeros((field_width, len(classes)))]), bias)
-        loo_outputs = np.concatenate([np.clip(loo, 0, 1), np.zeros((len(loo), 1))], axis=1)
-        return tensors | {"w0": w0, "b0": b0}, fit | ridge_fit, loo_outputs
-    if template == "exact_wsp":
-        wsp_in = x_fields * field_scale + field_shift
-        layers = wsp_layers(spec["wsp_script"], features, classes, wsp_in, labels)
-        layers[0] = (np.concatenate([np.zeros((dim, layers[0][0].shape[1])), layers[0][0]]), layers[0][1])
-    else:  # hybrid: layer 0 = [ridge text scores | fields passed through], then the script's layers
-        weights, bias, ridge_fit, _ = kb.ridge_readout(x_text, labels, len(classes))
-        fit |= ridge_fit
-        perceive = np.zeros((dim + field_width, len(classes) + field_width))
-        perceive[:dim, :len(classes)] = weights
-        perceive[dim:, len(classes):] = np.eye(field_width)
-        first = (perceive, np.append(bias, np.zeros(field_width)))
-        text_scores = np.clip(x_text @ weights + bias, 0, 1)
-        wsp_in = np.concatenate([text_scores, np.clip(x_fields * field_scale + field_shift, 0, 1)], axis=1)
-        named = [{"name": f"text:{c}", "kind": "score"} for c in classes] + features
-        layers = [first] + wsp_layers(spec["wsp_script"], named, classes, wsp_in, labels)
-    layers[-1] = with_abstain(*layers[-1])
-    for i, (w, b) in enumerate(layers):
-        tensors[f"w{i}"], tensors[f"b{i}"] = w, b
-    return tensors, fit, None
+def table_candidate(raw, texts, labels, columns, embed, serve):
+    """The LLM's decision table compiled into exact layers after the request embedding (which they
+    ignore), stored with FP32 scales and biases, and checked: the served network must answer as the
+    table does on both sides of every threshold. No Stage 2 gate: a message that fits the table's
+    fields is in its domain. Raises kt.BadTable when the table cannot be served exactly."""
+    observed = [m for m in map(json_object, texts) if m is not None]
+    table = kt.validate(raw, columns, observed)
+    schema = kt.input_schema(table)
+    x, rows = module_inputs(texts, schema, embed)
+    if len(rows) < SCHEMA_MIN_FIT * len(texts):
+        raise kt.BadTable(f"its fields fit {len(rows)} of {len(texts)} traced requests")
+    dim = x.shape[1] - kt.columns(table)[1]
+    centroid = np.concatenate([kb.unit(x[:, :dim].astype(np.float64).mean(axis=0)), np.zeros(x.shape[1] - dim)])
+    tensors = kt.tensors(table, columns, lead=dim) | {"router_centroid": centroid[None, :]}
+    payload, served = serve(tensors, True)
+    probes = kt.probes(table, observed)
+    wrong = kt.mismatches(table, served, columns, probes)
+    if wrong:
+        raise kt.BadTable(f"the compiled network disagrees with the table on {len(wrong)} of {len(probes)} probes, "
+                          f"e.g. {wrong[0]}")
+    facts = {"table": table, "table_check": {"probes": len(probes), "mismatches": 0}, "train_count": len(rows)}
+    return Candidate("table", schema, tensors, GATELESS_ROUTER_META, True, payload, served, x, labels[rows], None,
+                     None, facts)
 
 
 # --- Certification -----------------------------------------------------------------------------
@@ -415,7 +413,7 @@ def install(modules_dir, name, tensors, abi, router, receipt, reason):
     """Sidecar first, then the module, each renamed into place, both in `abi['mode']`; kascd only
     mounts `*.kasc`, so no reload ever sees the module without its sidecar's mode."""
     partial = modules_dir / f"{name}.kasc.partial"
-    payload = kb.write_kasc(partial, tensors, abi, router, receipt)
+    payload = kb.write_kasc(partial, tensors, abi, router, receipt, exact=abi["storage"] == EXACT_STORAGE)
     artifact = hashlib.sha256(partial.read_bytes()).hexdigest()
     sidecar = {"mode": abi["mode"], "since": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
                "reason": reason, "artifact_sha256": artifact}
@@ -426,10 +424,11 @@ def install(modules_dir, name, tensors, abi, router, receipt, reason):
     return payload, artifact
 
 
-def served(scratch_dir, name, tensors):
-    """The candidate's tensors as kascd will load them (INT8), and their payload hash."""
+def served(scratch_dir, name, tensors, exact=False):
+    """The candidate's tensors as kascd will load them (INT8; `exact`: FP32 scales and biases),
+    and their payload hash."""
     scratch = scratch_dir / f".{name}.candidate"
-    payload = kb.write_kasc(scratch, tensors, {"format": "kasc/0"}, {}, {})
+    payload = kb.write_kasc(scratch, tensors, {"format": "kasc/0"}, {}, {}, exact=exact)
     try:
         return payload, kb.read_kasc(scratch)
     finally:
@@ -443,14 +442,14 @@ def read_abi(path):
         return json.loads(artifact.metadata()["kasc.abi"])
 
 
-def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode):
+def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode, exact=False):
     return {
         "format": "kasc/0", "template": template, "runner": "clipped_relu_mlp", "num_layers": num_layers,
         "compute_dtype": "float32", "input_shape": [None, width], "input_schema": schema,
         "route_key": route_key, "embedder": kb.EMBEDDER, "scope": "route", "mode": mode,
         "critical_outputs": critical, "output_columns": [*classes, kb.ABSTAIN],
         "decision_columns": len(classes) + 1, "abstain_index": len(classes), "decide_min": decide_min,
-        "storage": "int8",
+        "storage": EXACT_STORAGE if exact else STORAGE,
     }
 
 
@@ -480,11 +479,17 @@ def compile_cold(job, embed, ood_texts, base_receipt):
     return tensors, abi, ROUTER_META, receipt, gates, payload
 
 
+def example_text(text):
+    """A traced user message for the prompt, on one line: a JSON object as JSON (as G3 showed it),
+    anything else as a JSON string."""
+    message = json_object(text)
+    return json.dumps(message if message is not None else text)
+
+
 def ask_for_spec(job, texts, replies, classes):
     config = job["compiler"]
     backend = config.get("backend", "analytic")
-    analytic = {"template": "embed_head", "label_map": {}, "output_columns": None, "critical_outputs": [],
-                "input_schema": {"text_field": None, "fields": []}, "wsp_script": None}
+    analytic = {"template": "embed_head", "label_map": {}, "critical_outputs": [], "text_field": None, "table": None}
     if backend == "analytic":
         return analytic, "analytic"
     rng = np.random.default_rng(kb.SPLIT_SEED)
@@ -499,7 +504,7 @@ def ask_for_spec(job, texts, replies, classes):
         "", f"Classes (reply texts that recur): {json.dumps(sorted(classes))}",
         f"Reply histogram: {json.dumps(Counter(replies).most_common())}",
         "", "Examples (user message -> reply):",
-        *[f"{json.dumps(texts[i])} -> {json.dumps(replies[i])}" for i in shown],
+        *[f"{example_text(texts[i])} -> {json.dumps(replies[i])}" for i in shown],
         "", "Earlier attempts on this route that the Reality Gate refused:",
         json.dumps(job.get("prior_failures") or []),
     ])
@@ -521,71 +526,48 @@ def compile_full(job, embed, ood_texts, base_receipt):
     keep = [i for i, r in enumerate(replies) if r in classes]
     texts, replies = [texts[i] for i in keep], [replies[i] for i in keep]
     spec, synthesis = ask_for_spec(job, texts, replies, classes)
-
-    schema = spec["input_schema"] if spec["template"] != "embed_head" else \
-        {"text_field": spec["input_schema"]["text_field"], "fields": []}
-    parsed = parse_inputs(texts, schema)
-    fits = sum(p is not None for p in parsed)
-    if fits < SCHEMA_MIN_FIT * len(parsed):
-        log(f"degraded: spec input_schema fits {fits}/{len(parsed)} traces; analytic synthesis only")
-        spec, synthesis = ask_for_spec({**job, "compiler": {"backend": "analytic"}}, texts, replies, classes)
-        schema, parsed = spec["input_schema"], parse_inputs(texts, spec["input_schema"])
-    rows = [i for i, p in enumerate(parsed) if p is not None]
-    texts, replies = [texts[i] for i in rows], [replies[i] for i in rows]
-    label_map = spec["label_map"]
-    canonical = [label_map.get(r, r) for r in replies]
+    canonical = [spec["label_map"].get(r, r) for r in replies]
     counts = Counter(canonical)
-    columns = spec["output_columns"] or sorted(counts, key=lambda c: (-counts[c], c))
+    columns = sorted(counts, key=lambda c: (-counts[c], c))
     labels = np.array([columns.index(c) for c in canonical])
 
-    x_text = embed([parsed[i][0] for i in rows])
-    x_fields, field_scale, field_shift, features = encode_fields([parsed[i][1] for i in rows], schema["fields"])
-    background_mean = embed(list(kb.BACKGROUND_TEXTS)).mean(axis=0)
-    wsp_refused = None
-    attempts = [spec] if spec["template"] == "embed_head" else [spec, {**spec, "template": "embed_head"}]
-    for attempt in attempts:
-        if attempt["template"] == "embed_head":
-            # embed_head reads no fields, so it must not require them at request time either.
-            schema = {"text_field": schema["text_field"], "fields": []}
-            x_fields, field_scale, field_shift, features = x_fields[:, :0], field_scale[:0], field_shift[:0], []
+    def serve(tensors, exact):
+        return served(job_dir(job), job["name"], tensors, exact)
+
+    candidate, refused_table = None, None
+    if spec["template"] == "table":
         try:
-            tensors, fit_facts, loo_outputs = build_full(attempt, x_text, x_fields, field_scale, field_shift,
-                                                         features, labels, columns, background_mean)
-            spec = attempt
-            break
-        except kasc_sandbox.SandboxRefused as error:
-            log(f"WSP refused ({error}); trying embed_head")
-            wsp_refused = str(error)
-    x = np.concatenate([x_text, x_fields], axis=1)
-    rng = np.random.default_rng(OOD_FIELD_SEED)
-    x_ood = np.concatenate([embed(ood_texts), x_fields[rng.integers(0, len(x_fields), len(ood_texts))]], axis=1)
+            candidate = table_candidate(spec["table"], texts, labels, columns, embed, serve)
+        except kt.BadTable as reason:
+            log(f"degraded: table refused ({reason}); embed_head")
+            refused_table = str(reason)
+    if candidate is None:
+        candidate = embed_head_candidate(spec["text_field"], texts, labels, columns, embed, ood_texts, serve)
 
-    payload, int8 = served(job_dir(job), job["name"], tensors)
-    fp32 = {k: v.astype(np.float32) for k, v in tensors.items()}
-    tune_scores, tune_choice = answer_scores(x, int8, loo_outputs)
+    c = candidate
+    fp32 = {k: v.astype(np.float32) for k, v in c.tensors.items()}
+    tune_scores, tune_choice = answer_scores(c.x, c.served, c.tune_outputs)
     scores, losses, x_certify, truth = certify_samples([s["text"] for s in certify_set],
-                                                       [s["reply"] for s in certify_set], schema, embed, int8, columns)
+                                                       [s["reply"] for s in certify_set], c.schema, embed, c.served,
+                                                       columns)
     epsilon, delta = job["compiler"]["epsilon"], job["compiler"]["delta"]
-    certificate = certify(tune_scores, tune_choice != labels, scores, losses, epsilon, delta)
-    certified = check_certified(certificate, len(certify_set), payload)
-    critical = set(spec["critical_outputs"])
-    gates = reality_gates(certified, len(certify_set), x_certify, truth, columns, x, x_ood, fp32, int8,
-                          certificate.threshold, critical)
+    certificate = certify(tune_scores, tune_choice != c.labels, scores, losses, epsilon, delta)
+    certified = check_certified(certificate, len(certify_set), c.payload)
+    gates = reality_gates(certified, len(certify_set), x_certify, truth, columns, c.x, c.x_ood, fp32, c.served,
+                          certificate.threshold, set(spec["critical_outputs"]))
 
-    num_layers = sum(1 for k in tensors if kb.LAYER_WEIGHT.fullmatch(k))
-    abi = abi_for(job["route_key"], spec["template"], num_layers, x.shape[1], schema, columns,
-                  certificate.threshold, spec["critical_outputs"], "shadow")
-    receipt = base_receipt | fit_facts | {
-        "regime": "full", "template": spec["template"], "synthesis": synthesis, "label_map": label_map,
-        "train_count": len(texts), "dropped_inconsistent": conflicting, "reply_counts": dict(Counter(replies)),
+    num_layers = sum(1 for k in c.tensors if kb.LAYER_WEIGHT.fullmatch(k))
+    abi = abi_for(job["route_key"], c.template, num_layers, c.x.shape[1], c.schema, columns, certificate.threshold,
+                  spec["critical_outputs"], "shadow", c.exact)
+    receipt = base_receipt | c.facts | {
+        "regime": "full", "template": c.template, "synthesis": synthesis, "label_map": spec["label_map"],
+        "dropped_inconsistent": conflicting, "reply_counts": dict(Counter(replies)),
         "certificate": certificate_record(certificate, len(certify_set),
-                                          "leave_one_out" if loo_outputs is not None else "in_sample"),
+                                          "leave_one_out" if c.tune_outputs is not None else "in_sample"),
     }
-    if wsp_refused:
-        receipt["wsp_refused"] = wsp_refused
-    if spec.get("wsp_script"):
-        receipt["wsp_script_sha256"] = hashlib.sha256(spec["wsp_script"].encode()).hexdigest()
-    return tensors, abi, ROUTER_META, receipt, gates, payload
+    if refused_table:
+        receipt["table_refused"] = refused_table
+    return c.tensors, abi, c.router, receipt, gates, c.payload
 
 
 def replaced_module(job, x, truth, samples, delta):

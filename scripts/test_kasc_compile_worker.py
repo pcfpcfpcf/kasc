@@ -1,5 +1,6 @@
 """The compile worker certifies every module's answer threshold on samples it never trained on,
-recompiles a route on what its module declined, and refuses what it cannot vouch for.
+compiles a synthesis LLM's decision table into an exact module, recompiles a route on what its
+module declined, and refuses what it cannot vouch for.
 
 A stand-in embedder puts each intent on its own direction (plus a little noise per text) and
 each prose request on a direction of its own, so the tests run in a second without bge-base.
@@ -21,6 +22,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import kasc_build as kb  # noqa: E402
 import kasc_compile_worker as worker  # noqa: E402
+import kasc_synth  # noqa: E402
+import kasc_table as kt  # noqa: E402
 
 DIM = 32
 NOISE = 0.25
@@ -63,6 +66,25 @@ def traffic(intents, count, start=0, prose_every=0):
     return traces
 
 
+def field_traffic(count):
+    """JSON messages whose reply is a rule over two fields: REVIEW above 100 on the FREE plan and
+    above 1,000 on any plan, else APPROVE. Amounts land on both sides of each threshold."""
+    traces = []
+    for i in range(count):
+        amount, plan = (i * 37) % 2000 + 1, ("FREE", "PRO")[i % 2]
+        reply = "REVIEW" if amount > (100 if plan == "FREE" else 1000) else "APPROVE"
+        traces.append({"text": json.dumps({"amount": amount, "plan": plan}), "reply": reply})
+    return traces
+
+
+REVIEW_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1},
+                           {"name": "plan", "type": "enum", "values": ["FREE", "PRO"]}],
+                "rules": [{"if": [{"field": "plan", "in": ["FREE"]}, {"field": "amount", "op": ">", "value": 100}],
+                           "then": "REVIEW"},
+                          {"if": [{"field": "amount", "op": ">", "value": 1000}], "then": "REVIEW"}],
+                "otherwise": "APPROVE"}
+
+
 def as_samples(traces):
     return [t | {"timestamp": f"2026-12-06T10:{i // 60 % 60:02d}:{i % 60:02d}.{i:06d}Z"} for i, t in enumerate(traces)]
 
@@ -83,6 +105,12 @@ class Home:
     def module(self, name):
         path = self.root / "modules" / f"{name}.kasc"
         return path, worker.read_abi(path), kb.read_kasc(path)
+
+    def receipt(self, name):
+        from safetensors import safe_open
+
+        with safe_open(str(self.root / "modules" / f"{name}.kasc"), "numpy") as artifact:
+            return json.loads(artifact.metadata()["kasc.receipt"])
 
     def close(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -124,13 +152,15 @@ class FirstCompileTest(unittest.TestCase):
         result = worker.run(self.home.job("full", samples), fake_embed)
         self.assertEqual(result["mode"], "shadow")
         _, abi, tensors = self.home.module(result["module"])
-        certificate = json.loads(self._receipt(result["module"]))["certificate"]
+        certificate = self.home.receipt(result["module"])["certificate"]
         self.assertEqual(abi["decide_min"], certificate["threshold"])
         self.assertLessEqual(certificate["bound"], EPSILON)
         self.assertEqual(certificate["grid"], "leave_one_out")
-        # What kascd will answer on the certify samples is exactly what was certified.
+        # What kascd will answer on the certify samples (in float32, as kascd computes) is exactly
+        # what was certified.
         held_out = certify_set(samples)
-        decisions = kb.decide(fake_embed([s["text"] for s in held_out]), tensors, abi["decide_min"])
+        x = fake_embed([s["text"] for s in held_out]).astype(np.float32)
+        decisions = kb.decide(x, tensors, abi["decide_min"])
         answered = decisions != abi["abstain_index"]
         self.assertEqual(int(answered.sum()), certificate["answered"])
         wrong = [abi["output_columns"][d] != s["reply"] for d, s, a in zip(decisions, held_out, answered) if a]
@@ -145,11 +175,60 @@ class FirstCompileTest(unittest.TestCase):
         self.assertEqual(refused.exception.gates[0]["name"], "certified_error_bound")
         self.assertEqual(list((self.home.root / "modules").iterdir()), [])
 
-    def _receipt(self, name):
-        from safetensors import safe_open
 
-        with safe_open(str(self.home.root / "modules" / f"{name}.kasc"), "numpy") as artifact:
-            return artifact.metadata()["kasc.receipt"]
+
+class TableCompileTest(unittest.TestCase):
+    """The synthesis LLM (a stand-in here) answers with a decision table."""
+
+    def setUp(self):
+        self.home = Home()
+        self.prompts = []
+
+    def tearDown(self):
+        self.home.close()
+
+    def run_with_spec(self, samples, spec):
+        def synthesize(prompt, classes, config, listen):
+            self.prompts.append(prompt)
+            return kasc_synth.validate(spec, classes)
+
+        job = self.home.job("full", samples)
+        job["compiler"] = job["compiler"] | {"backend": "command"}
+        with mock.patch.object(worker.kasc_synth, "synthesize", side_effect=synthesize):
+            return worker.run(job, fake_embed)
+
+    def test_a_table_compiles_into_an_exact_module_with_a_certificate(self):
+        samples = as_samples(field_traffic(420))
+        result = self.run_with_spec(samples, {"template": "table", "critical_outputs": ["REVIEW"],
+                                              "table": REVIEW_TABLE})
+        self.assertEqual((result["template"], result["mode"]), ("table", "shadow"))
+        self.assertIn(kt.FORMAT, self.prompts[0])
+        self.assertIn('\n{"amount": ', self.prompts[0], "JSON messages are shown as JSON")
+        self.assertNotIn('\\"amount\\"', self.prompts[0])
+        self.assertNotIn("wsp", self.prompts[0].lower())
+        _, abi, tensors = self.home.module(result["module"])
+        self.assertEqual(abi["storage"], worker.EXACT_STORAGE)
+        self.assertEqual([f["name"] for f in abi["input_schema"]["fields"]], ["amount", "plan"])
+        self.assertNotIn("router_u", tensors, "a table module has no Stage 2 gate")
+        self.assertFalse(tensors["w0"][:DIM].any(), "the layers ignore the embedding")
+        receipt = self.home.receipt(result["module"])
+        self.assertEqual(receipt["table_check"]["mismatches"], 0)
+        self.assertEqual(receipt["certificate"]["grid"], "in_sample")
+        self.assertEqual(receipt["certificate"]["errors"], 0)
+        # kascd answers every certify sample, each exactly as the rule does.
+        held_out = certify_set(samples)
+        x, rows = worker.module_inputs([s["text"] for s in held_out], abi["input_schema"], fake_embed)
+        self.assertEqual(len(rows), len(held_out))
+        given = [abi["output_columns"][d] for d in kb.decide(x, tensors, abi["decide_min"])]
+        self.assertEqual(given, [s["reply"] for s in held_out])
+
+    def test_a_table_that_cannot_be_compiled_degrades_to_embed_head(self):
+        # A table for another route: its answers are not this route's replies.
+        result = self.run_with_spec(as_samples(traffic(["refund", "invoice", "login"], 420)),
+                                    {"template": "table", "table": REVIEW_TABLE})
+        self.assertEqual(result["template"], "embed_head")
+        refused = self.home.receipt(result["module"])["table_refused"]
+        self.assertIn("answer 'REVIEW' is not one of the route's replies", refused)
 
 
 class RecompileTest(unittest.TestCase):

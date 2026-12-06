@@ -36,17 +36,17 @@ Other keys (`template`, `calibration`, `input_fields`, ...) are carried for tool
 
 ## Templates the compilers write
 
-All three are the same `clipped_relu_mlp` runner; `template` records how the weights were made.
+All are the same `clipped_relu_mlp` runner; `template` records how the weights were made.
 
 | `template` | Layers | Weights from |
 |---|---|---|
 | `embed_head` | 1: embedding -> one column per answer (+ ABSTAIN) | ridge regression on the traces (or one column per prototype on the cold path, cosine >= 0.96). Reads no schema fields |
-| `exact_wsp` | the WSP script's layers; layer 0 has zero rows for the embedding columns | a weight-space-programming script written by the compiler LLM and run in `scripts/kasc_sandbox.py`. It reads the schema fields, which `input_scale`/`input_shift` map to `[0, 1]` (numbers: min-max over the traces) |
-| `hybrid` | layer 0 = ridge text scores per answer plus the fields passed through; then the script's layers | both of the above |
+| `table` | 4: threshold and enum tests, rules, first match, answers (+ ABSTAIN); layer 0 has zero rows for the embedding columns | a decision table written by the compiler LLM over the schema fields, compiled by `scripts/kasc_table.py`. Numbers are read raw (`input_scale` 1, `input_shift` 0). No Stage 2 gate; `storage` is `int8_fp32` |
+| `exact_wsp`, `hybrid` | v1 only: a WSP script's layers (after ridge text scores, for `hybrid`) | a weight-space-programming script written by the compiler LLM. kascd still loads these files; it no longer writes them |
 
-A route's first module gates on Stage 2 along the route's mean embedding minus a background mean (`u` and `centroid` are zero on field columns) and appends an ABSTAIN column of zeros. A recompile (`regime: "recompile"`) has no Stage 2 gate; its ABSTAIN column is fitted, on the requests whose replies fall outside its classes. INT8 storage quantises every `w{i}` per output column, with FP16 column scales and FP16 for every other tensor; kascd also reads FP32 there, which a programmed module (`scripts/kasc_table.py`) needs, since FP16 moves a threshold by up to 1 part in 2,000.
+A route's first `embed_head` module gates on Stage 2 along the route's mean embedding minus a background mean and appends an ABSTAIN column of zeros. The Stage 1 `centroid` is zero on field columns. A recompile (`regime: "recompile"`) has no Stage 2 gate; its ABSTAIN column is fitted, on the requests whose replies fall outside its classes. INT8 storage quantises every `w{i}` per output column, with FP16 column scales and FP16 for every other tensor (`storage: "int8"`). A `table` module stores its scales and every other tensor as FP32 (`storage: "int8_fp32"`), since FP16 moves a threshold by up to 1 part in 2,000; kascd reads either.
 
-`kasc.receipt` from the compilers holds `payload_sha256`: the sha256 of the stored tensors (names, dtypes, shapes, bytes) and nothing else. Two builds of the same hypothesis share it even though their receipts differ; the background compiler refuses a candidate whose payload hash matches an archived module or an earlier refusal. It also records `regime` (`cold_prototype` | `full` | `recompile` | `ridge`), `template`, `synthesis` (which backend chose the spec), the Reality Gate results, and for WSP modules `wsp_script_sha256`.
+`kasc.receipt` from the compilers holds `payload_sha256`: the sha256 of the stored tensors (names, dtypes, shapes, bytes) and nothing else. Two builds of the same hypothesis share it even though their receipts differ; the background compiler refuses a candidate whose payload hash matches an archived module or an earlier refusal. It also records `regime` (`cold_prototype` | `full` | `recompile` | `ridge`), `template`, `synthesis` (which backend chose the spec) and the Reality Gate results. A `table` module's receipt holds the `table` it implements, in canonical form (a number field whose declared step was too fine for float32 shows the step used, and the declared one as `declared_step`), and `table_check` (`probes`, `mismatches`, always 0). A module built after the backend's table was refused records why in `table_refused`.
 
 The background compiler's receipts add:
 

@@ -297,20 +297,6 @@ def table_module(raw, classes, traffic):
     return Built(None, score, {"rules": len(table["rules"]), "fields": [f["name"] for f in table["fields"]]})
 
 
-def raw_columns(values, fields):
-    """kascd's raw field columns (as `encode_fields` lays them out) without refitting the scaling."""
-    rows = []
-    for row in values:
-        out = []
-        for value, field in zip(row, fields):
-            if field["encoding"] == "number":
-                out.append(float(value))
-            else:
-                out += [1.0 if value == v else 0.0 for v in field["values"]]
-        rows.append(out)
-    return np.array(rows, dtype=np.float64)
-
-
 def script_module(text, classes, traffic):
     try:
         spec = v1.validate(synth.extract_object(text), list(classes))
@@ -341,7 +327,7 @@ def script_module(text, classes, traffic):
         parsed_role = worker.parse_inputs([text for _, text, _ in traffic[role]], schema)
         fits = np.array([p is not None for p in parsed_role])
         values = [p[1] for p in parsed_role if p is not None]
-        outputs = kt.outputs(raw_columns(values, fields), served) if values else np.zeros((0, len(columns) + 1))
+        outputs = kt.outputs(worker.field_columns(values, fields), served) if values else np.zeros((0, len(columns) + 1))
         return scored(outputs, fits, columns)
 
     return Built(None, score, {"layers": len(layers), "fields": [f["name"] for f in fields]})

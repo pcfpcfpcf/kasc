@@ -127,14 +127,13 @@ A sample's role is fixed by a hash: 40% **certify**, the rest **fit**. No module
 | Path | Trigger | What it builds |
 |---|---|---|
 | cold | no module; one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
-| full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of three templates, chosen by the synthesis backend (below), fitted on the fit samples |
+| full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of two templates, chosen by the synthesis backend (below), built from the fit samples |
 | recompile | one active `embed_head` module kascd compiled, and the route's traces have doubled since | an `embed_head` fitted on the fit samples plus the declines. Replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate |
 
 | Template | What it is |
 |---|---|
 | `embed_head` | closed-form ridge readout on the request embedding (λ by exact leave-one-out) |
-| `exact_wsp` | a rule over JSON fields of the user message, written as weights by a sandboxed weight-space-programming script |
-| `hybrid` | ridge text scores and field rules in one multi-layer module |
+| `table` | a rule over JSON fields of the user message: a decision table the synthesis LLM writes, compiled into exact weights (below) |
 
 One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8 and read back from disk the way kascd reads it. Its answer threshold is then **certified** on the certify samples (Learn-then-Test with an exact binomial bound): the threshold kascd serves is the most lenient one whose error rate among answered requests is shown ≤ ε (`[compiler] epsilon`, default 2%) with probability 1 − δ (`delta`, default 5%). If no threshold qualifies, nothing is written. The rest of the **Reality Gate** runs on the same samples:
 
@@ -152,7 +151,7 @@ A first module that passes is written in shadow and mounted. A recompile that pa
 
 ### Synthesis backends
 
-The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: the template, the label merges, the critical outputs, the input fields, and for WSP templates a script. kascd has no driver for any vendor. It hands the table to the worker.
+The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: the template, the label merges, the critical outputs, and either the field holding the text to embed (`embed_head`) or a decision table (`table`). kascd has no driver for any vendor. It hands the table to the worker.
 
 | `backend` | Talks to | Settings |
 |---|---|---|
@@ -163,7 +162,7 @@ The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: t
 
 If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker removes every environment variable that names kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd.
 
-**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a script the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND and OR units). `scripts/kasc_sandbox.py` runs it with no network, reads of the Python installation and nothing else, and writes only to its temp dir: on Linux through `unshare --net` and Landlock, on macOS through a `sandbox-exec` profile that also forbids new processes. Limits are 30 s CPU, 16 MiB files and, on Linux, 1 GiB memory (macOS enforces no address-space limit), with an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, the script is rejected and the worker falls back to `embed_head`. A `.kasc` file itself holds only tensors, with no code.
+**Decision tables.** For a route whose reply is a rule over the fields of a JSON user message, the LLM writes the rule as a decision table: number and enum fields, rules tried in order (the first whose conditions all hold answers), and an `otherwise`. An answer of `null` leaves those requests to the upstream. `scripts/kasc_table.py` compiles the table deterministically into four clipped-ReLU layers that are exact on each number field's grid. The worker then runs the stored INT8 module against the table on both sides of every threshold, and any disagreement refuses the table. A refused table (an unknown field or reply, a step float32 cannot resolve, fields that fit under 80% of the traces) falls back to `embed_head` and is recorded in the receipt. A table module has no Stage 2 gate, since a message that fits its fields is in its domain, and stores its scales and biases as FP32. No LLM-written code runs: the table is data, and a `.kasc` file holds only tensors. In experiment G3, Claude Opus 5.5 wrote tables from 64 traces that certified 90% of traffic on average, against 69% for v1's weight-writing scripts (research/RESEARCH_LOG.md).
 
 ### Module lifecycle
 
@@ -272,7 +271,7 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 
 ```sh
 cargo build --release
-cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (sandbox fail-closed, compile worker)
+cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (sandbox fail-closed, compile worker, decision tables)
 .venv/bin/python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
 ```
 
@@ -296,9 +295,10 @@ cargo test                         # unit tests; live-daemon E2E for the proxy, 
 | `src/kasc.rs` | `.kasc` loader, per-channel INT8 dequantisation, Stage 2 gate, dense loop |
 | `src/backend.rs` | `ReflexBackend` trait and its `NativeCpu` implementation |
 | `src/bench.rs`, `src/inspect.rs` | `kascd bench` and `kascd inspect` |
-| `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, Reality Gate, shadow install |
+| `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, certificate, Reality Gate, shadow install |
+| `scripts/kasc_table.py` | Decision tables: validation, the compiler to exact layers, and the check against the table |
 | `scripts/kasc_synth.py` | The four synthesis backends behind one `synthesize()` call |
-| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox, and the helper WSP scripts build layers with |
+| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | v1's WSP sandbox and script helper; kascd no longer runs them, only experiment G3's script arm does |
 | `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
 | `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh`, `requirements.txt` | One-shot setup; pinned ONNX Runtime fetch per platform; pinned Python packages |
 | `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
