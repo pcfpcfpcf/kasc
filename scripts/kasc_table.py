@@ -1,0 +1,319 @@
+"""kasc-table: a decision table, the program an LLM writes for a rule over a request's fields; the
+deterministic compiler that turns it into clipped-ReLU layers; and the check that the served INT8
+network answers exactly as the table does (docs/V2_PROPOSAL.md 6.2).
+
+    table = validate(raw, classes)              # raises BadTable
+    schema = input_schema(table)                # kasc.abi input_schema: one column per number, one per enum value
+    layers = compile_layers(table, classes)     # [(w, b), ...], float64, before INT8
+    answer(table, message)                      # the table's own reply to a message dict, or None
+    rows = probes(table, observed)              # field values on both sides of every threshold
+    mismatches(table, tensors, classes, rows)   # where the served network disagrees with the table
+
+A table:
+
+    {"fields": [{"name": "amount", "type": "number", "step": 1},
+                {"name": "plan", "type": "enum", "values": ["FREE", "PRO", "ENTERPRISE"]}],
+     "rules": [{"if": [{"field": "plan", "in": ["FREE"]}, {"field": "amount", "op": ">", "value": 500}],
+                "then": "REVIEW"},
+               {"if": [{"field": "amount", "op": ">=", "value": 10000}], "then": null}],
+     "otherwise": "APPROVE"}
+
+The first rule whose conditions all hold gives the answer; none holding gives `otherwise`. An
+answer of null leaves the request to the upstream LLM (the ABSTAIN column). A number condition
+compares with `>`, `>=`, `<` or `<=`; an enum condition lists values `in` or `not_in`. A number
+field's `step` is the smallest difference between two values it takes (1 for whole numbers, 0.01
+for cents). Each threshold sits half a step from its value, so the module is exact on that grid.
+
+The network, every unit `clip(w.h + b, 0, 1)`, every unit exactly 0 or 1 on grid inputs:
+1. one unit per distinct condition: a threshold of slope GAIN_STEPS per step on a number column,
+   or an enum's one-hot columns summed (`in`) or subtracted from 1 (`not_in`);
+2. one unit per rule: its conditions all hold (their sum minus the count less one);
+3. one unit per rule, plus one for `otherwise`: this one holds and no earlier one does;
+4. one column per class, then ABSTAIN: the sum of the units of 3 that answer it.
+Layers 2-4 compute 2 * (their integer-valued sum) - 0.5 before clipping, so a value off by
+rounding still clips to exactly 0 or 1. Stored with `kasc_build.write_kasc(..., exact=True)`:
+FP16 would move a threshold by up to 1 part in 2,000 of its value.
+"""
+
+import itertools
+
+import numpy as np
+
+NUMBER_OPS = (">", ">=", "<", "<=")
+ENUM_OPS = ("in", "not_in")
+# Slope of a threshold unit, in units per step: a grid value half a step away lands 2 units past
+# the ramp's centre, so it clips to 0 or 1 with 1.5 to spare for float32 rounding.
+GAIN_STEPS = 4.0
+# |value| / step at a threshold beyond which float32 (24-bit mantissa) no longer keeps neighbouring
+# grid values apart inside g.x + b: 2^20 leaves the rounding of g.x + b at most 0.5 unit.
+MAX_STEPS = 2 ** 20
+MAX_RULES = 100
+MAX_PROBES = 50_000
+PROBE_SEED = 0
+
+
+class BadTable(ValueError):
+    """The table cannot be compiled as written; the message says what to fix."""
+
+
+# --- The table -----------------------------------------------------------------------------------
+
+
+def validate(raw, classes):
+    """The table, checked against the route's classes, with conditions in a canonical form."""
+    if not isinstance(raw, dict):
+        raise BadTable("a table is a JSON object with fields, rules and otherwise")
+    fields = raw.get("fields")
+    if not isinstance(fields, list) or not fields:
+        raise BadTable("fields: a non-empty list")
+    by_name = {}
+    for field in fields:
+        name = field.get("name") if isinstance(field, dict) else None
+        if not isinstance(name, str) or not name or name in by_name:
+            raise BadTable(f"fields: every field needs a distinct name, got {field!r}")
+        kind = field.get("type")
+        if kind == "number":
+            step = field.get("step")
+            if not is_number(step) or step <= 0:
+                raise BadTable(f"field {name}: a number field needs a positive step")
+            by_name[name] = {"name": name, "type": "number", "step": float(step)}
+        elif kind == "enum":
+            values = field.get("values")
+            if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values) \
+                    or len(set(values)) != len(values):
+                raise BadTable(f"field {name}: an enum field needs a list of distinct strings")
+            by_name[name] = {"name": name, "type": "enum", "values": list(values)}
+        else:
+            raise BadTable(f"field {name}: type must be number or enum")
+    rules = raw.get("rules", [])
+    if not isinstance(rules, list) or len(rules) > MAX_RULES:
+        raise BadTable(f"rules: a list of at most {MAX_RULES}")
+    checked = []
+    for i, rule in enumerate(rules):
+        if not isinstance(rule, dict) or not isinstance(rule.get("if", []), list):
+            raise BadTable(f"rule {i}: needs a list of conditions under 'if'")
+        conditions = [condition(c, by_name, f"rule {i}") for c in rule.get("if", [])]
+        checked.append({"if": conditions, "then": reply(rule.get("then"), classes, f"rule {i}")})
+    if "otherwise" not in raw:
+        raise BadTable("otherwise: the answer when no rule holds (null leaves it to the LLM)")
+    return {"fields": [by_name[f["name"]] for f in fields], "rules": checked,
+            "otherwise": reply(raw["otherwise"], classes, "otherwise")}
+
+
+def condition(raw, fields, where):
+    if not isinstance(raw, dict) or raw.get("field") not in fields:
+        raise BadTable(f"{where}: a condition names one of the fields, got {raw!r}")
+    field = fields[raw["field"]]
+    if field["type"] == "number":
+        op, value = raw.get("op"), raw.get("value")
+        if op not in NUMBER_OPS or not is_number(value):
+            raise BadTable(f"{where}: number field {field['name']} needs op in {list(NUMBER_OPS)} and a number value")
+        if abs(value) / field["step"] > MAX_STEPS:
+            raise BadTable(f"{where}: {field['name']} {op} {value} is {abs(value) / field['step']:.0f} steps from 0, "
+                           f"more than float32 resolves ({MAX_STEPS})")
+        return {"field": field["name"], "op": op, "value": float(value)}
+    ops = [op for op in ENUM_OPS if op in raw]
+    if len(ops) != 1 or not isinstance(raw[ops[0]], list) or not raw[ops[0]]:
+        raise BadTable(f"{where}: enum field {field['name']} needs one non-empty list under 'in' or 'not_in'")
+    unknown = [v for v in raw[ops[0]] if v not in field["values"]]
+    if unknown:
+        raise BadTable(f"{where}: {field['name']} has no value {unknown[0]!r}")
+    return {"field": field["name"], "op": ops[0], "value": sorted(set(raw[ops[0]]), key=field["values"].index)}
+
+
+def reply(value, classes, where):
+    if value is not None and value not in classes:
+        raise BadTable(f"{where}: answer {value!r} is not one of the route's replies {sorted(classes)}")
+    return value
+
+
+def is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value)
+
+
+def input_schema(table):
+    """The kasc.abi input_schema kascd fills from a JSON user message: the table's fields in order."""
+    fields = []
+    for field in table["fields"]:
+        if field["type"] == "number":
+            fields.append({"name": field["name"], "encoding": "number"})
+        else:
+            fields.append({"name": field["name"], "encoding": "one_hot", "values": field["values"]})
+    return {"text_field": None, "fields": fields}
+
+
+def holds(cond, value):
+    op, target = cond["op"], cond["value"]
+    if op == ">":
+        return value > target
+    if op == ">=":
+        return value >= target
+    if op == "<":
+        return value < target
+    if op == "<=":
+        return value <= target
+    return (value in target) == (op == "in")
+
+
+def answer(table, message):
+    """The table's reply to one message (a dict of field values): a class, or None for the upstream."""
+    for rule in table["rules"]:
+        if all(holds(c, message[c["field"]]) for c in rule["if"]):
+            return rule["then"]
+    return table["otherwise"]
+
+
+# --- The compiler --------------------------------------------------------------------------------
+
+
+def columns(table):
+    """Input column of each number field and of each (enum field, value)."""
+    index, at = {}, 0
+    for field in table["fields"]:
+        if field["type"] == "number":
+            index[field["name"]] = at
+            at += 1
+        else:
+            for value in field["values"]:
+                index[(field["name"], value)] = at
+                at += 1
+    return index, at
+
+
+def encode(table, messages):
+    """x as kascd fills it from the table's input schema (raw numbers, one-hot enums), one row
+    per message dict."""
+    index, width = columns(table)
+    x = np.zeros((len(messages), width))
+    for row, message in enumerate(messages):
+        for field in table["fields"]:
+            value = message[field["name"]]
+            if field["type"] == "number":
+                x[row, index[field["name"]]] = value
+            else:
+                x[row, index[(field["name"], value)]] = 1.0
+    return x
+
+
+def compile_layers(table, classes):
+    """The four layers described in the module docstring, as (w, b) float64 pairs. The last layer
+    has one column per class (in `classes` order) and then ABSTAIN."""
+    index, width = columns(table)
+    steps = {f["name"]: f["step"] for f in table["fields"] if f["type"] == "number"}
+    atoms = []
+    for rule in table["rules"]:
+        for cond in rule["if"]:
+            key = (cond["field"], cond["op"], tuple(cond["value"]) if isinstance(cond["value"], list) else cond["value"])
+            if key not in atoms:
+                atoms.append(key)
+    w1, b1 = np.zeros((width, max(len(atoms), 1))), np.zeros(max(len(atoms), 1))
+    for unit, (name, op, value) in enumerate(atoms):
+        if op in NUMBER_OPS:
+            step = steps[name]
+            # Half a step past `value`, on the side that excludes it for > and <, includes it for >= and <=.
+            cut = value + step / 2 if op in (">", "<=") else value - step / 2
+            gain = GAIN_STEPS / step
+            sign = 1.0 if op in (">", ">=") else -1.0
+            w1[index[name], unit] = sign * gain
+            b1[unit] = 0.5 - sign * gain * cut
+        else:
+            for v in value:
+                w1[index[(name, v)], unit] = 2.0 if op == "in" else -2.0
+            b1[unit] = -0.5 if op == "in" else 1.5
+    rules = table["rules"]
+    w2, b2 = np.zeros((w1.shape[1], max(len(rules), 1))), np.zeros(max(len(rules), 1))
+    for r, rule in enumerate(rules):
+        keys = {(c["field"], c["op"], tuple(c["value"]) if isinstance(c["value"], list) else c["value"])
+                for c in rule["if"]}
+        for key in keys:
+            w2[atoms.index(key), r] = 2.0
+        b2[r] = 2.0 * (1 - len(keys)) - 0.5
+    # Layer 3: rule r fires when it holds and no earlier rule does; the last unit is `otherwise`.
+    w3, b3 = np.zeros((w2.shape[1], len(rules) + 1)), np.zeros(len(rules) + 1)
+    for r in range(len(rules)):
+        w3[r, r] = 2.0
+        w3[:r, r] = -2.0
+        b3[r] = -0.5
+    w3[:len(rules), len(rules)] = -2.0
+    b3[len(rules)] = 1.5
+    answers = [rule["then"] for rule in rules] + [table["otherwise"]]
+    outputs = list(classes) + [None]
+    w4, b4 = np.zeros((len(answers), len(outputs))), np.full(len(outputs), -0.5)
+    for unit, value in enumerate(answers):
+        w4[unit, outputs.index(value)] = 2.0
+    return [(w1, b1), (w2, b2), (w3, b3), (w4, b4)]
+
+
+def tensors(table, classes):
+    """The module's tensors as kasc_build writes them: identity input scaling (numbers stay raw)
+    and the four layers."""
+    _, width = columns(table)
+    out = {"input_scale": np.ones(width), "input_shift": np.zeros(width)}
+    for i, (w, b) in enumerate(compile_layers(table, classes)):
+        out[f"w{i}"], out[f"b{i}"] = w, b
+    return out
+
+
+# --- The check -----------------------------------------------------------------------------------
+
+
+def probes(table, observed=()):
+    """Messages that put every field on both sides of each of its thresholds: for a number field,
+    each threshold value, a step either side, and the observed values' extremes; for an enum, each
+    value. Every combination when there are at most MAX_PROBES, else that many drawn at random."""
+    values = {}
+    for field in table["fields"]:
+        name = field["name"]
+        if field["type"] == "enum":
+            values[name] = list(field["values"])
+            continue
+        step = field["step"]
+        candidates = {0.0}
+        for rule in table["rules"]:
+            for cond in rule["if"]:
+                if cond["field"] == name:
+                    candidates |= {cond["value"] - step, cond["value"], cond["value"] + step}
+        seen = [m[name] for m in observed if is_number(m.get(name))]
+        if seen:
+            candidates |= {float(min(seen)), float(max(seen))}
+        values[name] = sorted(candidates)
+    names = [f["name"] for f in table["fields"]]
+    total = int(np.prod([len(values[n]) for n in names], dtype=float))
+    if total <= MAX_PROBES:
+        return [dict(zip(names, combo)) for combo in itertools.product(*(values[n] for n in names))]
+    rng = np.random.default_rng(PROBE_SEED)
+    return [{n: values[n][rng.integers(len(values[n]))] for n in names} for _ in range(MAX_PROBES)]
+
+
+def outputs(x, served):
+    """Every output column of the served network, computed in float32 as kascd computes it."""
+    h = np.asarray(x, dtype=np.float32) * served["input_scale"].astype(np.float32) \
+        + served["input_shift"].astype(np.float32)
+    layer = 0
+    while f"w{layer}" in served:
+        h = np.clip(h @ served[f"w{layer}"].astype(np.float32) + served[f"b{layer}"].astype(np.float32), 0, 1)
+        layer += 1
+    return h
+
+
+def decisions(x, served, abstain):
+    """The served network's decision per row (kascd's argmax, answer columns winning ties), with
+    `abstain` where the ABSTAIN column wins or no column reaches 1/2."""
+    h = outputs(x, served)
+    choice = h.argmax(axis=1)
+    return np.where(h.max(axis=1) >= 0.5, choice, abstain)
+
+
+def mismatches(table, served, classes, messages):
+    """Messages on which the served tensors (as kasc_build.read_kasc returns them) decide other
+    than the table, with both answers."""
+    if not messages:
+        return []
+    outputs = list(classes) + [None]
+    got = decisions(encode(table, messages), served, len(classes))
+    found = []
+    for message, column in zip(messages, got):
+        want = answer(table, message)
+        if outputs[column] != want:
+            found.append({"message": message, "table": want, "network": outputs[column]})
+    return found

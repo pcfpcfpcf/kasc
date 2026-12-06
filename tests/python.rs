@@ -5,6 +5,8 @@
 //! - test_kasc_compile_worker.py: the compile worker certifies each module's threshold on samples
 //!   it never trained on, recompiles a route on what its module declined, and refuses a candidate
 //!   it cannot vouch for (no certificate, no gain over the active module, non-finite tensors).
+//! - test_kasc_table.py: a decision table compiles to an INT8 network that answers exactly as the
+//!   table does on both sides of every threshold, and a table that cannot be compiled is refused.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -30,4 +32,9 @@ fn rogue_wsp_scripts_are_blocked_and_rejected() {
 #[test]
 fn the_compile_worker_certifies_recompiles_and_refuses() {
     run_suite("test_kasc_compile_worker.py");
+}
+
+#[test]
+fn a_decision_table_compiles_to_a_network_that_answers_as_it_does() {
+    run_suite("test_kasc_table.py");
 }

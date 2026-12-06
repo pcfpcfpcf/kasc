@@ -330,17 +330,22 @@ def stratified_split(labels, class_count):
 LAYER_WEIGHT = re.compile(r"w\d+")
 
 
-def quantize_int8(tensors):
-    """Symmetric per-output-column INT8 for every w{i} with FP16 scales; everything else FP16."""
+def quantize_int8(tensors, exact=False):
+    """Symmetric per-output-column INT8 for every w{i} with FP16 scales; everything else FP16.
+
+    `exact` stores the scales and every other tensor as FP32 instead (kascd reads either). A
+    programmed module needs that: its thresholds sit half a step from a field's value, and FP16
+    resolves about 1 part in 2,000 (scripts/kasc_table.py)."""
+    storage = np.float32 if exact else np.float16
     stored = {}
     for name, tensor in tensors.items():
         if LAYER_WEIGHT.fullmatch(name):
             peak = np.abs(tensor).max(axis=0)
-            scale = np.where(peak > 0, peak / INT8_LEVELS, 1.0).astype(np.float16)
+            scale = np.where(peak > 0, peak / INT8_LEVELS, 1.0).astype(storage)
             stored[name] = np.clip(np.round(tensor / scale.astype(np.float64)), -INT8_LEVELS, INT8_LEVELS).astype(np.int8)
             stored[f"{name}.scale"] = scale
         else:
-            stored[name] = tensor.astype(np.float16)
+            stored[name] = tensor.astype(storage)
     return stored
 
 
@@ -355,11 +360,12 @@ def payload_sha256(stored):
     return digest.hexdigest()
 
 
-def write_kasc(path, tensors, abi, router, receipt):
+def write_kasc(path, tensors, abi, router, receipt, exact=False):
     """Written beside the target and renamed, so a concurrent reload never sees half a file.
-    Returns the payload hash, which is also recorded in the receipt."""
+    Returns the payload hash, which is also recorded in the receipt. `exact`: as in
+    `quantize_int8`."""
     partial = path.with_name(path.name + ".partial")
-    stored = quantize_int8(tensors)
+    stored = quantize_int8(tensors, exact)
     payload = payload_sha256(stored)
     receipt = receipt | {"payload_sha256": payload}
     metadata = {"kasc.abi": json.dumps(abi), "kasc.router": json.dumps(router), "kasc.receipt": json.dumps(receipt)}
