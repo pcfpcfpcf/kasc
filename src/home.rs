@@ -19,6 +19,9 @@ const LOG_FILE: &str = "kascd.log";
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 pub const DEFAULT_CANARY_RATE: f64 = 0.02;
 const DEFAULT_COMPILER_TIMEOUT_S: u64 = 180;
+/// Certification defaults (docs/V2_PROPOSAL.md section 10): error <= 2%, wrong certificates <= 5%.
+const DEFAULT_EPSILON: f64 = 0.02;
+const DEFAULT_DELTA: f64 = 0.05;
 
 /// Resolved state directory. Holds no open files; every accessor is a path.
 #[derive(Debug, Clone)]
@@ -123,6 +126,10 @@ pub struct CompilerConfig {
     pub api_key_env: String,
     pub argv: Vec<String>,
     pub timeout_s: u64,
+    /// The error rate every compiled module's answers are certified below...
+    pub epsilon: f64,
+    /// ...with this probability of a wrong certificate (docs/V2_PROPOSAL.md section 8).
+    pub delta: f64,
 }
 
 impl Default for CompilerConfig {
@@ -135,6 +142,8 @@ impl Default for CompilerConfig {
             api_key_env: String::new(),
             argv: Vec::new(),
             timeout_s: DEFAULT_COMPILER_TIMEOUT_S,
+            epsilon: DEFAULT_EPSILON,
+            delta: DEFAULT_DELTA,
         }
     }
 }
@@ -164,6 +173,11 @@ impl Config {
     pub fn check(&self) -> Result<(), String> {
         if !(0.0..=1.0).contains(&self.canary_rate) {
             return Err(format!("canary_rate: expected a number from 0 to 1, got {}", self.canary_rate));
+        }
+        for (name, value) in [("epsilon", self.compiler.epsilon), ("delta", self.compiler.delta)] {
+            if !(value > 0.0 && value < 1.0) {
+                return Err(format!("[compiler] {name}: expected a number between 0 and 1, e.g. 0.02; got {value}"));
+            }
         }
         if self.compiler.backend == SynthesisBackend::Command && self.compiler.argv.is_empty() {
             return Err("[compiler] backend = \"command\" needs argv, e.g. argv = [\"my-llm\", \"--json\"]".into());

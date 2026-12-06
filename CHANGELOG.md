@@ -8,8 +8,17 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - macOS: ONNX Runtime fetched per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64), `libonnxruntime.dylib` discovery, and a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests.
 - `requirements.txt`, pinned for Python 3.10–3.13. `scripts/setup.sh` creates `.venv` and installs it.
 - `experiments/`: the offline v2 bench (pinned public datasets, an embedding cache, closed-form ridge pinned to the compiler's, Clopper–Pearson and Learn-then-Test certification) experiments R1 (router and structure), G1a (the lambda rule for the compiler's ridge heads), R1b (confirming the confidence-aware router on unseen data) G2 (abstention: gate, learned ABSTAIN column, router) and G2b (recompiling on the traffic a module sees in service), with the D2 guardrail dataset (docs/V2_PROPOSAL.md section 7).
+- Recompiling (docs/V2_PROPOSAL.md section 8): once a route's traces double, a route whose one active module is an `embed_head` kascd compiled gets a new round, `rk-<12 hex>.r<k>.int8`. It is fitted on the route's fit samples plus the requests the module declined; replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate (experiment G2b). It is born active if it certifies more coverage than the module it replaces on the same samples, and that module is archived as "replaced by" it, without backoff.
+- `traces.jsonl`: `sample`, each request's probability of being in a uniform sample of its route's traffic, and `CANARY` lines with each canary's upstream reply.
+- `[compiler] epsilon` (default 0.02) and `delta` (default 0.05); `/v1/stats` shows them under `compiler` with `min_samples`.
+- `kasc.receipt`: `certificate`, `round`, `route_traces_seen`, `sample_count`; recompiles add `replaces`, `abstain_examples` and `declined_count`.
+- `scripts/kasc_certify.py`: the certification code, shared by the compile worker and the experiments.
 
 ### Changed
+- The background compiler certifies every `full` module (docs/V2_PROPOSAL.md section 8). Its answer threshold is the most lenient one whose error among answered requests is bounded by epsilon with probability 1 - delta, on samples it never trained on (Learn-then-Test). It is written as `decide_min`, and nothing is written when no threshold certifies. This certificate replaces the Reality Gate's held-out agreement check; the other checks run on the certify samples.
+- A full compile waits for enough samples to certify (559 at the defaults, 222 at epsilon 5%) instead of 20 traces, and the coin of a sampled request is flipped before the module answers, so the canary rate also sets how fast a route gathers new samples.
+- Long requests and replies, and replies with no text, stay in the compiler's buckets (cut to 8 and 4 KiB) instead of being dropped: a sample must keep the requests a module should not answer.
+- `kasc.router.stage2` is optional; a module without it has no Stage 2 gate.
 - `[compiler] python` defaults to empty: the repository's `.venv/bin/python3`, else `python3` (was `python3`).
 - `.cargo/config.toml` is removed; `cargo run` and `cargo test` find ONNX Runtime by discovery.
 - On macOS the WSP sandbox has no memory limit (macOS enforces no `RLIMIT_AS`); the CPU and wall-clock limits apply on every platform.

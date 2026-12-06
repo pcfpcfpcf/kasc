@@ -50,6 +50,9 @@ pub struct TraceRecord {
     /// The decoded response body (raw SSE when streamed); `null` if it could not be decoded as UTF-8.
     pub upstream_body: Option<String>,
     pub upstream_response_truncated: bool,
+    /// The request's probability of being in a uniform sample of its route's traffic (see
+    /// `proxy::sample_probability`), or `null` when it is not in it.
+    pub sample: Option<f64>,
     /// What shadow modules answered; compared with `upstream_response` by the reply hook.
     #[serde(skip)]
     pub shadow: Vec<ShadowAnswer>,
@@ -300,6 +303,7 @@ mod tests {
             upstream_response: None,
             upstream_body: None,
             upstream_response_truncated: false,
+            sample: Some(1.0),
             shadow: Vec::new(),
         }
     }

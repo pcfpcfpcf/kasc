@@ -114,16 +114,21 @@ Within a route, the router runs three stages:
 
 * **Stage 0, fast lane:** exactly one module owns the route, so it alone decides.
 * **Stage 1, recall:** several candidates (globals included) are ranked by centroid cosine on the request embedding; the top 4 are tried.
-* **Stage 2, verify or abstain:** a module answers only if its calibrated gate `u·x − τ > 0` passes and its decision clears its margin. Otherwise it is an ABSTAIN, and the request goes upstream.
+* **Stage 2, verify or abstain:** a module answers only if its gate `u·x − τ > 0` passes (a recompiled module has no gate) and its best answer clears its threshold, which the compiler certified for that route. Otherwise it is an ABSTAIN, and the request goes upstream.
 
 ### Background compiler
 
-Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s. It keeps the newest 512 compilable traces for each of up to 256 routes, with 64 MiB of text in all. A route with no mounted module becomes **due** on one of two paths:
+Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s, for up to 256 routes and 64 MiB of text in all. Each route keeps two sets of traces:
+- **Samples** (newest 4,096): a uniform random sample of the route's traffic. Every request is a sample while no module is active on the route. After that, one request in `canary_rate`, decided by a coin before the module answers, is a sample; a sampled HIT is replayed upstream (a canary) and its reply traced.
+- **Declines** (newest 512): the other requests the active module sent upstream.
+
+A sample's role is fixed by a hash: 40% **certify**, the rest **fit**. No module of a route ever trains on a certify sample, so each can be certified on them. A route becomes **due** on one of three paths:
 
 | Path | Trigger | What it builds |
 |---|---|---|
-| cold | one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
-| full | 20+ traces with 2+ distinct replies that each recur 4+ times | a module from one of three templates, chosen by the synthesis backend (below) |
+| cold | no module; one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
+| full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of three templates, chosen by the synthesis backend (below), fitted on the fit samples |
+| recompile | one active `embed_head` module kascd compiled, and the route's traces have doubled since | an `embed_head` fitted on the fit samples plus the declines. Replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate |
 
 | Template | What it is |
 |---|---|
@@ -131,18 +136,19 @@ Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s. It kee
 | `exact_wsp` | a rule over JSON fields of the user message, written as weights by a sandboxed weight-space-programming script |
 | `hybrid` | ridge text scores and field rules in one multi-layer module |
 
-One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8, read back from disk the way kascd reads it, and checked by the **Reality Gate** on held-out traces:
+One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8 and read back from disk the way kascd reads it. Its answer threshold is then **certified** on the certify samples (Learn-then-Test with an exact binomial bound): the threshold kascd serves is the most lenient one whose error rate among answered requests is shown ≤ ε (`[compiler] epsilon`, default 2%) with probability 1 − δ (`delta`, default 5%). If no threshold qualifies, nothing is written. The rest of the **Reality Gate** runs on the same samples:
 
 | Gate | Threshold |
 |---|---|
-| held-out agreement with the upstream's own replies | ≥ 93% |
-| held-out coverage | ≥ 50% |
-| out-of-domain abstention | ≥ 95% |
+| certified error among answered requests | ≤ ε |
+| coverage on the certify samples | ≥ 50% |
+| out-of-domain abstention (modules with a gate) | ≥ 95% |
 | FP32/INT8 parity | ≥ 99% |
 | calibration drift \|ΔnLL\| | ≤ 0.02 |
 | critical errors | < 0.5% |
+| a recompile answers more than the module it replaces, unless that one's own bound is above ε | |
 
-A candidate that passes is written in shadow and mounted. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, with at most 4 tries per daemon run, and the next attempt sees the earlier failures. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
+A first module that passes is written in shadow and mounted. A recompile that passes is written active, and the module it replaces is archived as "replaced by" it, in the next registry swap; the route keeps its traces. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, with at most 4 tries per daemon run, and the next attempt sees the earlier failures. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
 
 ### Synthesis backends
 
@@ -166,11 +172,11 @@ Each module's mode and evidence live beside it in `modules/<name>.state.json`. T
 | Mode | Answers clients | Evidence it collects | Leaves the mode when |
 |---|:-:|---|---|
 | `shadow` | No: every request goes upstream | its answer vs the upstream reply, on each request it would have answered | 25+ observations at ≥ 99% agreement with no critical miss: **promoted** to `active`. 15+ at < 95%: **archived** |
-| `active` | Yes | a `canary_rate` share of HITs (default 2%) replayed upstream after the answer is sent, with the client's own headers; failure reports via `X-Kasc-Outcome` | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived** |
+| `active` | Yes | a `canary_rate` share of HITs (default 2%) replayed upstream after the answer is sent, with the client's own headers; failure reports via `X-Kasc-Outcome` | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived**. A certified recompile that beats it: **replaced** |
 
 Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, and unmounts it in one registry swap. In-flight requests finish on the registry they started with. The route's traces are dropped, because they taught the failed hypothesis, and the route backs off before it is compiled again.
 
-A canary costs what one normal request costs. Set `canary_rate = 0` in `config.toml` (or pass `serve --canary-rate 0`) to turn canaries off.
+A canary costs what one normal request costs. `canary_rate` is also how fast a route with an active module gathers new samples, so it sets how soon a recompile can be certified on recent traffic. Set `canary_rate = 0` in `config.toml` (or pass `serve --canary-rate 0`) to turn canaries off; recompiles then certify only on the samples gathered before the route's first module.
 
 Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) on any later request.
 
@@ -183,7 +189,7 @@ Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-
     --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
 ```
 
-`--route-key auto` picks the most recent uncompiled route. Under 16 traces it builds a `cold_prototype` that answers near-verbatim repeats only (cosine ≥ 0.95). From 16 traces with 2+ replies that each recur 4+ times, it builds a `ridge` head with exact leave-one-out λ. The Reality Gate applies as above, and a refused artifact is never written. Exit codes: `0` compiled · `1` refused by the Reality Gate · `2` invalid input. The background worker uses the same functions.
+`--route-key auto` picks the most recent uncompiled route. Under 16 traces it builds a `cold_prototype` that answers near-verbatim repeats only (cosine ≥ 0.95). From 16 traces with 2+ replies that each recur 4+ times, it builds a `ridge` head with exact leave-one-out λ. It keeps v1's Reality Gate (held-out agreement ≥ 90%, `decide_min` 0.5) rather than certifying, and a refused artifact is never written. Exit codes: `0` compiled · `1` refused by the Reality Gate · `2` invalid input. The background worker uses the same functions.
 
 ## CLI
 

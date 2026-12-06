@@ -1,16 +1,23 @@
 //! Background compiler: tails `traces.jsonl`, keeps bounded per-route buckets of compilable
 //! traces, decides when a route is due, and runs one `scripts/kasc_compile_worker.py` at a time.
 //!
-//! A route is due when no mounted module owns it, it is outside backoff, and either the same
-//! request (case and whitespace folded) was answered alike `COLD_REPEATS` times (cold path), or
-//! it has `FULL_MIN_TRACES` traces with two replies that each recur `MIN_PER_REPLY` times (full
-//! path). The worker writes a shadow module; kascd then reloads. A refusal, a worker error and
-//! an archive of the route's module each write a negative receipt (archives write their own) and
-//! back the route off until its trace count doubles, at most `MAX_TRIES` times per run.
+//! Each bucket keeps the route's samples (traces with a `sample` probability: a uniform random
+//! sample of its traffic) apart from its other traces (requests the active module declined).
+//! The worker certifies every module on samples it never trained on (docs/V2_PROPOSAL.md
+//! section 8), so a full compile waits for `min_samples` of them.
+//!
+//! A route with no mounted module is due on the cold path (the same request, case and
+//! whitespace folded, answered alike `COLD_REPEATS` times) or the full path (`min_samples`
+//! samples, two replies that each recur `MIN_PER_REPLY` times); the worker writes a shadow
+//! module. A route whose one active module is an `embed_head` kascd compiled is due for a
+//! recompile once its traces grow `RECOMPILE_GROWTH` times past the module's; the worker writes
+//! an active module that replaces it. A refusal, a worker error and an archive of the route's
+//! module each write a negative receipt (archives write their own) and back the route off until
+//! its trace count doubles, at most `MAX_TRIES` times per run.
 //!
 //! kascd only passes the `[compiler]` table through: it holds no driver for any LLM vendor.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -22,20 +29,33 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::home::{write_atomically, CompilerConfig, Home};
+use crate::kasc::{Kasc, Mode, Scope};
 use crate::lifecycle::compact_utc;
 use crate::trace::now_rfc3339;
 
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(2);
 pub const WORKER_TIMEOUT: Duration = Duration::from_secs(300);
 pub const COLD_REPEATS: usize = 3;
-pub const FULL_MIN_TRACES: usize = 20;
 pub const MIN_PER_REPLY: usize = 4;
 pub const MAX_TRIES: u32 = 4;
+/// A recompile is due once the route has this many times the traces its module was compiled at.
+pub const RECOMPILE_GROWTH: u64 = 2;
+/// Traces kept per route that are not samples (the active module's declines), newest first.
 pub const MAX_TRACES_PER_ROUTE: usize = 512;
+/// Samples kept per route, newest first; `min_samples` may not exceed it.
+pub const MAX_SAMPLES_PER_ROUTE: usize = 4096;
+/// The share of samples the worker sets aside to certify (by a hash of each sample); the rest fit.
+pub const CERTIFY_SHARE: f64 = 0.4;
+/// A full compile waits until the certify share should hold this many times the clean answers a
+/// certificate needs, so a module that makes no errors certifies almost surely (at 1.5, the
+/// certify samples fall short with probability under 1e-4 at epsilon = delta = 5%).
+pub const SAMPLE_MARGIN: f64 = 1.5;
 pub const MAX_ROUTES: usize = 256;
-/// Text held across every bucket; past it the largest bucket drops its oldest trace.
+/// Text held across every bucket; past it the route with the most declined traces drops its
+/// oldest, and samples go only when no route has any.
 pub const MAX_BUCKET_BYTES: usize = 64 << 20;
-/// Longer requests or replies are not reflex material and are not kept.
+/// Longer requests or replies are cut to this length, not dropped: a sample must keep the
+/// requests a module should not answer. The embedder reads 512 tokens, far fewer bytes.
 pub const MAX_TEXT_BYTES: usize = 8 << 10;
 pub const MAX_REPLY_BYTES: usize = 4 << 10;
 const MAX_OOD_TEXTS: usize = 256;
@@ -43,6 +63,7 @@ const MAX_PRIOR_FAILURES: usize = MAX_TRIES as usize;
 const READ_CHUNK: usize = 16 << 20;
 const MAX_WORKER_STDOUT: u64 = 1 << 20;
 const COMPILE_DIR: &str = "compile";
+const RECOMPILABLE_TEMPLATE: &str = "embed_head";
 
 /// Everything the worker needs that kascd knows; built once at startup.
 #[derive(Debug, Clone)]
@@ -55,12 +76,30 @@ pub struct Settings {
     /// kascd's own address, for the worker's loop guard.
     pub listen: String,
     pub interval: Duration,
+    /// Samples a route needs before a full compile or a recompile (`min_samples`).
+    pub min_samples: usize,
+}
+
+/// Samples a route needs before the worker can certify error <= `epsilon` with confidence
+/// 1 - `delta`; `Err` when that is more than a route keeps.
+pub fn min_samples(epsilon: f64, delta: f64) -> Result<usize, String> {
+    // Clean answers for a one-sided Clopper-Pearson bound at epsilon: (1 - epsilon)^n <= delta.
+    let clean_answers = (delta.ln() / (-epsilon).ln_1p()).ceil();
+    let samples = (SAMPLE_MARGIN * clean_answers / CERTIFY_SHARE).ceil() as usize;
+    if samples > MAX_SAMPLES_PER_ROUTE {
+        return Err(format!(
+            "[compiler] epsilon = {epsilon}, delta = {delta} needs {samples} samples per route to certify, more than \
+             the {MAX_SAMPLES_PER_ROUTE} a route keeps; raise epsilon or delta"
+        ));
+    }
+    Ok(samples)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
     Cold,
     Full,
+    Recompile,
 }
 
 impl Trigger {
@@ -68,25 +107,81 @@ impl Trigger {
         match self {
             Trigger::Cold => "cold",
             Trigger::Full => "full",
+            Trigger::Recompile => "recompile",
+        }
+    }
+}
+
+/// What the compiler may do on a route that has mounted modules.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RouteModule {
+    /// A module is still in shadow: wait for its promotion or archive.
+    Pending,
+    /// Nothing this compiler recompiles (hand-copied, WSP, several modules): leave it alone.
+    Fixed,
+    /// One active `embed_head` kascd compiled at round `round`, when the route had
+    /// `seen_at_compile` traces.
+    Recompilable { name: String, path: PathBuf, round: u32, seen_at_compile: u64 },
+}
+
+impl RouteModule {
+    /// The compiler's view of every route that has route-scoped modules mounted from `modules_dir`.
+    pub fn of_routes<'a>(
+        modules: impl Iterator<Item = (&'a Kasc, Mode)>,
+        modules_dir: &Path,
+    ) -> HashMap<String, RouteModule> {
+        let mut routes: HashMap<String, Vec<(&Kasc, Mode)>> = HashMap::new();
+        for (module, mode) in modules.filter(|(module, _)| module.abi.scope == Scope::Route) {
+            if let Some(key) = &module.abi.route_key {
+                routes.entry(key.clone()).or_default().push((module, mode));
+            }
+        }
+        routes.into_iter().map(|(key, mounted)| (key, RouteModule::of(&mounted, modules_dir))).collect()
+    }
+
+    fn of(mounted: &[(&Kasc, Mode)], modules_dir: &Path) -> RouteModule {
+        if mounted.iter().any(|(_, mode)| *mode == Mode::Shadow) {
+            return RouteModule::Pending;
+        }
+        let [(module, _)] = mounted else { return RouteModule::Fixed };
+        let template = module.sections.get("kasc.abi").and_then(|abi| abi["template"].as_str());
+        let receipt = module.sections.get("kasc.receipt");
+        let seen = receipt.and_then(|r| r["route_traces_seen"].as_u64());
+        match (template, seen) {
+            (Some(RECOMPILABLE_TEMPLATE), Some(seen)) => RouteModule::Recompilable {
+                name: module.name.clone(),
+                path: modules_dir.join(format!("{}.kasc", module.name)),
+                round: receipt.and_then(|r| r["round"].as_u64()).unwrap_or(0) as u32,
+                seen_at_compile: seen,
+            },
+            _ => RouteModule::Fixed,
         }
     }
 }
 
 struct Example {
+    timestamp: String,
     text: String,
     reply: String,
 }
 
 impl Example {
     fn bytes(&self) -> usize {
-        self.text.len() + self.reply.len()
+        self.timestamp.len() + self.text.len() + self.reply.len()
+    }
+
+    fn to_json(&self) -> Value {
+        json!({"timestamp": self.timestamp, "text": self.text, "reply": self.reply})
     }
 }
 
 #[derive(Default)]
 struct Bucket {
     system: String,
+    /// Traces that are not samples: what the active module declined.
     examples: VecDeque<Example>,
+    /// A uniform random sample of the route's traffic (`sample` set).
+    samples: VecDeque<Example>,
     /// Compilable traces ever seen for this route in this run.
     seen: u64,
     /// `seen` when this bucket was last found not due; unchanged means nothing to do.
@@ -97,9 +192,38 @@ struct Bucket {
     touched: u64,
 }
 
+impl Bucket {
+    fn traces(&self) -> impl Iterator<Item = &Example> {
+        self.examples.iter().chain(&self.samples)
+    }
+
+    /// Full (or Recompile, the caller's choice): `min_samples` samples and two replies that each
+    /// recur `MIN_PER_REPLY` times. Cold: one folded request seen `COLD_REPEATS` times, always
+    /// with one reply. An empty reply (a tool call, no text) is no answer a module could give.
+    fn trigger(&self, min_samples: usize) -> Option<Trigger> {
+        let mut replies: HashMap<&str, usize> = HashMap::new();
+        for example in self.traces().filter(|e| !e.reply.trim().is_empty()) {
+            *replies.entry(example.reply.trim()).or_default() += 1;
+        }
+        let recurring = replies.values().filter(|&&n| n >= MIN_PER_REPLY).count();
+        if self.samples.len() >= min_samples && recurring >= 2 {
+            return Some(Trigger::Full);
+        }
+        let mut requests: HashMap<String, (usize, &str, bool)> = HashMap::new();
+        for example in self.traces().filter(|e| !e.reply.trim().is_empty()) {
+            let entry = requests.entry(fold(&example.text)).or_insert((0, example.reply.as_str(), true));
+            entry.0 += 1;
+            entry.2 &= entry.1 == example.reply;
+        }
+        requests.values().any(|&(n, _, consistent)| n >= COLD_REPEATS && consistent).then_some(Trigger::Cold)
+    }
+}
+
 /// The fields of a trace line the compiler reads; the rest is skipped.
 #[derive(Deserialize)]
 struct TraceLine {
+    #[serde(default)]
+    timestamp: String,
     status: String,
     route_key: String,
     #[serde(default)]
@@ -107,6 +231,8 @@ struct TraceLine {
     user_text: Option<String>,
     upstream_status: u16,
     upstream_response: Option<String>,
+    #[serde(default)]
+    sample: Option<f64>,
 }
 
 #[derive(Default)]
@@ -117,17 +243,14 @@ pub struct Buckets {
 }
 
 impl Buckets {
-    /// Adds one trace line if it is compilable: a MISS or ABSTAIN with a 200 reply text.
+    /// Adds one trace line if it is compilable: a MISS, ABSTAIN or CANARY on a route, with user
+    /// text and a 200 reply. A reply with no text is kept as empty: no module may answer it.
     pub fn observe(&mut self, line: &str) {
         let Ok(trace) = serde_json::from_str::<TraceLine>(line) else { return };
-        let (Some(text), Some(reply)) = (trace.user_text, trace.upstream_response) else { return };
-        let compilable = matches!(trace.status.as_str(), "MISS" | "ABSTAIN")
+        let Some(text) = trace.user_text.filter(|t| !t.is_empty()) else { return };
+        let compilable = matches!(trace.status.as_str(), "MISS" | "ABSTAIN" | "CANARY")
             && trace.upstream_status == 200
-            && trace.route_key.starts_with("sha256:")
-            && !text.is_empty()
-            && !reply.trim().is_empty()
-            && text.len() <= MAX_TEXT_BYTES
-            && reply.len() <= MAX_REPLY_BYTES;
+            && trace.route_key.starts_with("sha256:");
         if !compilable {
             return;
         }
@@ -141,41 +264,66 @@ impl Buckets {
         if bucket.system.is_empty() {
             bucket.system = trace.system;
         }
-        let example = Example { text, reply };
+        let reply = trace.upstream_response.unwrap_or_default();
+        let example =
+            Example { timestamp: trace.timestamp, text: cut(text, MAX_TEXT_BYTES), reply: cut(reply, MAX_REPLY_BYTES) };
         self.bytes += example.bytes();
-        bucket.examples.push_back(example);
-        if bucket.examples.len() > MAX_TRACES_PER_ROUTE {
-            let dropped = bucket.examples.pop_front().map_or(0, |e| e.bytes());
-            self.bytes -= dropped;
+        let (kept, cap) = match trace.sample.is_some_and(|p| p > 0.0) {
+            true => (&mut bucket.samples, MAX_SAMPLES_PER_ROUTE),
+            false => (&mut bucket.examples, MAX_TRACES_PER_ROUTE),
+        };
+        kept.push_back(example);
+        if kept.len() > cap {
+            self.bytes -= kept.pop_front().map_or(0, |e| e.bytes());
         }
-        while self.bytes > MAX_BUCKET_BYTES {
-            let Some(largest) = self.routes.values_mut().max_by_key(|b| b.examples.len()) else { break };
-            let Some(dropped) = largest.examples.pop_front() else { break };
-            self.bytes -= dropped.bytes();
-        }
+        while self.bytes > MAX_BUCKET_BYTES && self.drop_oldest() {}
+    }
+
+    /// Drops the oldest declined trace of the route with the most; samples only when no route
+    /// has any declined trace left. `false` when every bucket is empty.
+    fn drop_oldest(&mut self) -> bool {
+        let declined = self.routes.values_mut().max_by_key(|b| b.examples.len()).and_then(|b| b.examples.pop_front());
+        let dropped = declined
+            .or_else(|| self.routes.values_mut().max_by_key(|b| b.samples.len()).and_then(|b| b.samples.pop_front()));
+        dropped.map(|example| self.bytes -= example.bytes()).is_some()
     }
 
     fn evict_stalest_route(&mut self) {
         let stalest = self.routes.iter().min_by_key(|(_, b)| b.touched).map(|(k, _)| k.clone());
         if let Some(bucket) = stalest.and_then(|key| self.routes.remove(&key)) {
-            self.bytes -= bucket.examples.iter().map(Example::bytes).sum::<usize>();
+            self.bytes -= bucket.traces().map(Example::bytes).sum::<usize>();
         }
     }
 
-    /// The due route with the most traces, if any. Routes in `owned` have a mounted module.
-    pub fn due(&mut self, owned: &HashSet<String>) -> Option<(String, Trigger)> {
+    /// The due route with the most traces, if any. `owned` describes the routes that have
+    /// mounted modules; a route not in it has none.
+    pub fn due(&mut self, owned: &HashMap<String, RouteModule>, min_samples: usize) -> Option<(String, Trigger)> {
         let mut best: Option<(u64, String, Trigger)> = None;
         for (key, bucket) in &mut self.routes {
-            if bucket.seen == bucket.checked || owned.contains(key) {
+            if bucket.seen == bucket.checked {
                 continue;
             }
+            // Not marked checked: once the route's module changes, it must be looked at again.
+            let recompile = match owned.get(key) {
+                None => false,
+                Some(RouteModule::Recompilable { seen_at_compile, .. })
+                    if bucket.seen >= RECOMPILE_GROWTH * (*seen_at_compile).max(1) =>
+                {
+                    true
+                }
+                Some(_) => continue,
+            };
             if bucket.tries >= MAX_TRIES || bucket.seen < bucket.retry_at {
                 bucket.checked = bucket.seen;
                 continue;
             }
-            let Some(trigger) = trigger(&bucket.examples) else {
-                bucket.checked = bucket.seen;
-                continue;
+            let trigger = match (bucket.trigger(min_samples), recompile) {
+                (Some(Trigger::Full), true) => Trigger::Recompile,
+                (Some(trigger), false) => trigger,
+                _ => {
+                    bucket.checked = bucket.seen;
+                    continue;
+                }
             };
             // A due bucket stays unchecked: if another route goes first, it is next.
             if best.as_ref().is_none_or(|(seen, _, _)| bucket.seen > *seen) {
@@ -185,16 +333,16 @@ impl Buckets {
         best.map(|(_, key, trigger)| (key, trigger))
     }
 
-    /// The worker job for `route_key`, for the worker to read from a file.
-    pub fn job(&self, route_key: &str, trigger: Trigger) -> Option<Value> {
+    /// The worker job for `route_key`, for the worker to read from a file. `replacing` is the
+    /// route's module for a recompile.
+    pub fn job(&self, route_key: &str, trigger: Trigger, replacing: Option<&RouteModule>) -> Option<Value> {
         let bucket = self.routes.get(route_key)?;
-        let examples: Vec<Value> = bucket.examples.iter().map(|e| json!({"text": e.text, "reply": e.reply})).collect();
         let mut ood: Vec<&str> = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = std::collections::HashSet::new();
         let mut others: Vec<&Bucket> =
             self.routes.iter().filter(|(k, _)| k.as_str() != route_key).map(|(_, b)| b).collect();
         others.sort_by_key(|b| std::cmp::Reverse(b.touched));
-        for example in others.iter().flat_map(|b| b.examples.iter().rev()) {
+        for example in others.iter().flat_map(|b| b.traces().collect::<Vec<_>>().into_iter().rev()) {
             if ood.len() >= MAX_OOD_TEXTS {
                 break;
             }
@@ -202,15 +350,25 @@ impl Buckets {
                 ood.push(&example.text);
             }
         }
-        Some(json!({
+        let mut job = json!({
             "route_key": route_key,
-            "name": module_name(route_key),
+            "name": module_name(route_key, 0),
+            "round": 0,
             "trigger": trigger.name(),
             "system": bucket.system,
-            "examples": examples,
+            "examples": bucket.examples.iter().map(Example::to_json).collect::<Vec<_>>(),
+            "samples": bucket.samples.iter().map(Example::to_json).collect::<Vec<_>>(),
+            "certify_share": CERTIFY_SHARE,
+            "seen": bucket.seen,
             "ood_texts": ood,
             "prior_failures": bucket.prior_failures,
-        }))
+        });
+        if let (Trigger::Recompile, Some(RouteModule::Recompilable { name, path, round, .. })) = (trigger, replacing) {
+            job["name"] = json!(module_name(route_key, round + 1));
+            job["round"] = json!(round + 1);
+            job["replaces"] = json!({"name": name, "path": path});
+        }
+        Some(job)
     }
 
     /// A failed attempt (refusal or worker error): back off until the trace count doubles.
@@ -225,13 +383,21 @@ impl Buckets {
         (bucket.tries, bucket.retry_at)
     }
 
+    /// A module was compiled and mounted: the route starts its next round with every try.
+    pub fn compiled(&mut self, route_key: &str) {
+        if let Some(bucket) = self.routes.get_mut(route_key) {
+            (bucket.tries, bucket.retry_at, bucket.checked) = (0, 0, 0);
+            bucket.prior_failures.clear();
+        }
+    }
+
     /// The route's module was archived: the traces that taught it are dropped, and the route
     /// backs off like a refusal.
     pub fn archived(&mut self, route_key: &str, reason: &str) -> (u32, u64) {
         let failure = json!({"reason": format!("archived after mounting: {reason}")});
         let backoff = self.failed(route_key, failure);
         if let Some(bucket) = self.routes.get_mut(route_key) {
-            let dropped: usize = bucket.examples.drain(..).map(|e| e.bytes()).sum();
+            let dropped: usize = bucket.examples.drain(..).chain(bucket.samples.drain(..)).map(|e| e.bytes()).sum();
             self.bytes -= dropped;
         }
         backoff
@@ -246,30 +412,27 @@ fn fold(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-/// Cold: one folded request seen `COLD_REPEATS` times, always with one reply. Full:
-/// `FULL_MIN_TRACES` traces with at least two replies that each recur `MIN_PER_REPLY` times.
-fn trigger(examples: &VecDeque<Example>) -> Option<Trigger> {
-    let mut replies: HashMap<&str, usize> = HashMap::new();
-    for example in examples {
-        *replies.entry(example.reply.trim()).or_default() += 1;
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn cut(mut text: String, max: usize) -> String {
+    if text.len() > max {
+        let mut end = max;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
     }
-    let recurring = replies.values().filter(|&&n| n >= MIN_PER_REPLY).count();
-    if examples.len() >= FULL_MIN_TRACES && recurring >= 2 {
-        return Some(Trigger::Full);
-    }
-    let mut requests: HashMap<String, (usize, &str, bool)> = HashMap::new();
-    for example in examples {
-        let entry = requests.entry(fold(&example.text)).or_insert((0, example.reply.as_str(), true));
-        entry.0 += 1;
-        entry.2 &= entry.1 == example.reply;
-    }
-    requests.values().any(|&(n, _, consistent)| n >= COLD_REPEATS && consistent).then_some(Trigger::Cold)
+    text
 }
 
-/// `rk-<first 12 hex digits>.int8`, the name `scripts/kasc_build.py` gives the same route.
-pub fn module_name(route_key: &str) -> String {
+/// `rk-<first 12 hex digits>.int8`, the name `scripts/kasc_build.py` gives the same route; a
+/// recompile of round `k` is `rk-<12 hex>.r<k>.int8`.
+pub fn module_name(route_key: &str, round: u32) -> String {
     let hex = route_key.trim_start_matches("sha256:");
-    format!("rk-{}.int8", &hex[..hex.len().min(12)])
+    let hex = &hex[..hex.len().min(12)];
+    match round {
+        0 => format!("rk-{hex}.int8"),
+        round => format!("rk-{hex}.r{round}.int8"),
+    }
 }
 
 /// Reads `traces.jsonl` from a saved offset, whole lines only; a shorter file starts over.
@@ -345,19 +508,19 @@ impl Compiler {
     }
 
     /// Reads new trace lines; returns the next due route and its job, if any.
-    pub fn poll(&self, owned: &HashSet<String>) -> Option<(String, Trigger, Value)> {
+    pub fn poll(&self, owned: &HashMap<String, RouteModule>) -> Option<(String, Trigger, Value)> {
         let mut buckets = self.buckets.lock().unwrap();
         if let Err(error) = self.tail.lock().unwrap().read_into(&mut buckets) {
             eprintln!("kascd: compiler: cannot read {}: {error}", self.settings.home.trace_log().display());
         }
-        let (route_key, trigger) = buckets.due(owned)?;
-        let job = buckets.job(&route_key, trigger)?;
+        let (route_key, trigger) = buckets.due(owned, self.settings.min_samples)?;
+        let job = buckets.job(&route_key, trigger, owned.get(&route_key))?;
         Some((route_key, trigger, job))
     }
 
     /// Runs the worker on one job; never panics, and every failure is a `Refused`.
     pub async fn compile(&self, route_key: &str, trigger: Trigger, mut job: Value) -> WorkerOutcome {
-        let name = module_name(route_key);
+        let name = job["name"].as_str().unwrap_or_default().to_string();
         self.stats.lock().unwrap().compiling = Some(route_key.to_string());
         let settings = &self.settings;
         let fill = json!({
@@ -511,6 +674,11 @@ impl Compiler {
         self.record_refusal(route_key, trigger, module, reason, &Value::Null, 0);
     }
 
+    /// A module of this route was compiled and mounted: its backoff starts over.
+    pub fn compiled(&self, route_key: &str) {
+        self.buckets.lock().unwrap().compiled(route_key);
+    }
+
     /// A module of this route was archived: drop its traces and back off.
     pub fn archived(&self, route_key: &str, reason: &str) {
         let (tries, retry_at) = self.buckets.lock().unwrap().archived(route_key, reason);
@@ -522,6 +690,9 @@ impl Compiler {
         json!({
             "enabled": true,
             "backend": self.settings.config.backend,
+            "epsilon": self.settings.config.epsilon,
+            "delta": self.settings.config.delta,
+            "min_samples": self.settings.min_samples,
             "routes_tracked": self.buckets.lock().unwrap().route_count(),
             "compiled": stats.compiled,
             "refused": stats.refused,
@@ -554,72 +725,170 @@ fn retry_message(tries: u32, retry_at: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kasc::load_kasc;
+    use crate::kasc::tests::{scratch_dir, write_compiled_tiny_kasc, write_tiny_kasc_with};
 
-    fn line(route: &str, text: &str, reply: &str) -> String {
-        json!({"status": "MISS", "route_key": route, "system": "s", "user_text": text,
-               "upstream_status": 200, "upstream_response": reply, "request_messages": []})
-        .to_string()
-    }
-
+    /// Every test route uses this many samples as `min_samples`, small enough to type out.
+    const MIN: usize = 20;
     const A: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
+    /// A MISS on a route no module reads: a sample at probability 1.
+    fn line(route: &str, text: &str, reply: &str) -> String {
+        traced("MISS", route, text, reply, json!(1.0))
+    }
+
+    /// An ABSTAIN outside the sample: a decline the next module learns from.
+    fn declined(route: &str, text: &str, reply: &str) -> String {
+        traced("ABSTAIN", route, text, reply, Value::Null)
+    }
+
+    fn traced(status: &str, route: &str, text: &str, reply: &str, sample: Value) -> String {
+        json!({"timestamp": "2026-12-06T10:00:00.000Z", "status": status, "route_key": route, "system": "s",
+               "user_text": text, "upstream_status": 200, "upstream_response": reply, "request_messages": [],
+               "sample": sample})
+        .to_string()
+    }
+
+    fn none() -> HashMap<String, RouteModule> {
+        HashMap::new()
+    }
+
+    fn owned(route: &str, module: RouteModule) -> HashMap<String, RouteModule> {
+        HashMap::from([(route.to_string(), module)])
+    }
+
+    fn recompilable(seen_at_compile: u64) -> RouteModule {
+        RouteModule::Recompilable {
+            name: "rk-aaaaaaaaaaaa.int8".into(),
+            path: PathBuf::from("/m/rk-aaaaaaaaaaaa.int8.kasc"),
+            round: 0,
+            seen_at_compile,
+        }
+    }
+
     #[test]
-    fn only_successful_misses_and_abstains_with_text_are_kept() {
+    fn misses_abstains_and_canaries_with_text_and_a_200_are_kept() {
         let mut buckets = Buckets::default();
         buckets.observe(&line(A, "q", "a"));
-        let hit = json!({"status": "HIT", "route_key": A, "user_text": "q", "upstream_status": 200, "upstream_response": "a"});
-        buckets.observe(&hit.to_string());
-        let failed = json!({"status": "MISS", "route_key": A, "user_text": "q", "upstream_status": 500, "upstream_response": "a"});
-        buckets.observe(&failed.to_string());
-        let no_text = json!({"status": "MISS", "route_key": A, "user_text": null, "upstream_status": 200, "upstream_response": "a"});
-        buckets.observe(&no_text.to_string());
-        buckets.observe(&line(A, &"x".repeat(MAX_TEXT_BYTES + 1), "a"));
+        buckets.observe(&traced("CANARY", A, "q", "a", json!(0.02)));
+        buckets.observe(&declined(A, "q", "a"));
+        for skipped in [
+            json!({"status": "HIT", "route_key": A, "user_text": "q", "upstream_status": 200, "upstream_response": "a"}),
+            json!({"status": "MISS", "route_key": A, "user_text": "q", "upstream_status": 500, "upstream_response": "a"}),
+            json!({"status": "MISS", "route_key": A, "user_text": null, "upstream_status": 200, "upstream_response": "a"}),
+            json!({"status": "MISS", "route_key": "", "user_text": "q", "upstream_status": 200, "upstream_response": "a"}),
+        ] {
+            buckets.observe(&skipped.to_string());
+        }
         buckets.observe("not json");
-        assert_eq!(buckets.routes[A].seen, 1);
+        let bucket = &buckets.routes[A];
+        assert_eq!((bucket.seen, bucket.samples.len(), bucket.examples.len()), (3, 2, 1));
+    }
+
+    #[test]
+    fn long_and_empty_replies_stay_in_the_sample() {
+        let mut buckets = Buckets::default();
+        buckets.observe(&line(A, &"é".repeat(MAX_TEXT_BYTES), &"r".repeat(MAX_REPLY_BYTES + 5)));
+        let tool_call = json!({"timestamp": "t", "status": "MISS", "route_key": A, "user_text": "q",
+                               "upstream_status": 200, "upstream_response": null, "sample": 1.0});
+        buckets.observe(&tool_call.to_string());
+        let samples = &buckets.routes[A].samples;
+        assert_eq!((samples[0].text.len(), samples[0].reply.len()), (MAX_TEXT_BYTES, MAX_REPLY_BYTES));
+        assert_eq!(samples[1].reply, "", "no module may answer a request the upstream answered without text");
+        assert_eq!(buckets.bytes, samples.iter().map(Example::bytes).sum::<usize>());
     }
 
     #[test]
     fn cold_needs_three_folded_repeats_with_one_reply() {
         let mut buckets = Buckets::default();
-        let owned = HashSet::new();
         buckets.observe(&line(A, "What is the refund window?", "30 days"));
         buckets.observe(&line(A, "what is  the REFUND window?", "30 days"));
-        assert_eq!(buckets.due(&owned), None);
+        assert_eq!(buckets.due(&none(), MIN), None);
         buckets.observe(&line(A, "What is the refund window?  ", "30 days"));
-        assert_eq!(buckets.due(&owned), Some((A.to_string(), Trigger::Cold)));
+        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Cold)));
 
         buckets.observe(&line(B, "q", "yes"));
         buckets.observe(&line(B, "q", "no"));
         buckets.observe(&line(B, "q", "yes"));
-        assert_eq!(buckets.due(&owned).map(|d| d.0), Some(A.to_string()), "B answered q two ways");
+        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(A.to_string()), "B answered q two ways");
+        for _ in 0..3 {
+            buckets.observe(&line(B, "a tool call", ""));
+        }
+        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(A.to_string()), "an empty reply is no answer");
     }
 
     #[test]
-    fn full_needs_two_recurring_replies_over_twenty_traces() {
+    fn full_needs_min_samples_with_two_recurring_replies() {
         let mut buckets = Buckets::default();
-        for i in 0..19 {
+        for i in 0..30 {
+            buckets.observe(&declined(A, &format!("declined {i}"), if i % 2 == 0 { "P1" } else { "P2" }));
+        }
+        for i in 0..MIN - 1 {
             buckets.observe(&line(A, &format!("ticket {i}"), if i % 2 == 0 { "P1" } else { "P2" }));
         }
-        assert_eq!(buckets.due(&HashSet::new()), None);
-        buckets.observe(&line(A, "ticket 19", "P1"));
-        assert_eq!(buckets.due(&HashSet::new()), Some((A.to_string(), Trigger::Full)));
+        assert_eq!(buckets.due(&none(), MIN), None, "declined traces cannot certify");
+        buckets.observe(&line(A, "ticket last", "P1"));
+        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Full)));
     }
 
     #[test]
-    fn owned_routes_are_never_due_and_a_bucket_found_not_due_waits_for_a_new_trace() {
+    fn pending_and_fixed_routes_are_never_due_and_are_looked_at_again_once_free() {
         let mut buckets = Buckets::default();
         for _ in 0..3 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert_eq!(buckets.due(&HashSet::from([A.to_string()])), None);
-        assert!(buckets.due(&HashSet::new()).is_some(), "no longer owned (an archive also backs off)");
+        assert_eq!(buckets.due(&owned(A, RouteModule::Pending), MIN), None);
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN), None);
+        assert!(buckets.due(&none(), MIN).is_some(), "no longer owned (an archive also backs off)");
         buckets.observe(&line(B, "q", "x"));
-        assert_eq!(buckets.due(&HashSet::from([A.to_string()])), None);
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN), None);
         assert_eq!(buckets.routes[B].checked, 1, "B was found not due at 1 trace");
         buckets.observe(&line(B, "q", "x"));
         buckets.observe(&line(B, "q", "x"));
-        assert_eq!(buckets.due(&HashSet::from([A.to_string()])).map(|d| d.0), Some(B.to_string()));
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN).map(|d| d.0), Some(B.to_string()));
+    }
+
+    #[test]
+    fn an_active_module_is_recompiled_once_the_route_doubles_its_traces() {
+        let mut buckets = Buckets::default();
+        for i in 0..MIN {
+            buckets.observe(&line(A, &format!("ticket {i}"), if i % 2 == 0 { "P1" } else { "P2" }));
+        }
+        let active = owned(A, recompilable(MIN as u64));
+        for i in 0..MIN - 1 {
+            buckets.observe(&declined(A, &format!("new {i}"), "P3"));
+            assert_eq!(buckets.due(&active, MIN), None, "{} traces < {}", MIN + i + 1, 2 * MIN);
+        }
+        buckets.observe(&declined(A, "new last", "P3"));
+        assert_eq!(buckets.due(&active, MIN), Some((A.to_string(), Trigger::Recompile)));
+        let job = buckets.job(A, Trigger::Recompile, active.get(A)).unwrap();
+        assert_eq!((job["name"].as_str(), job["round"].as_u64()), (Some("rk-aaaaaaaaaaaa.r1.int8"), Some(1)));
+        assert_eq!(job["replaces"], json!({"name": "rk-aaaaaaaaaaaa.int8", "path": "/m/rk-aaaaaaaaaaaa.int8.kasc"}));
+        assert_eq!((job["samples"].as_array().unwrap().len(), job["examples"].as_array().unwrap().len()), (MIN, MIN));
+        assert_eq!(job["samples"][0]["timestamp"], "2026-12-06T10:00:00.000Z", "a sample's role hashes it");
+    }
+
+    #[test]
+    fn route_modules_are_read_from_the_mounted_modules() {
+        let dir = scratch_dir("compiler-route-modules");
+        let route = |name: &str, key: &str| json!({"route_key": key, "template": "embed_head", "name": name});
+        let compiled = |name: &str, key: &str, mode: &str| {
+            let fields =
+                route(name, key).as_object().unwrap().clone().into_iter().chain([("mode".into(), json!(mode))]);
+            let receipt = json!({"route_traces_seen": 40, "round": 2});
+            load_kasc(&write_compiled_tiny_kasc(&dir, name, Value::Object(fields.collect()), receipt)).unwrap()
+        };
+        let active = compiled("one", A, "active");
+        let waiting = compiled("two", B, "shadow");
+        let copied = load_kasc(&write_tiny_kasc_with(&dir, "copied", json!({"route_key": "sha256:c"}))).unwrap();
+        let mounted = [(&active, Mode::Active), (&waiting, Mode::Shadow), (&copied, Mode::Active)];
+        let routes = RouteModule::of_routes(mounted.into_iter(), Path::new("/m"));
+        let expected =
+            RouteModule::Recompilable { name: "one".into(), path: "/m/one.kasc".into(), round: 2, seen_at_compile: 40 };
+        assert_eq!(routes[A], expected);
+        assert_eq!(routes[B], RouteModule::Pending);
+        assert_eq!(routes["sha256:c"], RouteModule::Fixed, "no receipt from this compiler");
     }
 
     #[test]
@@ -631,34 +900,35 @@ mod tests {
         for _ in 0..4 {
             buckets.observe(&line(B, "q", "b"));
         }
-        assert_eq!(buckets.due(&HashSet::new()).map(|d| d.0), Some(B.to_string()), "most traces first");
-        assert_eq!(buckets.due(&HashSet::from([B.to_string()])).map(|d| d.0), Some(A.to_string()));
+        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(B.to_string()), "most traces first");
+        assert_eq!(buckets.due(&owned(B, RouteModule::Pending), MIN).map(|d| d.0), Some(A.to_string()));
     }
 
     #[test]
     fn a_failure_backs_off_until_the_trace_count_doubles_and_stops_after_max_tries() {
         let mut buckets = Buckets::default();
-        let owned = HashSet::new();
         for _ in 0..3 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert!(buckets.due(&owned).is_some());
+        assert!(buckets.due(&none(), MIN).is_some());
         assert_eq!(buckets.failed(A, json!({"reason": "gate"})), (1, 6));
         for seen in 4..6 {
             buckets.observe(&line(A, "q", "a"));
-            assert_eq!(buckets.due(&owned), None, "seen {seen} < 6");
+            assert_eq!(buckets.due(&none(), MIN), None, "seen {seen} < 6");
         }
         buckets.observe(&line(A, "q", "a"));
-        assert!(buckets.due(&owned).is_some(), "6 traces: try again");
+        assert!(buckets.due(&none(), MIN).is_some(), "6 traces: try again");
         for _ in 1..MAX_TRIES {
             buckets.failed(A, json!({"reason": "gate"}));
         }
         for _ in 0..100 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert_eq!(buckets.due(&owned), None, "gave up after {MAX_TRIES} tries");
-        let job = buckets.job(A, Trigger::Cold).unwrap();
+        assert_eq!(buckets.due(&none(), MIN), None, "gave up after {MAX_TRIES} tries");
+        let job = buckets.job(A, Trigger::Cold, None).unwrap();
         assert_eq!(job["prior_failures"].as_array().unwrap().len(), MAX_PRIOR_FAILURES);
+        buckets.compiled(A);
+        assert!(buckets.due(&none(), MIN).is_some(), "a mounted module starts the route's tries over");
     }
 
     #[test]
@@ -666,18 +936,19 @@ mod tests {
         let mut buckets = Buckets::default();
         for _ in 0..30 {
             buckets.observe(&line(A, "refund window?", "30 days"));
+            buckets.observe(&declined(A, "refund window?", "30 days"));
         }
-        assert_eq!(buckets.archived(A, "canary agreement 0/20"), (1, 60));
-        assert!(buckets.routes[A].examples.is_empty());
+        assert_eq!(buckets.archived(A, "canary agreement 0/20"), (1, 120));
+        assert!(buckets.routes[A].examples.is_empty() && buckets.routes[A].samples.is_empty());
         assert_eq!(buckets.bytes, 0);
-        for _ in 0..29 {
+        for _ in 0..59 {
             buckets.observe(&line(A, "refund window?", "14 days"));
         }
-        assert_eq!(buckets.due(&HashSet::new()), None);
+        assert_eq!(buckets.due(&none(), MIN), None);
         buckets.observe(&line(A, "refund window?", "14 days"));
-        assert_eq!(buckets.due(&HashSet::new()), Some((A.to_string(), Trigger::Cold)));
-        let job = buckets.job(A, Trigger::Cold).unwrap();
-        assert!(job["examples"].as_array().unwrap().iter().all(|e| e["reply"] == "14 days"));
+        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Cold)));
+        let job = buckets.job(A, Trigger::Cold, None).unwrap();
+        assert!(job["samples"].as_array().unwrap().iter().all(|e| e["reply"] == "14 days"));
         assert!(job["prior_failures"][0]["reason"].as_str().unwrap().starts_with("archived after mounting"));
     }
 
@@ -685,16 +956,26 @@ mod tests {
     fn buckets_are_bounded_per_route_and_in_route_count() {
         let mut buckets = Buckets::default();
         for i in 0..MAX_TRACES_PER_ROUTE + 10 {
-            buckets.observe(&line(A, &format!("q{i}"), "a"));
+            buckets.observe(&declined(A, &format!("q{i}"), "a"));
         }
-        assert_eq!(buckets.routes[A].examples.len(), MAX_TRACES_PER_ROUTE);
-        assert_eq!(buckets.routes[A].examples[0].text, "q10", "oldest dropped");
+        for i in 0..MAX_SAMPLES_PER_ROUTE + 10 {
+            buckets.observe(&line(A, &format!("s{i}"), "a"));
+        }
+        let bucket = &buckets.routes[A];
+        assert_eq!((bucket.examples.len(), bucket.samples.len()), (MAX_TRACES_PER_ROUTE, MAX_SAMPLES_PER_ROUTE));
+        assert_eq!(
+            (bucket.examples[0].text.as_str(), bucket.samples[0].text.as_str()),
+            ("q10", "s10"),
+            "oldest dropped"
+        );
+        assert!(buckets.drop_oldest());
+        assert_eq!(buckets.routes[A].examples[0].text, "q11", "a decline goes before any sample");
         for i in 0..MAX_ROUTES {
             buckets.observe(&line(&format!("sha256:{i:064x}"), "q", "a"));
         }
         assert_eq!(buckets.route_count(), MAX_ROUTES);
         assert!(!buckets.routes.contains_key(A), "the stalest route was evicted");
-        let total: usize = buckets.routes.values().flat_map(|b| &b.examples).map(Example::bytes).sum();
+        let total: usize = buckets.routes.values().flat_map(Bucket::traces).map(Example::bytes).sum();
         assert_eq!(buckets.bytes, total);
     }
 
@@ -705,10 +986,20 @@ mod tests {
             buckets.observe(&line(A, "q", "a"));
         }
         buckets.observe(&line(B, "write a poem", "roses"));
-        let job = buckets.job(A, Trigger::Cold).unwrap();
-        assert_eq!(job["name"], "rk-aaaaaaaaaaaa.int8");
+        let job = buckets.job(A, Trigger::Cold, None).unwrap();
+        assert_eq!((job["name"].as_str(), job["round"].as_u64()), (Some("rk-aaaaaaaaaaaa.int8"), Some(0)));
         assert_eq!(job["ood_texts"], json!(["write a poem"]));
-        assert_eq!(job["examples"].as_array().unwrap().len(), 3);
+        assert_eq!((job["samples"].as_array().unwrap().len(), job["certify_share"].as_f64()), (3, Some(CERTIFY_SHARE)));
+        assert!(job.get("replaces").is_none());
+    }
+
+    #[test]
+    fn min_samples_follows_epsilon_and_delta_and_must_fit_a_bucket() {
+        // 59 clean answers certify 5% at delta 5%, 149 certify 2%: times 1.5, over the 40% certify share.
+        assert_eq!(min_samples(0.05, 0.05), Ok(222));
+        assert_eq!(min_samples(0.02, 0.05), Ok(559));
+        let error = min_samples(0.001, 0.05).unwrap_err();
+        assert!(error.contains("more than the 4096 a route keeps"), "{error}");
     }
 
     #[test]

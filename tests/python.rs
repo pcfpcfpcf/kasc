@@ -2,7 +2,9 @@
 //! - test_kasc_sandbox.py: the WSP sandbox fails closed. A rogue synthesis script cannot reach the
 //!   network, write or read outside its temp dir, or see kascd's environment, and a script that
 //!   tries is rejected.
-//! - test_kasc_compile_worker.py: the compile worker refuses a candidate with non-finite tensors.
+//! - test_kasc_compile_worker.py: the compile worker certifies each module's threshold on samples
+//!   it never trained on, recompiles a route on what its module declined, and refuses a candidate
+//!   it cannot vouch for (no certificate, no gain over the active module, non-finite tensors).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -26,6 +28,6 @@ fn rogue_wsp_scripts_are_blocked_and_rejected() {
 }
 
 #[test]
-fn the_compile_worker_refuses_non_finite_tensors() {
+fn the_compile_worker_certifies_recompiles_and_refuses() {
     run_suite("test_kasc_compile_worker.py");
 }

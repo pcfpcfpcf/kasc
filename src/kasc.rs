@@ -1,9 +1,11 @@
 //! The `.kasc` artifact: a SafeTensors file whose `__metadata__` carries `kasc.abi`,
 //! `kasc.router` and `kasc.receipt`, and whose tensors hold a clipped-ReLU dense stack plus the
-//! router's centroid and Stage 2 gate. See docs/KASC_FORMAT.md for the contract.
+//! router's centroid and, unless the module has none, its Stage 2 gate. See docs/KASC_FORMAT.md
+//! for the contract.
 //!
-//! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate followed by
-//! the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module is for.
+//! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate (if any)
+//! followed by the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module
+//! is for.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -160,8 +162,14 @@ pub struct Kasc {
     input_scale: Vec<f32>,
     input_shift: Vec<f32>,
     layers: Vec<Layer>,
-    gate_u: Vec<f32>,
-    gate_tau: f32,
+    gate: Option<Gate>,
+}
+
+/// Stage 2: the module answers only where `u.x - tau > 0`. A recompiled module has none; its
+/// ABSTAIN column turns away what it must not answer.
+struct Gate {
+    u: Vec<f32>,
+    tau: f32,
 }
 
 /// Outcome of one forward pass. `confidence` is the winning decision column, in [0, 1].
@@ -173,7 +181,7 @@ pub enum Verdict {
     },
     /// Stage 2 gate closed: the input is outside the module's domain.
     OutOfDomain,
-    /// Gate open, but no decision column reached `decide_min` or the module chose ABSTAIN.
+    /// Gate open (or none), but no decision column reached `decide_min` or the module chose ABSTAIN.
     LowMargin,
 }
 
@@ -256,8 +264,15 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
 
     let layers = (0..abi.num_layers).map(|i| load_layer(&st, i)).collect::<Result<Vec<_>, _>>()?;
     let router = &sections["kasc.router"];
-    let (_, gate_u) = to_f32(&st, router_tensor_name(router, "stage2", "u")?)?;
-    let (_, tau) = to_f32(&st, router_tensor_name(router, "stage2", "tau")?)?;
+    let gate = match router.get("stage2") {
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let (_, u) = to_f32(&st, router_tensor_name(router, "stage2", "u")?)?;
+            let (_, tau) = to_f32(&st, router_tensor_name(router, "stage2", "tau")?)?;
+            let [tau] = tau[..] else { return Err(format_error("router tau must be one value")) };
+            Some(Gate { u, tau })
+        }
+    };
     let (_, centroid) = to_f32(&st, router_tensor_name(router, "stage1", "centroid")?)?;
     let (_, input_scale) = to_f32(&st, INPUT_SCALE)?;
     let (_, input_shift) = to_f32(&st, INPUT_SHIFT)?;
@@ -271,13 +286,12 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
             schema_width - abi.embedder.dim
         )));
     }
-    let widths_agree = [gate_u.len(), input_shift.len(), centroid.len(), layers.first().map_or(0, |l| l.rows)]
+    let gate_width = gate.as_ref().map_or(width, |g| g.u.len());
+    let widths_agree = [gate_width, input_shift.len(), centroid.len(), layers.first().map_or(0, |l| l.rows)]
         .iter()
         .all(|&w| w == width);
-    if !widths_agree || tau.len() != 1 {
-        return Err(format_error(
-            "router u, centroid, input_scale/shift and w0 must share the input width; tau must be one value",
-        ));
+    if !widths_agree {
+        return Err(format_error("router u, centroid, input_scale/shift and w0 must share the input width"));
     }
     if layers.windows(2).any(|pair| pair[0].cols != pair[1].rows) {
         return Err(format_error("consecutive layers disagree on their shared width"));
@@ -304,8 +318,7 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
         input_scale,
         input_shift,
         layers,
-        gate_u,
-        gate_tau: tau[0],
+        gate,
     })
 }
 
@@ -318,14 +331,14 @@ impl Kasc {
         &self.layers
     }
 
-    /// Stage 2 gate g(x) = max(0, u.x - tau): the module answers only when this is positive.
-    pub fn gate_margin(&self, x: &[f32]) -> f32 {
-        dot(&self.gate_u, x) - self.gate_tau
+    /// Stage 2: `u.x - tau > 0`, or always for a module without a gate.
+    pub fn gate_open(&self, x: &[f32]) -> bool {
+        self.gate.as_ref().is_none_or(|gate| dot(&gate.u, x) - gate.tau > 0.0)
     }
 
     /// Stage 2 gate, then the generic dense loop over the decision columns.
     pub fn decide(&self, x: &[f32]) -> Verdict {
-        if self.gate_margin(x) <= 0.0 {
+        if !self.gate_open(x) {
             return Verdict::OutOfDomain;
         }
         let out = self.run_kasc(x);
@@ -388,7 +401,33 @@ pub mod tests {
         write_kasc(dir, name, embed_dim, json!({}))
     }
 
+    /// The tiny module without a Stage 2 gate, as the compiler writes a recompiled module.
+    pub fn write_gateless_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
+        write_kasc_routed(dir, name, 1, json!({}), json!({"stage1": {"centroid": "c"}}), json!({}))
+    }
+
+    /// The tiny module with `abi_fields` and the receipt the compiler writes, e.g.
+    /// `{"route_traces_seen": 40, "round": 1}`.
+    pub fn write_compiled_tiny_kasc(dir: &Path, name: &str, abi_fields: Value, receipt: Value) -> PathBuf {
+        write_kasc_routed(dir, name, 1, abi_fields, gated_router(), receipt)
+    }
+
+    fn gated_router() -> Value {
+        json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}})
+    }
+
     fn write_kasc(dir: &Path, name: &str, embed_dim: usize, abi_fields: Value) -> PathBuf {
+        write_kasc_routed(dir, name, embed_dim, abi_fields, gated_router(), json!({}))
+    }
+
+    fn write_kasc_routed(
+        dir: &Path,
+        name: &str,
+        embed_dim: usize,
+        abi_fields: Value,
+        router: Value,
+        receipt: Value,
+    ) -> PathBuf {
         let mut abi = json!({
             "format": FORMAT_VERSION, "runner": SUPPORTED_RUNNER, "num_layers": 1,
             "embedder": {"name": "test", "dim": embed_dim, "pooling": "cls", "normalize": true},
@@ -402,7 +441,6 @@ pub mod tests {
                 _ => abi.as_object_mut().unwrap().insert(key.clone(), value.clone()),
             };
         }
-        let router = json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}});
         let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         // w0 = [[1, 0, 0], [0, 1, 0]] stored as INT8 with column scales [0.5, 0.5, 1].
         let w0: Vec<u8> = [2i8, 0, 0, 0, 2, 0].iter().map(|&v| v as u8).collect();
@@ -416,12 +454,16 @@ pub mod tests {
             ("u", Dtype::F32, vec![1, 2], f32s(&[1.0, 0.0])),
             ("tau", Dtype::F32, vec![1], f32s(&[0.5])),
         ];
-        let views: Vec<(&str, TensorView)> =
-            tensors.iter().map(|(n, d, s, b)| (*n, TensorView::new(*d, s.clone(), b).unwrap())).collect();
+        let gated = router.get("stage2").is_some();
+        let views: Vec<(&str, TensorView)> = tensors
+            .iter()
+            .filter(|(n, ..)| gated || !["u", "tau"].contains(n))
+            .map(|(n, d, s, b)| (*n, TensorView::new(*d, s.clone(), b).unwrap()))
+            .collect();
         let metadata = std::collections::HashMap::from([
             ("kasc.abi".to_string(), abi.to_string()),
             ("kasc.router".to_string(), router.to_string()),
-            ("kasc.receipt".to_string(), "{}".to_string()),
+            ("kasc.receipt".to_string(), receipt.to_string()),
         ]);
         let path = dir.join(format!("{name}.kasc"));
         safetensors::serialize_to_file(views, Some(metadata), &path).unwrap();
@@ -449,6 +491,18 @@ pub mod tests {
         assert_eq!(answer(&[0.6, 0.8]), Some((1, 0.8)));
         assert_eq!(module.decide(&[0.6, 0.1]), Verdict::LowMargin);
         assert_eq!(module.decide(&[0.4, 0.9]), Verdict::OutOfDomain);
+    }
+
+    #[test]
+    fn a_module_without_a_gate_answers_where_the_gate_would_close() {
+        let dir = scratch_dir("kasc-gateless");
+        let gated = load_kasc(&write_tiny_kasc(&dir, "gated")).unwrap();
+        let gateless = load_kasc(&write_gateless_tiny_kasc(&dir, "gateless")).unwrap();
+        // x0 = 0.4 closes the tiny module's gate; column B = x1 = 0.9 clears decide_min.
+        assert_eq!(gated.decide(&[0.4, 0.9]), Verdict::OutOfDomain);
+        assert!(matches!(gateless.decide(&[0.4, 0.9]), Verdict::Answer { column: 1, .. }));
+        assert_eq!(gateless.decide(&[0.4, 0.1]), Verdict::LowMargin);
+        assert!(!gateless.tensors.iter().any(|t| t.name == "u"), "no gate tensors are needed");
     }
 
     #[test]

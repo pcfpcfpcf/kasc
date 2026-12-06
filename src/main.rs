@@ -201,6 +201,7 @@ fn serve(args: &[String]) -> Result<(), String> {
             config: config.compiler.clone(),
             listen: config.listen.clone(),
             interval,
+            min_samples: compiler::min_samples(config.compiler.epsilon, config.compiler.delta)?,
         }),
         (true, Err(error)) => {
             eprintln!("kascd: background compiler off: {error}");

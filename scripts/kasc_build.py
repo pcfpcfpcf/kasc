@@ -289,11 +289,12 @@ def loo_penalty(embeddings, targets, labels):
 
 
 def ridge_readout(embeddings, labels, class_count, select_penalty=loo_penalty):
-    """Closed-form ridge from embeddings to one-hot labels; `select_penalty` picks lambda."""
+    """Closed-form ridge from embeddings to one-hot labels; `select_penalty` picks lambda. Also
+    returns each training row's leave-one-out outputs at that lambda (unclipped)."""
     targets = np.eye(class_count)[labels]
     penalty, fit = select_penalty(embeddings, targets, labels)
-    weights, bias, _ = solve_ridge(embeddings, targets, penalty)
-    return weights, bias, fit
+    weights, bias, loo = solve_ridge(embeddings, targets, penalty)
+    return weights, bias, fit, loo
 
 
 def background_gate(embeddings, background_mean):
@@ -308,7 +309,7 @@ def background_gate(embeddings, background_mean):
 
 
 def build_ridge(embeddings, labels, class_count, background_mean, select_penalty=loo_penalty):
-    weights, bias, fit = ridge_readout(embeddings, labels, class_count, select_penalty)
+    weights, bias, fit, _ = ridge_readout(embeddings, labels, class_count, select_penalty)
 
     u, tau, gate_fit = background_gate(embeddings, background_mean)
     return head(weights, bias, unit(embeddings.mean(axis=0)), u, tau), fit | gate_fit
@@ -388,13 +389,21 @@ def run_head(x, tensors):
     return h
 
 
+def gate_open(x, tensors):
+    """kascd's Stage 2 gate, u.x - tau > 0, per row; open everywhere for a module without one."""
+    if "router_u" not in tensors:
+        return np.ones(len(x), dtype=bool)
+    return x @ tensors["router_u"][0] - tensors["router_tau"][0] > 0
+
+
 def decide(x, tensors, decide_min):
-    """kascd's Stage 2 gate then argmax; returns the chosen column, or the ABSTAIN index."""
+    """kascd's Stage 2 gate then argmax (answer columns win ties); returns the chosen column, or
+    the ABSTAIN index."""
     outputs = run_head(x, tensors)
     abstain = outputs.shape[1] - 1
     choice = outputs.argmax(axis=1)
-    gate_open = x @ tensors["router_u"][0] - tensors["router_tau"][0] > 0
-    return np.where(gate_open & (outputs.max(axis=1) >= decide_min) & (choice != abstain), choice, abstain)
+    answered = gate_open(x, tensors) & (outputs.max(axis=1) >= decide_min) & (choice != abstain)
+    return np.where(answered, choice, abstain)
 
 
 def mean_nll(x, tensors, labels):

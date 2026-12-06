@@ -1,16 +1,21 @@
 //! Wave 2 end to end: kascd compiles its own modules from live traffic and earns their promotion.
 //!
 //! A mock upstream answers three routes from an oracle; the compiler LLM is
-//! tests/fixtures/mock_compiler_llm.py behind the vendor-neutral `command` backend.
+//! tests/fixtures/mock_compiler_llm.py behind the vendor-neutral `command` backend. Modules are
+//! certified at epsilon = 5%, so a full compile waits for `SAMPLES_TO_CERTIFY` samples.
 //! - refunds (full path): a rule over a JSON field. The mock LLM returns an `exact_wsp` spec, the
-//!   WSP script runs in the sandbox, the module mounts in shadow, earns 25 agreeing shadow
-//!   observations, is promoted and then answers HITs under 30 ms.
+//!   WSP script runs in the sandbox, the module certifies, mounts in shadow, earns 25 agreeing
+//!   shadow observations, is promoted and then answers HITs under 30 ms.
 //! - policy (cold path): one question asked three times compiles without asking the LLM; after
 //!   promotion the oracle changes its answer and the canary archives the module.
-//! - coin tosses (full path): the replies do not follow from the text, so the Reality Gate refuses
-//!   the candidate; a negative receipt is written and more traffic short of double the traces
-//!   does not start another attempt.
+//! - coin tosses (full path): the replies do not follow from the text, so no answer threshold
+//!   certifies; a negative receipt is written and more traffic short of double the traces does
+//!   not start another attempt.
 //! - poetry: every reply differs, so it never compiles.
+//!
+//! A second test drives a recompile: a route's active module is replaced by the next round once
+//! the route's traces double (the recompile itself is the worker's, tested in
+//! scripts/test_kasc_compile_worker.py; here a stub stands in for it).
 
 mod common;
 
@@ -25,7 +30,9 @@ use common::*;
 const REFUND_SYSTEM: &str = "You approve refund requests. Reply APPROVE or REVIEW.";
 const POLICY_SYSTEM: &str = "You answer questions about the store's policies in a few words.";
 const COIN_SYSTEM: &str = "Toss a coin. Reply HEADS or TAILS.";
-const COIN_TRACES: usize = 40;
+/// `compiler::min_samples(0.05, 0.05)`, plus a few.
+const SAMPLES_TO_CERTIFY: usize = 240;
+const COIN_TRACES: usize = SAMPLES_TO_CERTIFY;
 const POET_SYSTEM: &str = "You are a poet. Answer every message with a new short poem.";
 const WINDOW_QUESTION: &str = "What is the refund window?";
 const REVIEW_ABOVE: f64 = 100.0;
@@ -35,7 +42,8 @@ const PROMOTION_TRACES: u64 = 25;
 /// machine with other tests, so it only gets a sanity bound.
 const HIT_BUDGET_US: u64 = if cfg!(debug_assertions) { 100_000 } else { 30_000 };
 
-/// 40 refund tickets: 8 openings x 5 endings, amounts cycling on both sides of the threshold.
+/// Refund tickets: 8 openings x 5 endings, each with its own case number (so no ticket repeats
+/// and the route never takes the cold path), amounts cycling on both sides of the threshold.
 fn refund_tickets() -> Vec<(String, u32)> {
     let openings = [
         "Please refund my order",
@@ -50,8 +58,9 @@ fn refund_tickets() -> Vec<(String, u32)> {
     let endings = ["from last week", "number 4411", "placed on Monday", "thanks", "as soon as possible"];
     let amounts = [12, 35, 49, 80, 95, 130, 160, 220, 310, 480];
     let mut tickets = Vec::new();
-    for (i, (opening, ending)) in openings.iter().flat_map(|o| endings.iter().map(move |e| (o, e))).enumerate() {
-        tickets.push((format!("{opening} {ending}"), amounts[(i * 7) % amounts.len()]));
+    let pairs = openings.iter().flat_map(|o| endings.iter().map(move |e| (o, e)));
+    for (i, (opening, ending)) in pairs.cycle().take(SAMPLES_TO_CERTIFY).enumerate() {
+        tickets.push((format!("{opening} {ending}, case {}", 4400 + i), amounts[(i * 7) % amounts.len()]));
     }
     tickets
 }
@@ -92,7 +101,7 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
     let llm_record = home.join("llm-calls");
     let mock_llm = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mock_compiler_llm.py");
     let config = format!(
-        "[compiler]\nbackend = \"command\"\nargv = [\"python3\", {:?}, {:?}]\ntimeout_s = 60\n",
+        "[compiler]\nbackend = \"command\"\nargv = [\"python3\", {:?}, {:?}]\ntimeout_s = 60\nepsilon = 0.05\n",
         mock_llm.display().to_string(),
         llm_record.display().to_string()
     );
@@ -159,7 +168,7 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
         .collect();
     assert_eq!(refusals.len(), 1, "{refusals:?}");
     let refusal: Value = serde_json::from_str(&std::fs::read_to_string(&refusals[0]).unwrap()).unwrap();
-    assert!(refusal["reason"].as_str().unwrap().starts_with("Reality Gate failed"), "{refusal}");
+    assert!(refusal["reason"].as_str().unwrap().starts_with("no answer threshold certifies"), "{refusal}");
     assert!(refusal["gates"].as_array().unwrap().iter().any(|g| g["passed"] == false));
     assert_eq!(refusal["try"], 1);
     println!("refused: {} ({})", refusal["reason"], refusal["retry"]);
@@ -259,5 +268,118 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
     }
     assert_eq!(prompts, 2);
     println!("upstream calls: {}; compiler {}", calls.lock().unwrap().len(), stats["compiler"]);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+const SUPPORT_SYSTEM: &str = "Route the support message. Reply BILLING or LOGIN.";
+
+/// Support messages: billing and login problems, each with its own ticket number.
+fn support_messages(count: usize, first_ticket: usize) -> Vec<(String, &'static str)> {
+    let billing = [
+        "I was charged twice this month",
+        "My invoice shows the wrong amount",
+        "Please refund the duplicate payment",
+        "Why was my card billed again",
+        "The subscription fee went up without notice",
+    ];
+    let login = [
+        "I cannot log in to my account",
+        "The password reset link does not work",
+        "My two factor code never arrives",
+        "The app keeps saying my session expired",
+        "I am locked out after too many attempts",
+    ];
+    let endings = ["since yesterday", "on the mobile app", "please help", "it is urgent", "for the third time"];
+    (0..count)
+        .map(|i| {
+            let (openings, label) = if i % 2 == 0 { (&billing, "BILLING") } else { (&login, "LOGIN") };
+            let text = format!("{} {}, ticket {}", openings[i / 2 % 5], endings[i / 10 % 5], first_ticket + i);
+            (text, label)
+        })
+        .collect()
+}
+
+type Labels = Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
+
+/// Sends `count` support messages from ticket `first` on; returns each one's status and module.
+async fn send_support(
+    client: &reqwest::Client,
+    url: &str,
+    labels: &Labels,
+    first: usize,
+    count: usize,
+) -> Vec<(String, String)> {
+    let mut answered = Vec::new();
+    for (text, label) in support_messages(count, first) {
+        labels.lock().unwrap().insert(text.clone(), label.to_string());
+        let reply = send(client, url, &[], request(SUPPORT_SYSTEM, &text)).await;
+        let module = header(&reply, "x-kasc-module").to_string();
+        answered.push((reply.status, module));
+    }
+    answered
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kascd_replaces_an_active_module_with_its_recompile_once_the_route_doubles() {
+    let home = scratch_home("e2e-recompile");
+    std::fs::write(home.join("config.toml"), "[compiler]\nepsilon = 0.05\n").unwrap();
+    let stub = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/recompile_stub_worker.py");
+    let labels: Labels = Arc::default();
+    let known = labels.clone();
+    let oracle: Oracle = Arc::new(move |_: &str, user: &str| known.lock().unwrap()[user].clone());
+    let (upstream, _calls) = start_oracle_upstream(oracle).await;
+    let listen = format!("127.0.0.1:{}", free_port());
+    let (_kascd, base) = serve_kascd_at(
+        &home,
+        &upstream,
+        &listen,
+        &["--canary-rate", "1", "--compile-interval-ms", "100"],
+        &[("KASC_COMPILE_WORKER", stub.to_str().unwrap())],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let url = format!("{base}/v1/messages");
+    let mut tickets = 0;
+    let mut more = async |count: usize| {
+        let answered = send_support(&client, &url, &labels, tickets, count).await;
+        tickets += count;
+        (answered, tickets)
+    };
+
+    // 1. Round 0: the route's first module compiles from its samples, certifies and mounts in shadow.
+    assert!(more(SAMPLES_TO_CERTIFY).await.0.iter().all(|(status, _)| status == "MISS"));
+    let rows =
+        wait_for_modules_within(&client, &base, "the first module", COMPILE_TIMEOUT, |rows| rows.len() == 1).await;
+    let first = rows[0]["name"].as_str().unwrap().to_string();
+    assert_eq!((rows[0]["mode"].as_str(), rows[0]["regime"].as_str()), (Some("shadow"), Some("full")), "{rows:?}");
+
+    // 2. It earns promotion beside the upstream, then answers.
+    while module_rows(&client, &base).await[0]["mode"] != "active" {
+        let (_, sent) = more(5).await;
+        assert!(sent < 2 * SAMPLES_TO_CERTIFY, "never promoted: {:?}", module_rows(&client, &base).await);
+    }
+    assert!(more(10).await.0.iter().any(|(status, _)| status == "HIT"));
+
+    // 3. Once the route's traces double, the next round replaces it in one swap.
+    let round_one = first.replace(".int8", ".r1.int8");
+    while !module_rows(&client, &base).await.iter().any(|r| r["name"] == round_one.as_str()) {
+        let (_, sent) = more(10).await;
+        assert!(sent < 4 * SAMPLES_TO_CERTIFY, "no recompile after {sent} messages");
+    }
+    let rows = wait_for_modules(&client, &base, "the old round gone", |rows| rows.len() == 1).await;
+    assert_eq!((rows[0]["name"].as_str(), rows[0]["mode"].as_str()), (Some(round_one.as_str()), Some("active")));
+    let archived: Vec<String> = std::fs::read_dir(home.join("archive"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    let receipt = archived.iter().find(|n| n.starts_with(&first) && n.ends_with(".receipt.json")).expect("receipt");
+    let receipt: Value =
+        serde_json::from_str(&std::fs::read_to_string(home.join("archive").join(receipt)).unwrap()).unwrap();
+    assert!(receipt["reason"].as_str().unwrap().starts_with(&format!("replaced by {round_one}")), "{receipt}");
+    assert!(archived.iter().all(|n| !n.contains(".refused.")), "{archived:?}");
+    let (answered, _) = more(10).await;
+    assert!(answered.iter().any(|(status, module)| status == "HIT" && module == &round_one), "{answered:?}");
+    let compiler = stats(&client, &base).await["compiler"].clone();
+    assert_eq!((compiler["compiled"].as_u64(), compiler["refused"].as_u64()), (Some(2), Some(0)), "{compiler}");
     let _ = std::fs::remove_dir_all(&home);
 }

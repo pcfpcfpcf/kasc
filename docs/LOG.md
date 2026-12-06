@@ -2,6 +2,44 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-06: certified modules, and recompiling on what a module declines
+
+docs/V2_PROPOSAL.md section 8 (commit `ea737f6`) brings G2b's loop into kascd. The design is there. The decisions below were made while building it.
+
+**Decisions**
+- *The certify sample is a coin per request, flipped before the module answers.*
+  - The coin is the canary coin. A sampled HIT is a canary as in v1, and a sampled decline is only marked. The sample therefore costs nothing beyond v1's canaries, and it is uniform by construction.
+  - Rejected: importance-weighting canaries (proposal 3.4). Declines are traced at rate 1 and HITs at `canary_rate`, so weights would reach 50 at the default rate, and the bound would loosen accordingly.
+  - Rejected: a frozen pre-mount sample alone. It goes stale as traffic drifts. It is still used: those samples keep their role, so they certify later rounds too.
+- *A sample's role is a hash of its timestamp and text, 40% certify.* A certify sample never trains any module of its route, so each later module can be certified on it. A rank-based split would give exact counts but move samples between roles as new ones arrive.
+- *Certificates count every sample, including the hard ones.*
+  - A sample whose text does not fit the module's schema counts as unanswered.
+  - Replies longer than 4 KiB, replies with no text (tool calls), and canary replies cut at 1 MiB are kept with a cut or empty reply, which no answer matches.
+  - v1 dropped these traces. Dropping them would have made certificates optimistic about exactly the requests a module must not answer.
+- *The full path waits for `1.5 × n_min / 0.4` samples:* 559 at ε = 2%, δ = 5%, against v1's 20 traces. Below `n_min / 0.4` even a perfect module cannot certify, and the factor 1.5 keeps a perfect module's certify count above `n_min` with probability > 0.9999. Doubling backoff with 4 tries would otherwise spend its tries before certification is possible.
+- *The threshold grid comes from the rows the module would answer.* REFUSED (gate closed, or ABSTAIN wins) is −1. A grid that reached it would count refused requests as answered. Before this was fixed, a module with no tune errors had a grid of only −1 and certified nothing.
+- *A recompile is born active, and replaces only a module it beats.*
+  - It must certify more coverage on the same certify samples, or the active module's own bound there must exceed ε.
+  - Shadow cannot judge it: shadow modules only run where no active module answered, so a recompile would be compared on the active module's declines alone. There v1's archive rule (one error in the first 15) would retire most recompiles that are good overall.
+  - The replaced module is archived without `Compiler::archived`, so the route keeps its traces and does not back off.
+- *Only `embed_head` modules are recompiled, always into an analytic `embed_head`.* G2b tested nothing else. WSP and hybrid modules, hand-copied modules, and routes with several modules are left alone (`RouteModule::Fixed`).
+- *A recompile skips the OOD probe check.* It has no gate by design (G2b H3). Route isolation keeps other routes' texts away from it, and its own route's prose is in the certify samples.
+- *`scripts/kasc_build.py`, the manual compiler, is unchanged.* It keeps v1's Reality Gate and `decide_min` 0.5, and says so in the README.
+
+**Verified**
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (66 unit tests and every integration suite).
+  - `e2e_compile.rs`: the refund route's WSP module certifies at ε = 5% (bound 3.4%, coverage 98.9%). The coin route is refused because no threshold certifies.
+  - A second test replaces an active module with its next round once the route's traces double, using a stub in place of the worker's recompile.
+- `scripts/test_kasc_compile_worker.py`: the served threshold is the certified one; replies the text does not predict certify nothing; a recompile learns a new class and ABSTAIN from prose and replaces the module; a recompile that is no better is refused; a sample keeps its role.
+- A smoke run of the real recompile on bge-base embeddings, not committed:
+  - Round 0 was compiled on billing and login messages, and answered 47% of later traffic (billing, login, shipping, prose) with no errors.
+  - Its recompile learned SHIPPING and an ABSTAIN column. It certified 91.9% of the certify samples against round 0's 79.1%, and answered 75% of fresh traffic with 0 errors in 150, leaving the prose upstream.
+- `experiments/`: its 45 tests pass on the shared certification code.
+
+**Not done**
+- How fast recompiles certify at each sample rate, in service, is not measured (proposal 7.5).
+- Certificates per slice (G5), the HIT ledger, and the upstream model id in the certificate.
+
 ## 2026-12-03: the compile worker refuses non-finite tensors and is quiet on macOS
 
 On macOS, numpy's BLAS (Accelerate) raises divide/overflow flags inside matrix products of finite data, and the worker printed them into `kascd.log`: 21 warnings in one `e2e_compile.rs` run.
