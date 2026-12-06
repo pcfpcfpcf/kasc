@@ -87,6 +87,20 @@ class CompiledTable(unittest.TestCase):
         self.assertLessEqual({100.0, 101.0, 7.0, 8.0}, {m["n"] for m in probes})
         self.assertEqual(kt.mismatches(table, served(table, CLASSES), CLASSES, probes), [])
 
+    def test_a_step_too_fine_for_float32_gives_way_to_the_traces_step(self):
+        rules = [{"if": [{"field": "amount", "op": ">", "value": 25_000.5}], "then": "REVIEW"}]
+        observed = [{"amount": a} for a in (12, 25_000, 99_999)]
+        table = kt.validate({**LOAN, "rules": rules}, CLASSES, observed)
+        amount = table["fields"][0]
+        self.assertEqual((amount["step"], amount["declared_step"]), (1.0, 0.01))
+        messages = [{"amount": a, "score": 700, "plan": "PRO", "verified": "yes"} for a in (25_000, 25_001)]
+        self.assertEqual([kt.answer(table, m) for m in messages], ["APPROVE", "REVIEW"])
+        self.assertEqual(kt.mismatches(table, served(table, CLASSES), CLASSES, kt.probes(table, observed)), [])
+
+    def test_the_observed_step_is_the_finest_grid_the_values_show(self):
+        self.assertEqual(kt.observed_step([1, 2.5, 3.25]), 0.01)
+        self.assertEqual(kt.observed_step([100.0, 1e16, 7]), 1.0)
+
     def test_the_input_schema_lists_the_fields_as_kascd_fills_them(self):
         schema = kt.input_schema(self.table)
         self.assertEqual([f["encoding"] for f in schema["fields"]], ["number", "number", "one_hot", "one_hot"])
@@ -115,7 +129,7 @@ class RefusedTables(unittest.TestCase):
     def test_a_number_field_without_a_positive_step(self):
         self.refused({"fields": [{"name": "amount", "type": "number", "step": 0}]}, "positive step")
 
-    def test_a_threshold_finer_than_float32_resolves(self):
+    def test_a_threshold_finer_than_float32_resolves_with_no_traces_to_coarsen_it(self):
         self.refused({"rules": [{"if": [{"field": "amount", "op": ">", "value": 25_000.5}], "then": "REVIEW"}]},
                      "more than float32 resolves")
 

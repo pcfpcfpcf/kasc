@@ -18,11 +18,6 @@ MAX_DEPTH = 6
 MIN_LEAF = 3
 
 
-def decimals(value):
-    text = repr(float(value))
-    return 0 if text.endswith(".0") else len(text.split(".")[1])
-
-
 def infer_fields(messages):
     """Each key's type from the traces: numbers (step from the most decimals seen) or strings (an
     enum of the values seen). Keys with mixed or other types are left out."""
@@ -30,7 +25,7 @@ def infer_fields(messages):
     for name in messages[0]:
         values = [m.get(name) for m in messages]
         if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
-            fields.append({"name": name, "type": "number", "step": 10.0 ** -max(decimals(v) for v in values)})
+            fields.append({"name": name, "type": "number", "step": table_compiler().observed_step(values)})
         elif all(isinstance(v, str) for v in values):
             fields.append({"name": name, "type": "enum", "values": sorted(set(values))})
     return fields
@@ -104,5 +99,5 @@ def tree_table(messages, replies, fields):
     return {"fields": fields, "rules": leaf_rules(root, meaning), "otherwise": None}
 
 
-def validated(raw, classes):
-    return compiler_module("kasc_table").validate(raw, classes)
+def table_compiler():
+    return compiler_module("kasc_table")

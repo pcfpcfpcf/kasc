@@ -2,12 +2,15 @@
 deterministic compiler that turns it into clipped-ReLU layers; and the check that the served INT8
 network answers exactly as the table does (docs/V2_PROPOSAL.md 6.2).
 
-    table = validate(raw, classes)              # raises BadTable
+    table = validate(raw, classes, observed)    # raises BadTable
     schema = input_schema(table)                # kasc.abi input_schema: one column per number, one per enum value
     layers = compile_layers(table, classes)     # [(w, b), ...], float64, before INT8
+    module = tensors(table, classes, lead)      # input scaling and layers, after `lead` ignored columns
     answer(table, message)                      # the table's own reply to a message dict, or None
     rows = probes(table, observed)              # field values on both sides of every threshold
-    mismatches(table, tensors, classes, rows)   # where the served network disagrees with the table
+    mismatches(table, served, classes, rows)    # where the served network disagrees with the table
+
+FORMAT is the table's description for the LLM that writes it (kascd's compile worker and G3).
 
 A table:
 
@@ -24,6 +27,8 @@ compares with `>`, `>=`, `<` or `<=`; an enum condition lists values `in` or `no
 field's `step` is the smallest difference between two values it takes (1 for whole numbers, 0.01
 for cents); a field's values are multiples of it. Each threshold sits halfway between the two grid
 values its condition separates, half a step from each, so the module is exact on the grid.
+Where the declared step puts a threshold beyond what float32 resolves, the field takes the coarser
+step its observed values show, and keeps the declared one as `declared_step`.
 
 The network, every unit `clip(w.h + b, 0, 1)`, every unit exactly 0 or 1 on grid inputs:
 1. one unit per distinct condition: a threshold of slope GAIN_STEPS per step on a number column,
@@ -52,9 +57,23 @@ GAIN_STEPS = 4.0
 MAX_STEPS = 2 ** 20
 # A threshold within this many steps of a grid value is on the grid (float division noise).
 ON_GRID = 1e-6
+MAX_FIELDS = 32
 MAX_RULES = 100
 MAX_PROBES = 50_000
 PROBE_SEED = 0
+
+
+FORMAT = """\
+{"fields": [{"name": "<JSON key>", "type": "number", "step": <smallest difference between two values the field takes: 1 for whole numbers, 0.01 for cents>},
+            {"name": "<JSON key>", "type": "enum", "values": ["<every value the field takes>"]}],
+ "rules": [{"if": [<conditions, all of which must hold>], "then": "<one of the classes>"}],
+ "otherwise": "<one of the classes>"}
+A condition is {"field": "<number field>", "op": ">" | ">=" | "<" | "<=", "value": <number>},
+{"field": "<enum field>", "in": ["<value>"]} or {"field": "<enum field>", "not_in": ["<value>"]}.
+The first rule whose conditions all hold gives the reply; when none holds, "otherwise" does. A reply
+of null leaves the request to the upstream model: use it only where the rule cannot be written this
+way. List every field the rule reads. A message without one of them, or with an enum value the
+table does not list, is left to the upstream model."""
 
 
 class BadTable(ValueError):
@@ -64,13 +83,17 @@ class BadTable(ValueError):
 # --- The table -----------------------------------------------------------------------------------
 
 
-def validate(raw, classes):
-    """The table, checked against the route's classes, with conditions in a canonical form."""
+def validate(raw, classes, observed=()):
+    """The table, checked against the route's classes, with conditions in a canonical form.
+    `observed`: traced messages (dicts), whose values set a number field's step where the declared
+    one is too fine for float32 (module docstring)."""
     if not isinstance(raw, dict):
         raise BadTable("a table is a JSON object with fields, rules and otherwise")
     fields = raw.get("fields")
     if not isinstance(fields, list) or not fields:
         raise BadTable("fields: a non-empty list")
+    if len(fields) > MAX_FIELDS:
+        raise BadTable(f"fields: at most {MAX_FIELDS}")
     by_name = {}
     for field in fields:
         name = field.get("name") if isinstance(field, dict) else None
@@ -93,6 +116,7 @@ def validate(raw, classes):
     rules = raw.get("rules", [])
     if not isinstance(rules, list) or len(rules) > MAX_RULES:
         raise BadTable(f"rules: a list of at most {MAX_RULES}")
+    coarsen_steps(by_name, rules, observed)
     checked = []
     for i, rule in enumerate(rules):
         if not isinstance(rule, dict) or not isinstance(rule.get("if", []), list):
@@ -103,6 +127,32 @@ def validate(raw, classes):
         raise BadTable("otherwise: the answer when no rule holds (null leaves it to the LLM)")
     return {"fields": [by_name[f["name"]] for f in fields], "rules": checked,
             "otherwise": reply(raw["otherwise"], classes, "otherwise")}
+
+
+def coarsen_steps(fields, rules, observed):
+    """Gives each number field whose declared step puts one of its thresholds past MAX_STEPS the
+    step its observed values show, when that one is coarser: a table may declare cents for amounts
+    traffic only ever gives in whole dollars. A field nobody observed keeps its step, and
+    `condition` refuses the threshold."""
+    for name, field in fields.items():
+        if field["type"] != "number":
+            continue
+        values = [c.get("value") for rule in rules if isinstance(rule, dict) and isinstance(rule.get("if"), list)
+                  for c in rule["if"] if isinstance(c, dict) and c.get("field") == name]
+        largest = max((abs(v) for v in values if is_number(v)), default=0.0)
+        seen = [m[name] for m in observed if is_number(m.get(name))]
+        if largest / field["step"] <= MAX_STEPS or not seen:
+            continue
+        step = observed_step(seen)
+        if step > field["step"]:
+            field["declared_step"], field["step"] = field["step"], step
+
+
+def observed_step(values):
+    """The grid `values` lie on, from the most decimals any of them shows: 1 for whole numbers,
+    0.01 for cents."""
+    places = max(-min(Decimal(repr(float(v))).normalize().as_tuple().exponent, 0) for v in values)
+    return 10.0 ** -places
 
 
 def condition(raw, fields, where):
@@ -260,13 +310,14 @@ def compile_layers(table, classes):
     return [(w1, b1), (w2, b2), (w3, b3), (w4, b4)]
 
 
-def tensors(table, classes):
+def tensors(table, classes, lead=0):
     """The module's tensors as kasc_build writes them: identity input scaling (numbers stay raw)
-    and the four layers."""
+    and the four layers. `lead` input columns come first and are ignored (zero rows in w0):
+    kascd puts the request's embedding there."""
     _, width = columns(table)
-    out = {"input_scale": np.ones(width), "input_shift": np.zeros(width)}
+    out = {"input_scale": np.ones(lead + width), "input_shift": np.zeros(lead + width)}
     for i, (w, b) in enumerate(compile_layers(table, classes)):
-        out[f"w{i}"], out[f"b{i}"] = w, b
+        out[f"w{i}"], out[f"b{i}"] = (np.concatenate([np.zeros((lead, w.shape[1])), w]) if i == 0 else w), b
     return out
 
 
@@ -324,11 +375,13 @@ def decisions(x, served, abstain):
 
 def mismatches(table, served, classes, messages):
     """Messages on which the served tensors (as kasc_build.read_kasc returns them) decide other
-    than the table, with both answers."""
+    than the table, with both answers. Columns before the fields (`tensors`' `lead`) are zero."""
     if not messages:
         return []
     outputs = list(classes) + [None]
-    got = decisions(encode(table, messages), served, len(classes))
+    x = encode(table, messages)
+    lead = len(served["input_scale"]) - x.shape[1]
+    got = decisions(np.concatenate([np.zeros((len(x), lead)), x], axis=1), served, len(classes))
     found = []
     for message, column in zip(messages, got):
         want = answer(table, message)

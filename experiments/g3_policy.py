@@ -93,18 +93,7 @@ You are kascd's compiler. Traced requests to one LLM route are listed below with
 model's replies. The replies follow a rule over the fields of the JSON user message. Write a small
 exact module that reproduces them."""
 
-TABLE_FORMAT = """\
-Reply with ONE JSON object, a decision table, and nothing else:
-{"fields": [{"name": "<JSON key>", "type": "number", "step": <smallest difference between two values the field takes: 1 for whole numbers, 0.01 for cents>},
-            {"name": "<JSON key>", "type": "enum", "values": ["<every value the field takes>"]}],
- "rules": [{"if": [<conditions, all of which must hold>], "then": "<one of the classes>"}],
- "otherwise": "<one of the classes>"}
-A condition is {"field": "<number field>", "op": ">" | ">=" | "<" | "<=", "value": <number>},
-{"field": "<enum field>", "in": ["<value>"]} or {"field": "<enum field>", "not_in": ["<value>"]}.
-The first rule whose conditions all hold gives the reply; when none holds, "otherwise" does. A reply
-of null leaves the request to the upstream model: use it only where the rule cannot be written this
-way. List every field the rule reads. A message without one of them, or with an enum value the
-table does not list, is left to the upstream model."""
+TABLE_FORMAT = "Reply with ONE JSON object, a decision table, and nothing else:\n" + kt.FORMAT
 
 
 def route_section(policy, compile_rows_):
