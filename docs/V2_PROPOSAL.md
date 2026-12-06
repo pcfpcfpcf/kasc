@@ -6,7 +6,7 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 
 **Where the bets stand (2026-12-03, after R1, G1a, R1b, G2 and G2b; research/RESEARCH_LOG.md):**
 - *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
-- *Bet 2 (certified thresholds):* holds. Over 1,100 certificates across four experiments, one significantly violated, as chance predicts.
+- *Bet 2 (certified thresholds):* holds. Of 1,800 certificates across five experiments, 6 were significantly violated, all from 3 unlucky draws, as chance predicts.
 - *Bet 3 (perception and policy):* untested (G1b, G3–G5).
 - *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
 
@@ -398,7 +398,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
-2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Next: certifying in service (3.4; to be pre-registered), then G1b.
+2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
@@ -408,12 +408,37 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - Fix the seeds, give every number its interval, and report failed arms and broken certificates.
 - Results go in `research/RESEARCH_LOG.md`; decisions go in `docs/LOG.md`.
 
-## 8. Format and runtime changes (after the experiments, kept small)
-- `kasc.receipt.certificate`: ε, δ, n_certify, disagreements, λ, certified coverage with its interval, the slice table, and the upstream model id that labelled the data.
-- `kasc.abi.imports`: the perception modules (by sha256) folded in at compile time. The runtime still sees one network.
-- **Trace:** each canary's sampling probability, and a HIT ledger without message text (3.4).
-- **`src/router.rs`:** Stage 0, then the route's module, answering above its certified threshold instead of `decide_min`. The Stage 2 gate stays on a route's first module (G2) and is dropped once the module is recompiled (G2b). With the router shelved, no router role or router module is needed.
-- **Compiler:** recompiles a route's module on every trace with an upstream reply (declined requests and canaries), fitting ABSTAIN on prose replies (G2b).
+## 8. Format and runtime changes (built on `v2` after G2b)
+**Principle:** each route has one module; it answers only above a threshold certified on held-out traffic, and kascd recompiles it on the replies to what it declines.
+
+With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stage 1 (only for global and hand-copied modules). What changes is what the compiler writes and when it writes it.
+
+**Data flow**
+1. **Samples (proxy).** Each trace gets `sample`, its probability of being in a uniform sample of the route's traffic.
+   - A route with no active module: every request is traced, so `sample` is 1.
+   - A route with an active module: one coin per request, at `canary_rate`. A sampled HIT is replayed upstream as a canary, and the reply is now traced too, as `CANARY`. A sampled ABSTAIN or MISS goes upstream anyway and is traced with `sample` set. Other declines are traced with `sample: null`.
+   - A sample therefore costs an upstream call only when the module would have answered. This replaces 3.4's importance weights: declined traces train but never certify.
+2. **Buckets (`src/compiler.rs`).** Each route keeps its samples (newest 4,096) apart from its other traces (newest 512).
+3. **Roles (worker).** A sample's role is fixed by a hash of its timestamp and text: 40% certify, the rest fit. A certify sample never trains any module of its route, so every later module can be certified on it.
+4. **First compile.** As v1 (template from the spec, Stage 2 gate kept, G2), fitted on the fit samples. The full path waits for `1.5 × n_min / 0.4` samples, where `n_min` is the number of clean answers a certificate needs (149 at ε = 2%, δ = 5%).
+5. **Certify.** Learn-then-Test (the experiments' `certify` code, moved to `scripts/kasc_certify.py`) runs the served INT8 module on the certify samples.
+   - The threshold grid comes from leave-one-out outputs on the fit rows (`embed_head`), or from the module's own outputs there (WSP templates).
+   - The certified threshold is written as `decide_min`.
+   - No threshold certifies: the candidate is refused.
+   - The Reality Gate keeps its coverage, OOD, INT8 parity, ΔNLL and critical-error checks, now on the certify samples. Its agreement check is the certificate.
+6. **Recompile.** Applies when the route's active module is an `embed_head` that kascd compiled, and the route's traces have doubled since. The worker fits an analytic `embed_head` on the fit samples plus the declined traces. Replies outside the module's classes train its ABSTAIN column, and the module has no Stage 2 gate (G2b). It is certified the same way. It replaces the active module only if it certifies more coverage on the same certify samples, or if the active module's own bound there exceeds ε.
+7. **Replace.** A recompile is born active, and the module it replaces is archived as "replaced by" it, in one registry swap. The route keeps its traces and does not back off.
+   - A recompile's certificate rests on at least `n_min` clean held-out answers. A 25-of-25 shadow run shows agreement ≥ 88.7%, and here it would run only on the active module's declines, where v1's archive rule (one error in 15) would retire most good recompiles.
+   - First compiles are still born shadow.
+
+**Format:** `kasc.router.stage2` becomes optional (none: no gate). `kasc.receipt` gains `certificate` (ε, δ, threshold, certify samples, answered, errors, bound, coverage, grid), `round` and `route_traces_seen`. `[compiler]` gains `epsilon` and `delta` (defaults per section 10).
+
+**Not built:** certificates per slice (G5); chaining certificates across rounds; the HIT ledger; the upstream model id in the certificate; recompiling `exact_wsp`, `hybrid` or cold modules into anything but `embed_head`; `kasc.abi.imports` (G3/G4); `scripts/kasc_build.py`, the manual compiler, keeps v1's rules.
+
+**Caveats:**
+- Samples from different periods are pooled, so a certificate assumes traffic has not drifted between them.
+- At `canary_rate` 2% a route needs about 50 requests per new sample, so recompiles certify slowly. How fast they certify at each rate is the open half of "certifying in service" (7.5).
+- Only one recompile round was tested (G2b).
 
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
