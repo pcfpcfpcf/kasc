@@ -262,8 +262,6 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   2. **Exploratory arm *router_joint*.** The pre-registered router reads only the embedding, and it ranked errors poorly (AUC 0.79 against 0.92 for the module's own top score). *router_joint* also reads each module's confidence (top score, margin, gate margin). It is reported as exploratory, and the pre-registered hypotheses stay as written.
   3. **Learn-then-Test starts where the tune split predicts a pass** (after the five-seed dry run, before the reported run). The walk began at the strictest threshold that could ever pass, about 149 answers on the certify split, so its first step needed zero errors there. A region with a true 1% error rate passes that step only 22% of the time, and fixed-sequence testing stops at the first failure. The dry run certified far below what the test labels show was reachable: 11% against 65% on CLINC150 for flat/certified. The walk now starts at the threshold whose tune counts, scaled to the certify size, predict the tightest bound. Router arms score their own tune rows by leave-one-out. The order is still fixed without the certify split, so the guarantee is unchanged. This applies to every scored arm alike.
 
-| ID | Question | Arms | Hypothesis | Decision |
-|---|---|---|---|---|
 **R1 outcome** (research/RESEARCH_LOG.md): certification holds (211 certificates, none significantly violated); the pre-registered router is refuted; the library is not adopted; the exploratory confidence-aware router won every comparison and goes to R1b.
 
 **R1b, pre-registered 2026-12-02 before any run: does the confidence-aware router beat the certified score on data R1 did not see?**
@@ -386,6 +384,48 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - recompiled modules drop the gate.
 - Open: certifying in service, where replies to answered requests arrive only through canaries.
 
+**G3, pre-registered 2026-12-06 before any synthesis: can a frontier model program a route's module from its system prompt?** The maintainer's bet is that kascd's edge is weight-space programming: a frontier model writes the small model instead of fitting it to traffic. G3 tests that bet on routes where an exact module exists: routes whose reply is a business rule over the fields of a JSON message.
+- *Routes:* 20 policies (`experiments/generators/policies.py`). Each is a system prompt stating a rule over 3–4 fields (numbers and enums) in prose, with JSON messages whose replies the reference rule gives (the upstream's stand-in, 7.3).
+  - 18 compare a field with a constant. 2 (*inventory_reorder*, *debt_to_income*) compare a field with a multiple of another. A decision table cannot express that; a WSP script can.
+  - Traffic per policy: 512 compile, 400 certify and 2,000 test messages. 30% of number draws land within 2 steps of a threshold. Counts and amounts are log-uniform, and enums carry realistic weights.
+  - The draws use a salt not used during development. Two more policies (`PILOTS`) are for the smoke run only.
+- *Synthesis:* Claude Opus 5.5 (`claude-opus-5-5`, effort medium, at most 16,000 output tokens) through the Message Batches API.
+  - Its prompt is what kascd's compiler sends (`ask_for_spec`): the system prompt, the classes, the reply histogram and the first 64 compile messages with their replies, plus the arm's instructions.
+  - Each (policy, arm) is asked 3 times. Every reply counts: there is no retry on a bad reply, only on a request the API failed.
+- *Arms:*
+  - *table:* the model writes a decision table. `scripts/kasc_table.py` compiles it into four clipped-ReLU layers and checks the INT8 network against the table on both sides of every threshold. Any mismatch refuses the module.
+  - *script:* v1's path, a kasc_wsp script that emits the layers, run in the sandbox (template fixed to `exact_wsp`).
+  - *tree_64*, *tree_512:* a decision tree fitted on the first 64 or all 512 compile messages, without the system prompt (CART, depth ≤ 6; a leaf answers only if it is pure with ≥ 3 examples). It is compiled and checked like a table.
+  - *embed_64*, *embed_512:* what kascd's analytic compiler builds on these routes today: an `embed_head` on the message text (ridge, λ by leave-one-out, Stage 2 gate).
+  - Every module is stored as kascd stores it, with INT8 weights. Tables, trees and scripts keep their biases and scales in FP32 (`write_kasc(exact=True)`), because FP16 moves a threshold by up to 1 part in 2,000 (`scripts/test_kasc_table.py`).
+  - Field modules have no Stage 2 gate: a message that fits the module's schema is in its domain.
+- *Certification:* the compile worker's own `certify` on the certify role (Learn-then-Test, δ = 5%). The grid comes from the module's outputs on the compile role (leave-one-out outputs for `embed_head`, as the worker does).
+- *Metrics,* on the test role: certified coverage at ε = 1, 2 and 5% (primary 2%), test risk and validity, and agreement with the rule (*exact* when it is 100%).
+- *Unit of analysis:* the policy. An LLM arm averages its 3 attempts per policy; a fitted arm has one draw per policy. Means over the 20 policies carry 95% t-intervals.
+- *Hypotheses, at ε = 2%:*
+  - **H1, a frontier model programs exact modules:** the table arm's certified coverage is ≥ 90% on at least 16 of the 20 policies.
+  - **H2, G3's question (table below):** the table arm matches or beats the script arm. Its build rate (attempts that yield a deployed module) is ≥ the script's, and its mean certified coverage is ≥ the script's − 2 points.
+  - **H3, writing beats fitting where traffic is scarce:** at 64 traces, the table arm's mean certified coverage exceeds *tree_64*'s and *embed_64*'s by ≥ 20 points each. The 512-trace arms are reported without a hypothesis.
+  - Every certified arm: no significant violation (7.3).
+- *Decisions:*
+  - **H2:** if it holds, the compiler's synthesis path becomes table → compiler → check, and the v1 script path is retired. Otherwise the script path stays and the table becomes an option.
+  - **H1 and H3:** if both hold, kascd asks its synthesis LLM for the module of every route whose replies follow a rule over fields, from the first traces, instead of waiting to fit one. If H1 fails, its failures say what the format or the prompt lacks before any such change.
+- *Budget:* the maintainer's, under $10 for G3 with the pilot included. The runner enforces $9.50: a batch is sent only if the spend so far plus the batch's worst case (every request at 16,000 output tokens) stays within it.
+  - If the pilot's mean cost per request implies more than $8.50 for the 120 main requests, the attempts drop to 2. That is recorded as an amendment before the run.
+  - Attempts the budget stops count as failures.
+- *Known before the run:*
+  - The tree arm was exercised on these policies during development, on draws G3 does not use. At 512 traces it was 99–100% correct on the 18 constant-threshold policies; at 64 traces, 85–100%.
+  - Every rule's thresholds are in its system prompt by design. G3 asks whether the model reads the prompt and the examples correctly, not whether it discovers the rule.
+- *Caveats, stated now:*
+  - The reference rule stands in for an upstream LLM that may not follow its own prompt.
+  - The traffic is synthetic, with thresholds oversampled, which helps the fitted arms.
+  - One model at one effort level.
+  - Yes/no fields are sent as strings, because kascd's input schema has no boolean encoding.
+
+Remaining experiments:
+
+| ID | Question | Arms | Hypothesis | Decision |
+|---|---|---|---|---|
 | R2 | *Dropped after G2 (router shelved).* Should the router replace module gates? | router only; router AND module gates | Gates add < 1 point | Drop module gates if so |
 | R3 | *Dropped after G2 (router shelved).* Is online update exact, cheap and free of routing forgetting? | incremental update vs full refit, as modules arrive one at a time | Scores equal to 1e-6; update < 100 ms; module j's certified coverage drops < 2 points as modules are added | Ship incremental updates if so |
 | R5 | Is the hash enough as route identity? | measurement on D6 | — | More than 10 keys per harness per day starts a route-matcher arm |
@@ -399,7 +439,7 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 ### 7.5 Order
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
-3. G5, G3, G4 (D1–D3 brought over from the benchmark branch).
+3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R6, G6, R5.
 
 ### 7.6 Rules
@@ -450,7 +490,7 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 The maintainer delegated these; they stand until changed here.
 1. **Benchmark branch:** not merged as a whole. Its generators, specs and compiler changes come over piece by piece when the experiments that need them start (D1–D3, G2, G5).
 2. **Certification defaults:** ε = 2%, δ = 5%; ε = 1% and 5% are also reported.
-3. **G3:** open. The LLM and budget are chosen before G3 starts.
+3. **G3:** Claude Opus 5.5 through the Message Batches API, under $10 including the pilot (maintainer, 2026-12-06).
 4. **Embeddings:** experiments cache embeddings of public datasets in a git-ignored directory. Embeddings of real traffic (D6) never leave the machine.
 5. **Hypothesis thresholds:** as written in 7.4 until changed before a run.
 
