@@ -4,7 +4,10 @@
 //!   recompiles a route on what its module declined, and refuses a candidate it cannot vouch for
 //!   (no certificate, no gain over the active module, non-finite tensors).
 //! - test_kasc_table.py: a decision table compiles to an INT8 network that answers exactly as the
-//!   table does on both sides of every threshold, and a table that cannot be compiled is refused.
+//!   table does on both sides of every threshold, including thresholds a system prompt supplies as
+//!   arguments, and a table that cannot be compiled is refused.
+//! - test_kasc_template.py: a prompt template matches the deployments of its task with each one's
+//!   argument values, and nothing else (experiment R4).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -30,4 +33,9 @@ fn the_compile_worker_certifies_recompiles_and_refuses() {
 #[test]
 fn a_decision_table_compiles_to_a_network_that_answers_as_it_does() {
     run_suite("test_kasc_table.py");
+}
+
+#[test]
+fn a_prompt_template_matches_the_deployments_of_its_task() {
+    run_suite("test_kasc_template.py");
 }
