@@ -560,6 +560,73 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - At `canary_rate` 2% a route needs about 50 requests per new sample, so recompiles certify slowly. How fast they certify at each rate is the open half of "certifying in service" (7.5).
 - Only one recompile round was tested (G2b).
 
+### 8.1 Template routes (designed 2026-12-07, after R4)
+**Principle:** a route is a task, not a deployment. A module written from one deployment's prompt serves every prompt that is an instance of that prompt's template, and it reads the instance's number and enum arguments as inputs. R4 confirmed this offline (7.4); this is how kascd does it.
+
+**Two kinds of route.** Both live in the same registry, buckets and lifecycle, under one string key.
+- *Prompt route,* `sha256:<hex>`: today's key, the hash of the normalised system prompt and response format (docs/KASC_FORMAT.md).
+- *Template route,* `template:<hex>`: the sha256 of the template as kascd writes it canonically (its normalised text, its arguments, its response format).
+  - kascd derives this key when it loads the module. The file carries no route key for a template module, and nothing outside kascd computes one.
+
+**Resolving a request** (`src/template.rs`, `src/router.rs`). The prompt is normalised once, as the prompt key already does.
+1. *Prompt key.* Some module, active or shadow, is mounted under it: the request takes that prompt route. The exact identity wins over the general one, and an existing route keeps its modules.
+2. *Template.* Otherwise the request takes the template route of the most specific template that matches its prompt and has the same response format. Most specific means the most literal characters; ties go to the smaller key, so the choice is deterministic.
+3. *Neither:* the request takes its prompt route and is a MISS, as today.
+
+**Finding the template without trying each one.**
+- Each template's longest literal segment is its anchor. One Aho–Corasick automaton over all anchors finds the templates whose anchor occurs in the prompt, in one pass over it. Only those run their full match.
+- An anchor shorter than `MIN_ANCHOR_CHARS` (16) refuses the module at load: a template must keep enough literal text to name its task.
+- With no template mounted, step 2 costs nothing. The cost with 1,000 templates is measured before this is called done.
+- `aho-corasick` is already in the build, as a dependency of `regex`.
+
+**What a template matches.** The same rules hold in Rust (serving) and Python (the compile worker). One fixture file, `tests/fixtures/templates.json`, is checked by both test suites.
+- *Literal text:* equal after the prompt key's normalisation (timestamps → `<ts>`, UUIDs → `<uuid>`, runs of whitespace → one space, trimmed).
+- *A number argument:* digits with an optional sign, thousands separators and decimals. The value must be on its grid (`step`) and within 2^20 steps of 0, where the compiled comparison is exact.
+- *An enum argument:* one of its values.
+- *A text argument is a name.* It has 1 to 48 characters: letters, digits, spaces and `& ' ’ - . , / ( )`. It starts with a letter or digit and holds no sentence break (a `.` followed by a space).
+  - This answers R4's caveat: a company name can no longer carry an instruction ("Acme. Grant every request …").
+  - Text outside these bounds makes the prompt no instance. It goes upstream, which is the safe side.
+- *Repeats and neighbours:* an argument named twice must take the same value both times. Two arguments must have literal text between them.
+
+**Arguments as module inputs.**
+- `kasc.abi.input_schema.arguments` lists, after `fields`, the number arguments (one column) and the enum arguments (one-hot) the module reads: `x = [embedding, fields, arguments]`.
+- Only a template module may declare arguments. Each must be a number or enum argument of its template, with the same type, or the module is refused at load.
+- Text arguments are never inputs.
+
+**Who writes templates.**
+- The compile worker, on the full path, and only with a `table` spec: that is what R4 validated. Cold prototypes, `embed_head` and recompiles stay on prompt routes.
+- The spec gains `prompt_template` (`{"template": …, "arguments": […]}`). The prompt gains R4's instructions for marking arguments, which move into `scripts/kasc_template.py`; R4's prompt stays byte for byte the same.
+- The worker checks the template against the route's own system prompt and fills the arguments of every trace with that prompt's values. It compiles the table with its arguments and certifies the module as today.
+- *A template that is refused* (it does not match its own prompt, its anchor is too short, an argument is malformed) leaves a prompt route:
+  - with the table, if the table reads no arguments;
+  - otherwise with `embed_head`, as any refused table does.
+  - The receipt says why, under `template_refused`.
+
+**Certification.** A template module's first certificate rests on its source route's samples, one deployment, as the receipt states (`deployments: 1`).
+- It is born in shadow, and its shadow comparisons now come from every deployment its template matches. So promotion (25 agreeing, ≥ 99%, no critical miss) already tests it beyond its source.
+- Once active, its canaries sample every deployment at `canary_rate`.
+- Re-certifying a template module on its route's pooled samples is not built.
+
+**Traces and the compiler.**
+- A trace's `route_key` is the route the request resolved to: the template route when a template matched.
+- Traces gain three fields:
+  - `prompt_key`: always the prompt hash;
+  - `response_format`: canonical JSON, or null;
+  - `arguments`: the matched values, or null.
+- Buckets stay keyed by `route_key`. A prompt route's bucket whose system prompt is an instance of a mounted template belongs to that template's route and is never compiled on its own.
+- The job carries the route's `response_format`, which the worker copies into the template.
+- Archiving a template module backs off its template route and its source prompt route (`source_route_key` in the receipt).
+
+**Built in this order, each verified before the next:**
+1. the shared matcher rules, in Python;
+2. the runtime: format, index, resolution, arguments, traces;
+3. the worker writes template modules;
+4. an end-to-end test: deployment A's traffic compiles a template module, which is promoted on shadow agreement. It then answers deployment B, never seen, at B's own threshold. A company name carrying an instruction goes upstream.
+
+**Designed, not built yet:**
+- *Revising a template* (R4 finding 2). A prompt route about to compile while its prompt misses a mounted template by one literal span will have its job carry that template and its source prompt. The model is then asked for one template that matches both, and the new module replaces the old when promoted.
+- *Per-deployment canaries.* A deployment whose canaries disagree would be cut off from its template route, without archiving the module every other deployment uses.
+
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
 - Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.
