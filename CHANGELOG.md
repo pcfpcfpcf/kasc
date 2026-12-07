@@ -15,6 +15,9 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `kasc.receipt`: `certificate`, `round`, `route_traces_seen`, `sample_count`; recompiles add `replaces`, `abstain_examples` and `declined_count`.
 - `scripts/kasc_certify.py`: the certification code, shared by the compile worker and the experiments.
 - `scripts/kasc_table.py`: a decision table (the rule over a request's fields an LLM writes), compiled deterministically into four clipped-ReLU layers that are exact on each number field's grid, and the check that the served INT8 network answers as the table does on both sides of every threshold (docs/V2_PROPOSAL.md 6.2). A number field whose declared step is too fine for float32 at a threshold takes the step its traced values show.
+- `scripts/kasc_table.py` reads prompt arguments, numbers on a grid or enums declared beside the fields, including a number field compared with a number argument, compiled to one threshold unit over both columns. kascd cannot fill arguments yet, so `input_schema` refuses such a table.
+- `scripts/kasc_template.py`: a prompt template (the system prompt with typed `{argument}` placeholders) turned into a matcher that returns the arguments a deployment's prompt sets. Experiment R4 tests it as a route's identity (docs/V2_PROPOSAL.md 7.4); kascd does not use it yet.
+- `experiments/`: R4's bench (G3's policies as families deployed by tenants with their own names and thresholds; `r4_identity.py`), and `batches.py`, the Message Batches runner G3 and R4 share.
 - `kasc_build.write_kasc(..., exact=True)` stores biases and scales as FP32 (kascd already reads FP32): FP16 moves a programmed threshold by up to 1 part in 2,000.
 
 ### Changed

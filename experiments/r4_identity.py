@@ -418,10 +418,12 @@ def markdown(record):
           f"hard-negative errors {sum(e['hard_errors'] for e in embed)}/{sum(e['hard_requests'] for e in embed)}; "
           f"median cosine to S: tenants {np.median([e['tenant_cosine_median'] for e in embed]):.4f}, "
           f"hard negatives {np.median([e['hard_cosine_median'] for e in embed]):.4f}.")
-    print("\nTemplate modules not built, and why:\n")
-    for r in rows:
-        if r["arm"] == "template" and not r["built"]:
-            print(f"- {r['family']} #{r['attempt']}: {r['error'].strip().splitlines()[0]}")
+    unbuilt = [r for r in rows if r["arm"] == "template" and not r["built"]]
+    print("\nTemplate modules not built, and why:" + ("" if unbuilt else " none."))
+    if unbuilt:
+        print()
+    for r in unbuilt:
+        print(f"- {r['family']} #{r['attempt']}: {r['error'].strip().splitlines()[0]}")
     t = record["timing"]
     print(f"\nTiming: template match {t['match_us']:.1f} µs per prompt (median over modules); embedding one "
           f"system prompt {t['embed_ms']:.1f} ms (median of {TIMED_PROMPTS}; load average {t['load_average']:.1f}).")

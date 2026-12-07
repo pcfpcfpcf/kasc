@@ -2,6 +2,27 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-07: a route will be its prompt's template, once designed
+
+Experiment R4 confirmed all four of its hypotheses (research/RESEARCH_LOG.md), so its pre-registered decision applies.
+
+**Decisions**
+- *A route's identity becomes a template plus arguments,* written by the synthesis LLM along with the module.
+  - A template is the system prompt with typed placeholders (numbers on a grid, enums, text).
+  - The module reads the number and enum arguments as inputs beside the message's fields. A deployment kascd never saw is then served by its task's module, at its own thresholds.
+  - The hash stays as the fast path for prompts that match no template.
+- *Nothing is built until a design entry is approved.* It must settle:
+  - where templates live, and how a request finds its template among many without trying each one;
+  - how argument columns enter `kasc.abi`;
+  - how a template module is certified across deployments;
+  - two requirements R4 found:
+    - *Text arguments need bounds.* Today a text argument matches any span, so a company name that carries an inserted instruction still matches.
+    - *A template needs revising when a new deployment's prompt misses it on one span.* All 5 of R4's failures left a team name as literal text.
+- *The compiler pieces exist and are tested in Python:*
+  - `scripts/kasc_table.py` reads arguments: a field compared with an argument compiles to one threshold unit over both columns.
+  - `scripts/kasc_template.py` matches templates.
+  - Neither is in kascd's compile path yet. `input_schema` refuses a table that reads arguments.
+
 ## 2026-12-06: a module that reads no embedding answers without one
 
 The previous entry left this open: a table HIT spent nearly all its time embedding a request its module never reads. kascd now skips that embedding on the fast lane.

@@ -492,6 +492,15 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - Deployments vary only in what the generator varies, so H1 shows the mechanism, not how often real deployments differ this way (R5 measures that on real traffic).
   - The matcher is exact on literal text, so a reworded prompt is a new family. That case is not tested here.
 
+**R4 outcome** (research/RESEARCH_LOG.md): H1–H4 confirmed, with no certificate violated (147).
+- *Templates:* Claude Opus 5.5's templates and tables certify ≥ 90% at ε = 2% on 15 of 18 families (90.7% mean). Each of the 49 modules whose template matched its family is exact on every new tenant.
+- *Failures:* all 5 left S's team name as literal text where it read as part of the task ("claims team" on a warranty task). Each matches only S's team and answers no other tenant.
+- *Against the other identities:* the hash, cosine similarity on the prompt and the frozen-argument template certify nothing on any family. No template answered any of 10,683 hard negatives.
+- *Cost:* $0.023 per module; $1.26 for the whole experiment.
+- *Decision:* route identity becomes template plus arguments, after a design entry. Two requirements came from the run:
+  - bound text arguments, which today admit any text, an inserted instruction included (found after the run);
+  - revise a template when a second deployment misses it on one span.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -510,7 +519,7 @@ Remaining experiments:
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
-4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it.
+4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
 5. R6, G6, R5.
 
 ### 7.6 Rules
