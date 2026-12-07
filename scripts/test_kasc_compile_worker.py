@@ -24,6 +24,7 @@ import kasc_build as kb  # noqa: E402
 import kasc_compile_worker as worker  # noqa: E402
 import kasc_synth  # noqa: E402
 import kasc_table as kt  # noqa: E402
+import kasc_template as ktp  # noqa: E402
 
 DIM = 32
 NOISE = 0.25
@@ -83,6 +84,23 @@ REVIEW_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1},
                            "then": "REVIEW"},
                           {"if": [{"field": "amount", "op": ">", "value": 1000}], "then": "REVIEW"}],
                 "otherwise": "APPROVE"}
+
+
+def desk_prompt(company, limit):
+    return f"You work for {company}'s refunds desk. Reply REVIEW for refunds over ${limit}, else reply APPROVE."
+
+
+def desk_traffic(count, limit):
+    """JSON messages with an amount; the reply is REVIEW above the deployment's limit."""
+    return [{"text": json.dumps({"amount": (i * 37) % 400 + 1}), "reply": "REVIEW" if (i * 37) % 400 + 1 > limit
+             else "APPROVE"} for i in range(count)]
+
+
+DESK_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1}],
+              "rules": [{"if": [{"field": "amount", "op": ">", "argument": "limit"}], "then": "REVIEW"}],
+              "otherwise": "APPROVE"}
+DESK_TEMPLATE = {"template": desk_prompt("{company}", "{limit}"),
+                 "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 1}]}
 
 
 def as_samples(traces):
@@ -177,8 +195,8 @@ class FirstCompileTest(unittest.TestCase):
 
 
 
-class TableCompileTest(unittest.TestCase):
-    """The synthesis LLM (a stand-in here) answers with a decision table."""
+class SpecTest(unittest.TestCase):
+    """Runs the full path with the synthesis LLM (a stand-in) answering a given spec."""
 
     def setUp(self):
         self.home = Home()
@@ -187,15 +205,19 @@ class TableCompileTest(unittest.TestCase):
     def tearDown(self):
         self.home.close()
 
-    def run_with_spec(self, samples, spec):
+    def run_with_spec(self, samples, spec, **job):
         def synthesize(prompt, classes, config, listen):
             self.prompts.append(prompt)
             return kasc_synth.validate(spec, classes)
 
-        job = self.home.job("full", samples)
+        job = self.home.job("full", samples, **job)
         job["compiler"] = job["compiler"] | {"backend": "command"}
         with mock.patch.object(worker.kasc_synth, "synthesize", side_effect=synthesize):
             return worker.run(job, fake_embed)
+
+
+class TableCompileTest(SpecTest):
+    """The synthesis LLM answers with a decision table."""
 
     def test_a_table_compiles_into_an_exact_module_with_a_certificate(self):
         samples = as_samples(field_traffic(420))
@@ -229,6 +251,55 @@ class TableCompileTest(unittest.TestCase):
         self.assertEqual(result["template"], "embed_head")
         refused = self.home.receipt(result["module"])["table_refused"]
         self.assertIn("answer 'REVIEW' is not one of the route's replies", refused)
+
+
+class TemplateCompileTest(SpecTest):
+    """The table comes with the route's system prompt as a template (template routes)."""
+
+    def test_a_template_module_reads_each_deployments_limit_from_its_prompt(self):
+        samples = as_samples(desk_traffic(420, 100))
+        spec = {"template": "table", "table": DESK_TABLE, "prompt_template": DESK_TEMPLATE}
+        result = self.run_with_spec(samples, spec, system=desk_prompt("Acme", 100), response_format=None)
+        self.assertEqual((result["template"], result["mode"]), ("table", "shadow"))
+        self.assertIn(ktp.FORMAT, self.prompts[0])
+        _, abi, tensors = self.home.module(result["module"])
+        self.assertIsNone(abi["route_key"], "kascd derives a template module's route")
+        self.assertEqual(abi["prompt_template"], {"template": DESK_TEMPLATE["template"], "response_format": "",
+                                                  "arguments": ktp.parse(DESK_TEMPLATE).to_json()["arguments"]})
+        self.assertEqual(abi["input_schema"]["arguments"], [{"name": "limit", "encoding": "number"}])
+        receipt = self.home.receipt(result["module"])
+        self.assertEqual((receipt["source_route_key"], receipt["source_arguments"]),
+                         (ROUTE, {"company": "Acme", "limit": 100.0}))
+        self.assertEqual((receipt["certificate"]["deployments"], receipt["certificate"]["errors"]), (1, 0))
+        # Another deployment's limit, read from its own prompt, moves every answer with it.
+        texts = [s["text"] for s in samples]
+        for limit in (40, 100, 250):
+            x, rows = worker.module_inputs(texts, abi["input_schema"], fake_embed, {"limit": float(limit)})
+            given = [abi["output_columns"][d] for d in kb.decide(x, tensors, abi["decide_min"])]
+            self.assertEqual(given, [t["reply"] for t in desk_traffic(420, limit)], limit)
+
+    def test_a_template_that_does_not_fit_the_route_prompt_leaves_a_prompt_route(self):
+        unfit = {**DESK_TEMPLATE, "template": DESK_TEMPLATE["template"].replace("refunds desk", "returns desk")}
+        job = {"system": desk_prompt("Acme", 100)}
+        template, why = worker.route_template(job, {"template": "table", "prompt_template": unfit})
+        self.assertIsNone(template)
+        self.assertIn("does not match", why)
+        self.assertEqual(worker.route_template(job, {"template": "embed_head", "prompt_template": DESK_TEMPLATE}),
+                         (None, None), "only a table spec carries a template")
+        # A table that reads an argument has nothing to read it from without its template.
+        texts = [t["text"] for t in desk_traffic(40, 100)]
+        with self.assertRaises(kt.BadTable) as caught:
+            worker.table_candidate(DESK_TABLE, texts, np.zeros(40, dtype=int), ["APPROVE", "REVIEW"], fake_embed,
+                                   None, None)
+        self.assertIn("limit", str(caught.exception))
+        # One that reads none serves the route's own prompt, as before.
+        fixed = {**DESK_TABLE, "rules": [{"if": [{"field": "amount", "op": ">", "value": 100}], "then": "REVIEW"}]}
+        result = self.run_with_spec(as_samples(desk_traffic(420, 100)),
+                                    {"template": "table", "table": fixed, "prompt_template": unfit}, **job)
+        _, abi, _ = self.home.module(result["module"])
+        self.assertEqual((result["template"], abi["route_key"]), ("table", ROUTE))
+        self.assertNotIn("prompt_template", abi)
+        self.assertIn("does not match", self.home.receipt(result["module"])["template_refused"])
 
 
 class RecompileTest(unittest.TestCase):

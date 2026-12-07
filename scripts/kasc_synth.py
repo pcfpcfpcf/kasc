@@ -13,7 +13,8 @@
 
 Every backend returns plain reply text; `extract_object` takes the first top-level JSON object
 from it and `validate` checks it against the spec schema. A `table` spec's decision table is
-checked by scripts/kasc_table.py in the worker, against the traces. Any failure is `Unavailable`,
+checked by scripts/kasc_table.py in the worker, against the traces, and its prompt template, if
+any, by scripts/kasc_template.py, against the route's system prompt. Any failure is `Unavailable`,
 which the worker turns into analytic synthesis and a `degraded: ...` log line, never a failed
 route.
 
@@ -41,6 +42,7 @@ SPEC_SCHEMA = {
     "critical_outputs": "optional: classes whose wrong answers are critical errors",
     "text_field": "embed_head only, optional: JSON key of the user message holding the text to embed",
     "table": "table only: the decision table (format below)",
+    "prompt_template": "table only, optional: the system prompt as a template with typed arguments (below)",
 }
 
 
@@ -169,5 +171,8 @@ def validate(spec, classes):
     table = spec.get("table") if template == "table" else None
     if template == "table" and not isinstance(table, dict):
         fail("a table spec needs the decision table under 'table'")
+    prompt_template = spec.get("prompt_template") if template == "table" else None
+    if prompt_template is not None and not isinstance(prompt_template, dict):
+        fail("prompt_template must be an object or null")
     return {"template": template, "label_map": label_map, "critical_outputs": critical, "text_field": text_field,
-            "table": table}
+            "table": table, "prompt_template": prompt_template}

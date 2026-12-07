@@ -144,7 +144,7 @@ These touch the trace record. They are the only infrastructure change v2 needs.
 ### 3.5 Route identity
 Keep the hash as the hard partition. It gives exact task identity, the case where isolated modules cannot interfere (van de Ven et al. 2022; Kim et al. 2022).
 
-R4 (7.4) tests replacing it with the prompt's template, whose arguments become module inputs.
+R4 (7.4) confirmed replacing it with the prompt's template, whose arguments become module inputs; kascd now has both (8.1).
 
 Measure before changing it. Agent harnesses put the working directory, git status and tool lists into their system prompts, so one harness may produce many route keys. If R5 finds more than 10 keys per harness per day, test a learned route matcher on the system-prompt embedding. Chua et al. (2024) found that raw bge cosine between system prompt and user prompt reaches only 0.42 recall, so such a matcher must be certified too.
 
@@ -617,7 +617,7 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - The job carries the route's `response_format`, which the worker copies into the template.
 - Archiving a template module backs off its template route and its source prompt route (`source_route_key` in the receipt).
 
-**Built in this order, each verified before the next:**
+**Built 2026-12-07** (docs/LOG.md), in this order, each verified before the next:
 1. the shared matcher rules, in Python;
 2. the runtime: format, index, resolution, arguments, traces;
 3. the worker writes template modules;

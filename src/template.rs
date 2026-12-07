@@ -395,6 +395,36 @@ mod tests {
         assert!(index.resolve(&normalize("You check refund requests of store number 0042."), "").is_none());
     }
 
+    /// `cargo test --release --bin kascd -- --ignored --nocapture resolving`: the cost of finding a
+    /// prompt's template among 1,000 mounted ones, and of a prompt that matches none.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn resolving_among_a_thousand_templates() {
+        const ROUNDS: usize = 20_000;
+        let started = std::time::Instant::now();
+        let templates: Vec<Arc<PromptTemplate>> = (0..1000)
+            .map(|i| {
+                Arc::new(template(&refunds_for("HQ", &format!("You check refund requests of store number {i:04}."))))
+            })
+            .collect();
+        let built = started.elapsed();
+        let started = std::time::Instant::now();
+        let index = TemplateIndex::new(templates);
+        let indexed = started.elapsed();
+        let hit = normalize("You work for Acme Corp's team at HQ. You check refund requests of store number 0042. Reply REVIEW above $250.");
+        let miss =
+            normalize(&"You answer questions about the store's opening hours and returns in a few words. ".repeat(12));
+        for (what, prompt) in [("matching", &hit), ("matching none", &miss)] {
+            let started = std::time::Instant::now();
+            for _ in 0..ROUNDS {
+                std::hint::black_box(index.resolve(std::hint::black_box(prompt), ""));
+            }
+            let per = started.elapsed().as_nanos() as f64 / ROUNDS as f64 / 1000.0;
+            println!("{what}: {per:.2} us per prompt of {} bytes", prompt.len());
+        }
+        println!("parsing 1,000 templates: {built:?}; indexing them: {indexed:?}");
+    }
+
     #[test]
     fn the_most_specific_template_wins() {
         let narrow = Arc::new(template(&json!({

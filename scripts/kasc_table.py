@@ -251,17 +251,17 @@ def is_number(value):
 
 
 def input_schema(table):
-    """The kasc.abi input_schema kascd fills from a JSON user message: the table's fields in order.
-    kascd cannot fill prompt arguments yet: R4 tests the template matcher that would."""
+    """The kasc.abi input_schema kascd fills: the table's fields, in order, from the JSON user
+    message, then its arguments, in order, from the system prompt its template matched."""
+    def column(spec):
+        if spec["type"] == "number":
+            return {"name": spec["name"], "encoding": "number"}
+        return {"name": spec["name"], "encoding": "one_hot", "values": spec["values"]}
+
+    schema = {"text_field": None, "fields": [column(f) for f in table["fields"]]}
     if table.get("arguments"):
-        raise BadTable("this table reads prompt arguments, which kascd's runtime cannot fill yet (R4)")
-    fields = []
-    for field in table["fields"]:
-        if field["type"] == "number":
-            fields.append({"name": field["name"], "encoding": "number"})
-        else:
-            fields.append({"name": field["name"], "encoding": "one_hot", "values": field["values"]})
-    return {"text_field": None, "fields": fields}
+        schema["arguments"] = [column(a) for a in table["arguments"]]
+    return schema
 
 
 def holds(cond, values):

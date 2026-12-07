@@ -5,6 +5,9 @@ Newest first. Versions follow the `version` in Cargo.toml.
 ## Unreleased (branch `v2`)
 
 ### Added
+- Template routes (docs/V2_PROPOSAL.md 8.1): a module with `kasc.abi.prompt_template` serves every system prompt that is an instance of its template, under the route key `template:<hex>` kascd derives from it, and reads the prompt's number and enum arguments as input columns after the fields (`input_schema.arguments`). A request takes its prompt route when a module is mounted under it, else the most specific matching template route; one Aho–Corasick pass over the templates' anchors finds the candidates (`aho-corasick`, already built as a `regex` dependency). The compile worker asks the synthesis LLM for a template along with a decision table, checks it against the route's own prompt and certifies the module at that prompt's argument values. `tests/e2e_template.rs` drives it end to end.
+- `traces.jsonl`: `prompt_key`, `response_format` and `arguments`; `route_key` is the route the request took.
+- `kasc.receipt` of a template module: `source_route_key`, `source_arguments` and `certificate.deployments`; `template_refused` when the worker dropped a template.
 - `X-Kasc-Embed-Us` response header: the part of `X-Kasc-Latency-Us` spent embedding the request (0 when no candidate read it).
 - macOS: ONNX Runtime fetched per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64), `libonnxruntime.dylib` discovery, and a `sandbox-exec` backend for the WSP sandbox with the same fail-closed tests (the sandbox now lives in `experiments/`, below).
 - `requirements.txt`, pinned for Python 3.10–3.13. `scripts/setup.sh` creates `.venv` and installs it.
@@ -15,8 +18,8 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `kasc.receipt`: `certificate`, `round`, `route_traces_seen`, `sample_count`; recompiles add `replaces`, `abstain_examples` and `declined_count`.
 - `scripts/kasc_certify.py`: the certification code, shared by the compile worker and the experiments.
 - `scripts/kasc_table.py`: a decision table (the rule over a request's fields an LLM writes), compiled deterministically into four clipped-ReLU layers that are exact on each number field's grid, and the check that the served INT8 network answers as the table does on both sides of every threshold (docs/V2_PROPOSAL.md 6.2). A number field whose declared step is too fine for float32 at a threshold takes the step its traced values show.
-- `scripts/kasc_table.py` reads prompt arguments, numbers on a grid or enums declared beside the fields, including a number field compared with a number argument, compiled to one threshold unit over both columns. kascd cannot fill arguments yet, so `input_schema` refuses such a table.
-- `scripts/kasc_template.py`: a prompt template (the system prompt with typed `{argument}` placeholders) turned into a matcher that returns the arguments a deployment's prompt sets. Experiment R4 tests it as a route's identity (docs/V2_PROPOSAL.md 7.4); kascd does not use it yet.
+- `scripts/kasc_table.py` reads prompt arguments, numbers on a grid or enums declared beside the fields, including a number field compared with a number argument, compiled to one threshold unit over both columns; `input_schema` lists them under `arguments`.
+- `scripts/kasc_template.py`: a prompt template (the system prompt with typed `{argument}` placeholders) turned into a matcher that returns the arguments a deployment's prompt sets, under the rules kascd serves with (`src/template.rs`; `tests/fixtures/templates.json` is checked by both): prompts normalised as for the route key, a text argument only a name (1–48 characters, no sentence inside), and a literal anchor of at least 16 characters. Experiment R4 tested it as a route's identity (docs/V2_PROPOSAL.md 7.4).
 - `experiments/`: R4's bench (G3's policies as families deployed by tenants with their own names and thresholds; `r4_identity.py`), and `batches.py`, the Message Batches runner G3 and R4 share.
 - `kasc_build.write_kasc(..., exact=True)` stores biases and scales as FP32 (kascd already reads FP32): FP16 moves a programmed threshold by up to 1 part in 2,000.
 

@@ -167,10 +167,12 @@ class TableWithArguments(unittest.TestCase):
         x = kt.encode(self.table, [{"amount": 3.5, "tier": "gold", "limit": 7, "gold_limit": 9, "region": "eu"}])
         self.assertEqual(x.tolist(), [[3.5, 0.0, 1.0, 7.0, 9.0, 1.0, 0.0]])
 
-    def test_kascd_cannot_serve_it_yet(self):
-        with self.assertRaises(kt.BadTable) as caught:
-            kt.input_schema(self.table)
-        self.assertIn("prompt arguments", str(caught.exception))
+    def test_kascd_fills_the_arguments_after_the_fields(self):
+        schema = kt.input_schema(self.table)
+        self.assertEqual([f["name"] for f in schema["fields"]], ["amount", "tier"])
+        self.assertEqual(schema["arguments"], [{"name": "limit", "encoding": "number"},
+                                               {"name": "gold_limit", "encoding": "number"},
+                                               {"name": "region", "encoding": "one_hot", "values": ["eu", "us"]}])
 
 
 class RefusedTables(unittest.TestCase):

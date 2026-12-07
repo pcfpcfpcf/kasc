@@ -44,10 +44,12 @@ A HIT bills zero tokens (`usage: 0`), so savings on a route equal its local hit 
 | Support-ticket triage, 500 held-out tickets ¹ | **85.0%** (15% abstain) | 93.4% | Reflex p50 **8.6 µs** · p99 26.8 µs · embedder p50 ~24 ms |
 | Self-compiled decision table, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **20–21 µs** in kascd (15.4–16.3 ms while it still embedded the request) |
 | Acceptance suite (`verify_v0_e2e.py`) ³ | 6 / 6 held-out | 100% | HIT ~20 ms vs upstream MISS 407 ms |
+| Template routes, offline (R4: 18 tasks, every request from a deployment never seen) ⁴ | **90.7%** certified at ε = 2% | 0 errors in 88,307 answers; 0 of 10,683 look-alike prompts answered | match ~12 µs per prompt (Python) |
+| Template route, live daemon ⁵ | one deployment compiled; a second promoted it; a third, never seen, served at its own threshold | 25/25 shadow on the second | HIT 16–30 µs in kascd |
 
 On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. A module that reads text spends nearly all its HIT latency in the CPU embedder (bge-base); the module itself runs in microseconds. A decision table reads no embedding, so kascd computes none for it.
 
-<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs alternated with the previous build on a shared host (load average 3.5–8.1); the latency is `X-Kasc-Latency-Us`, without the local HTTP round trip; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. All figures come from reproducible benchmarks and tests, not production billing.</sub>
+<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs alternated with the previous build on a shared host (load average 3.5–8.1); the latency is `X-Kasc-Latency-Us`, without the local HTTP round trip; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. ⁴ Pre-registered; Claude Opus 5.5 wrote each task's template and table from one deployment; [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md). ⁵ `tests/e2e_template.rs`, release build. All figures come from reproducible benchmarks and tests, not production billing.</sub>
 
 **Documentation:** [Architecture & Direction](docs/GENERAL_DIRECTION.md) · [v1 Design](docs/V1_DESIGN.md) · [`.kasc` Format](docs/KASC_FORMAT.md) · [Engineering Log](docs/LOG.md) · [Research](research/RESEARCH_LOG.md) · [Changelog](CHANGELOG.md)
 
@@ -108,7 +110,11 @@ target/release/kascd stop            # finishes in-flight requests, flushes trac
 
 ### Routes and isolation
 
-A route is everything that shares one system prompt and response format. Its `route_key` is the SHA-256 of the normalised system prompt (timestamps, UUIDs and whitespace runs folded) plus the canonical response-format schema. A module only sees requests on its own route. A module with `scope: "global"` sees every route. A request on a route with no active module is a MISS before any embedding is computed. A module therefore cannot answer another prompt's traffic, and adding one never changes how another behaves.
+A route is one of two things:
+- **A prompt route** is everything that shares one system prompt and response format. Its `route_key` is the SHA-256 of the normalised system prompt (timestamps, UUIDs and whitespace runs folded) plus the canonical response-format schema.
+- **A template route** is everything whose system prompt is an instance of one template: the prompt with its deployment-specific parts (a company name, a threshold) as typed arguments. The synthesis LLM writes the template along with a decision table, and the table reads the prompt's number and enum arguments as inputs. A deployment kascd never saw is then served by its task's module, at its own thresholds. A text argument must be a short name with no sentence inside it, so it cannot carry an instruction.
+
+A request takes its prompt route when a module is mounted under it. Otherwise it takes the most specific matching template route: one pass over the prompt finds the candidate templates by their longest literal text, which costs about 1 µs among 1,000 templates. A module only sees requests on its own route; one with `scope: "global"` sees every route. A request on a route with no active module is a MISS before any embedding is computed. A module therefore cannot answer another task's traffic, and adding one never changes how another behaves. Format: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#routes).
 
 Within a route, the router runs three stages:
 

@@ -4,9 +4,10 @@
 
 Reads the prompt on stdin and answers like a chatty model: prose, then the spec in a code fence.
 For the refund route it returns a `table` spec, a decision table over the JSON message's `amount`
-(REVIEW above 100, else APPROVE); for anything else plain `embed_head`. Each call writes the
-prompt and the environment it saw to RECORD_DIR, so a test can check the loop guard stripped
-kascd's address.
+(REVIEW above 100, else APPROVE). For the refunds desk (tests/e2e_template.rs) it also writes the
+system prompt as a template whose `limit` the table compares the amount with. For anything else
+plain `embed_head`. Each call writes the prompt and the environment it saw to RECORD_DIR, so a test
+can check the loop guard stripped kascd's address.
 """
 
 import json
@@ -19,6 +20,13 @@ REFUND_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1}],
                 "rules": [{"if": [{"field": "amount", "op": ">", "value": 100}], "then": "REVIEW"}],
                 "otherwise": "APPROVE"}
 
+DESK_TEMPLATE = {"template": "You work for {company}'s refunds desk. Reply REVIEW for refunds over ${limit}, "
+                             "else reply APPROVE.",
+                 "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 1}]}
+DESK_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1}],
+              "rules": [{"if": [{"field": "amount", "op": ">", "argument": "limit"}], "then": "REVIEW"}],
+              "otherwise": "APPROVE"}
+
 prompt = sys.stdin.read()
 record = Path(sys.argv[1])
 record.mkdir(parents=True, exist_ok=True)
@@ -26,7 +34,9 @@ stamp = f"{time.time_ns()}"
 (record / f"{stamp}.prompt.txt").write_text(prompt)
 (record / f"{stamp}.env.json").write_text(json.dumps(dict(os.environ)))
 
-if "refund requests" in prompt:
+if "refunds desk" in prompt:
+    spec = {"template": "table", "table": DESK_TABLE, "prompt_template": DESK_TEMPLATE}
+elif "refund requests" in prompt:
     spec = {"template": "table", "critical_outputs": ["REVIEW"], "table": REFUND_TABLE}
 else:
     spec = {"template": "embed_head"}

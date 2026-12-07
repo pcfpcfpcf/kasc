@@ -20,7 +20,12 @@ next. The worker:
    with the Stage 2 gate (experiment G2). `table`: the LLM's decision table over the JSON
    message's fields, compiled into exact layers by scripts/kasc_table.py and checked against the
    table on both sides of every threshold (G3); no Stage 2 gate, and FP32 scales and biases. A
-   table that cannot be compiled exactly degrades to `embed_head`. No LLM-written code runs;
+   table that cannot be compiled exactly degrades to `embed_head`. With a table, the LLM may also
+   write the route's system prompt as a template (scripts/kasc_template.py): the module then
+   serves every instance of it, reading the prompt's number and enum arguments as inputs, and is
+   certified here on the route's own samples at the route's own argument values (template routes,
+   docs/V2_PROPOSAL.md 8.1). A template that does not fit the route's prompt is dropped, and so is
+   a table that reads arguments without one. No LLM-written code runs;
 3. `recompile`, a route whose active `embed_head` module has seen the route's traces double: an
    analytic `embed_head` on the fit samples plus the declined requests. Replies outside its
    classes train its ABSTAIN column, and it has no Stage 2 gate (G2b);
@@ -52,6 +57,7 @@ import kasc_build as kb
 import kasc_certify as kc
 import kasc_synth
 import kasc_table as kt
+import kasc_template as ktp
 
 COLD_REPEATS = 3
 COLD_MIN_COSINE = 0.96
@@ -82,6 +88,14 @@ table: the reply is a rule over fields of the user message (a JSON object). Writ
   decision table under "table"; kascd compiles it into exact weights and checks them against it.
   The decision table:
 """ + kt.FORMAT
+
+PROMPT_TEMPLATE_CONTRACT = """\
+prompt_template (table only, optional): other deployments of this task may send the route's system
+prompt with some parts set differently. To serve them with the same module, write that prompt as a
+template:
+{"template": "<the system prompt, character for character, with each argument replaced by {name}>",
+ "arguments": """ + ktp.ARGUMENT_SPECS + """}
+""" + ktp.FORMAT + "\n" + ktp.NAME_RULES + "\n" + kt.ARGUMENTS_FORMAT
 
 
 class Refused(Exception):
@@ -152,10 +166,26 @@ def json_object(text):
     return message if isinstance(message, dict) else None
 
 
-def parse_inputs(texts, schema):
-    """(embed text, raw field values) per user text under `schema`, or None where it does not fit.
-    Mirrors src/features.rs: with a text_field the user message must be a JSON object."""
+def input_columns(schema):
+    """The schema's field columns, then its prompt-argument columns, as kascd orders them."""
+    return (schema.get("fields") or []) + (schema.get("arguments") or [])
+
+
+def column_value(column, value):
+    """A field or argument value as kascd reads it under the column's encoding, or None."""
+    if column["encoding"] == "number" and isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if column["encoding"] == "one_hot" and value in column["values"]:
+        return value
+    return None
+
+
+def parse_inputs(texts, schema, arguments=None):
+    """(embed text, raw input values) per user text under `schema`, or None where it does not fit.
+    Mirrors src/features.rs: with a text_field the user message must be a JSON object; fields come
+    from the message, and arguments from `arguments`, the system prompt's values."""
     fields = schema.get("fields") or []
+    argument_columns = schema.get("arguments") or []
     text_field = schema.get("text_field")
     parsed = []
     for text in texts:
@@ -166,17 +196,9 @@ def parse_inputs(texts, schema):
             if not isinstance(embed_text, str):
                 parsed.append(None)
                 continue
-        values = []
-        for field in fields:
-            value = (message or {}).get(field["name"])
-            if field["encoding"] == "number" and isinstance(value, (int, float)) and not isinstance(value, bool):
-                values.append(float(value))
-            elif field["encoding"] == "one_hot" and value in field["values"]:
-                values.append(value)
-            else:
-                values = None
-                break
-        parsed.append(None if values is None else (embed_text, values))
+        values = [column_value(c, (message or {}).get(c["name"])) for c in fields] + \
+            [column_value(c, (arguments or {}).get(c["name"])) for c in argument_columns]
+        parsed.append(None if any(v is None for v in values) else (embed_text, values))
     return parsed
 
 
@@ -194,16 +216,17 @@ def field_columns(rows, fields):
     return np.concatenate(columns, axis=1)
 
 
-def module_inputs(texts, schema, embed):
-    """x as kascd builds it for each text that fits `schema` (embedding, then field columns, in
-    float32 as kascd computes), and the indices of those texts; texts that do not fit are requests
-    the module never sees."""
-    parsed = parse_inputs(texts, schema)
+def module_inputs(texts, schema, embed, arguments=None):
+    """x as kascd builds it for each text that fits `schema` (embedding, then field and argument
+    columns, in float32 as kascd computes), and the indices of those texts; texts that do not fit
+    are requests the module never sees. `arguments`: the system prompt's values, for a template
+    module."""
+    parsed = parse_inputs(texts, schema, arguments)
     rows = [i for i, p in enumerate(parsed) if p is not None]
     if not rows:
         return np.zeros((0, 0), dtype=np.float32), rows
     x_text = embed([parsed[i][0] for i in rows])
-    x_fields = field_columns([parsed[i][1] for i in rows], schema.get("fields") or [])
+    x_fields = field_columns([parsed[i][1] for i in rows], input_columns(schema))
     return np.concatenate([x_text, x_fields], axis=1).astype(np.float32), rows
 
 
@@ -227,6 +250,12 @@ class Candidate:
     tune_outputs: np.ndarray | None  # leave-one-out outputs on the fit rows; None: the served ones
     x_ood: np.ndarray | None  # OOD probes as inputs; None for a module without a Stage 2 gate
     facts: dict  # for the receipt
+    # A template module's prompt template; its traces carry the route's own argument values.
+    prompt_template: ktp.Template | None = None
+
+    @property
+    def arguments(self):
+        return self.prompt_template.seen if self.prompt_template else None
 
 
 def with_abstain(weights, bias):
@@ -260,15 +289,22 @@ def embed_head_candidate(text_field, texts, labels, columns, embed, ood_texts, s
                      embed(ood_texts).astype(np.float32), facts | gate_facts | ridge_facts | {"train_count": len(rows)})
 
 
-def table_candidate(raw, texts, labels, columns, embed, serve):
+def table_candidate(raw, texts, labels, columns, embed, serve, template=None):
     """The LLM's decision table compiled into exact layers after the request embedding (which they
     ignore), stored with FP32 scales and biases, and checked: the served network must answer as the
     table does on both sides of every threshold. No Stage 2 gate: a message that fits the table's
-    fields is in its domain. Raises kt.BadTable when the table cannot be served exactly."""
-    observed = [m for m in map(json_object, texts) if m is not None]
+    fields is in its domain. With a prompt `template`, the table reads the template's number and
+    enum arguments, at the route's own values on every trace (as kascd fills them from the prompt),
+    and the check probes other values of them too. Raises kt.BadTable when the table cannot be
+    served exactly, or reads arguments without a template."""
+    seen = template.seen if template else {}
+    observed = [m | seen for m in map(json_object, texts) if m is not None]
+    raw = {k: v for k, v in raw.items() if k != "arguments"} if isinstance(raw, dict) else raw
+    if template is not None and template.module_arguments:
+        raw["arguments"] = template.module_arguments
     table = kt.validate(raw, columns, observed)
     schema = kt.input_schema(table)
-    x, rows = module_inputs(texts, schema, embed)
+    x, rows = module_inputs(texts, schema, embed, seen)
     if len(rows) < SCHEMA_MIN_FIT * len(texts):
         raise kt.BadTable(f"its fields fit {len(rows)} of {len(texts)} traced requests")
     dim = x.shape[1] - kt.columns(table)[1]
@@ -282,7 +318,7 @@ def table_candidate(raw, texts, labels, columns, embed, serve):
                           f"e.g. {wrong[0]}")
     facts = {"table": table, "table_check": {"probes": len(probes), "mismatches": 0}, "train_count": len(rows)}
     return Candidate("table", schema, tensors, GATELESS_ROUTER_META, True, payload, served, x, labels[rows], None,
-                     None, facts)
+                     None, facts, template)
 
 
 # --- Certification -----------------------------------------------------------------------------
@@ -298,11 +334,11 @@ def answer_scores(x, tensors, outputs=None):
     return np.where(answerable, outputs.max(axis=1), REFUSED), choice
 
 
-def certify_samples(texts, replies, schema, embed, int8, columns):
+def certify_samples(texts, replies, schema, embed, int8, columns, arguments=None):
     """Scores and losses of the served module on the certify samples, every one counted: a sample
     that does not fit the schema is one the module never answers. Also returns the inputs and
-    replies of those that fit, for the rest of the Reality Gate."""
-    x, rows = module_inputs(texts, schema, embed)
+    replies of those that fit, for the rest of the Reality Gate. `arguments` as in module_inputs."""
+    x, rows = module_inputs(texts, schema, embed, arguments)
     scores, losses = np.full(len(texts), REFUSED), np.zeros(len(texts), dtype=bool)
     if rows:
         fitted, choice = answer_scores(x, int8)
@@ -442,8 +478,11 @@ def read_abi(path):
         return json.loads(artifact.metadata()["kasc.abi"])
 
 
-def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode, exact=False):
-    return {
+def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode, exact=False,
+            prompt_template=None):
+    """kasc.abi. A template module (`prompt_template`) has no route_key: kascd derives its route
+    from the template."""
+    abi = {
         "format": "kasc/0", "template": template, "runner": "clipped_relu_mlp", "num_layers": num_layers,
         "compute_dtype": "float32", "input_shape": [None, width], "input_schema": schema,
         "route_key": route_key, "embedder": kb.EMBEDDER, "scope": "route", "mode": mode,
@@ -451,6 +490,9 @@ def abi_for(route_key, template, num_layers, width, schema, classes, decide_min,
         "decision_columns": len(classes) + 1, "abstain_index": len(classes), "decide_min": decide_min,
         "storage": EXACT_STORAGE if exact else STORAGE,
     }
+    if prompt_template is not None:
+        abi["route_key"], abi["prompt_template"] = None, prompt_template
+    return abi
 
 
 STAGE1_META = {"centroid": "router_centroid", "similarity": "dot"}
@@ -499,7 +541,7 @@ def ask_for_spec(job, texts, replies, classes):
         "model's replies. Choose how to compile a small exact module that reproduces those replies.",
         "Reply with ONE JSON object matching this schema and nothing else:",
         json.dumps(kasc_synth.SPEC_SCHEMA, indent=1),
-        "", "Templates:", TEMPLATE_CONTRACTS,
+        "", "Templates:", TEMPLATE_CONTRACTS, "", PROMPT_TEMPLATE_CONTRACT,
         "", f"System prompt of the route:\n{job.get('system') or '(none)'}",
         "", f"Classes (reply texts that recur): {json.dumps(sorted(classes))}",
         f"Reply histogram: {json.dumps(Counter(replies).most_common())}",
@@ -526,6 +568,7 @@ def compile_full(job, embed, ood_texts, base_receipt):
     keep = [i for i, r in enumerate(replies) if r in classes]
     texts, replies = [texts[i] for i in keep], [replies[i] for i in keep]
     spec, synthesis = ask_for_spec(job, texts, replies, classes)
+    template, template_refused = route_template(job, spec)
     canonical = [spec["label_map"].get(r, r) for r in replies]
     counts = Counter(canonical)
     columns = sorted(counts, key=lambda c: (-counts[c], c))
@@ -537,7 +580,7 @@ def compile_full(job, embed, ood_texts, base_receipt):
     candidate, refused_table = None, None
     if spec["template"] == "table":
         try:
-            candidate = table_candidate(spec["table"], texts, labels, columns, embed, serve)
+            candidate = table_candidate(spec["table"], texts, labels, columns, embed, serve, template)
         except kt.BadTable as reason:
             log(f"degraded: table refused ({reason}); embed_head")
             refused_table = str(reason)
@@ -549,7 +592,7 @@ def compile_full(job, embed, ood_texts, base_receipt):
     tune_scores, tune_choice = answer_scores(c.x, c.served, c.tune_outputs)
     scores, losses, x_certify, truth = certify_samples([s["text"] for s in certify_set],
                                                        [s["reply"] for s in certify_set], c.schema, embed, c.served,
-                                                       columns)
+                                                       columns, c.arguments)
     epsilon, delta = job["compiler"]["epsilon"], job["compiler"]["delta"]
     certificate = certify(tune_scores, tune_choice != c.labels, scores, losses, epsilon, delta)
     certified = check_certified(certificate, len(certify_set), c.payload)
@@ -557,17 +600,41 @@ def compile_full(job, embed, ood_texts, base_receipt):
                           certificate.threshold, set(spec["critical_outputs"]))
 
     num_layers = sum(1 for k in c.tensors if kb.LAYER_WEIGHT.fullmatch(k))
+    prompt_template = None
+    if c.prompt_template is not None:
+        prompt_template = c.prompt_template.to_json() | {"response_format": job.get("response_format") or ""}
     abi = abi_for(job["route_key"], c.template, num_layers, c.x.shape[1], c.schema, columns, certificate.threshold,
-                  spec["critical_outputs"], "shadow", c.exact)
+                  spec["critical_outputs"], "shadow", c.exact, prompt_template)
     receipt = base_receipt | c.facts | {
         "regime": "full", "template": c.template, "synthesis": synthesis, "label_map": spec["label_map"],
         "dropped_inconsistent": conflicting, "reply_counts": dict(Counter(replies)),
         "certificate": certificate_record(certificate, len(certify_set),
                                           "leave_one_out" if c.tune_outputs is not None else "in_sample"),
     }
+    if c.prompt_template is not None:
+        # Every certify sample is the source route's: one deployment, at its own argument values.
+        receipt["certificate"]["deployments"] = 1
+        receipt |= {"source_route_key": job["route_key"], "source_arguments": c.prompt_template.seen}
+    elif template is not None:
+        receipt["template_refused"] = "the table was refused, and an embed_head module serves its prompt only"
+    if template_refused:
+        receipt["template_refused"] = template_refused
     if refused_table:
         receipt["table_refused"] = refused_table
     return c.tensors, abi, c.router, receipt, gates, c.payload
+
+
+def route_template(job, spec):
+    """The spec's prompt template, checked against the route's own system prompt: (template,
+    None), or (None, why it was dropped). Only a table spec may carry one."""
+    raw = spec.get("prompt_template")
+    if spec["template"] != "table" or raw is None:
+        return None, None
+    try:
+        return ktp.compile_template(raw, job.get("system") or ""), None
+    except ktp.BadTemplate as reason:
+        log(f"degraded: prompt template refused ({reason}); the module serves this route's prompt only")
+        return None, str(reason)
 
 
 def replaced_module(job, x, truth, samples, delta):
