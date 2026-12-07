@@ -85,19 +85,9 @@ one small exact module that serves every such deployment."""
 INSTRUCTIONS = """\
 Reply with ONE JSON object and nothing else:
 {"template": "<the system prompt above, character for character, with each argument replaced by {name}>",
- "arguments": [{"name": "<letters, digits and underscores>", "type": "number", "step": <smallest difference between two values it takes>},
-               {"name": "<...>", "type": "enum", "values": ["<every value it can take>"]},
-               {"name": "<...>", "type": "text"}],
+ "arguments": """ + ktp.ARGUMENT_SPECS + """,
  "table": <a decision table over the user message's fields, in the format below>}
-Mark as an argument every part of the system prompt that another deployment of this same task
-could set differently, such as a company or team name or a number the rule compares with, and
-nothing that defines the task itself. A request is served only if its system prompt is the
-template with each argument filled in. A text argument is matched but never read. Put a number
-argument's placeholder where the number itself is, leaving units and signs such as "$" or "%" in
-the text. A number argument compared with a field takes values on that field's grid: give it the
-field's step unless the prompt says otherwise. Argument names must differ from the message's
-field names. The table reads the number and enum arguments declared above; do not declare them
-again inside it.
+""" + ktp.FORMAT + """
 
 Decision table:
 """ + kt.FORMAT + "\n" + kt.ARGUMENTS_FORMAT
