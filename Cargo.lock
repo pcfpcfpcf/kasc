@@ -1009,6 +1009,7 @@ dependencies = [
 name = "kascd"
 version = "1.0.0"
 dependencies = [
+ "aho-corasick",
  "axum",
  "flate2",
  "futures-util",

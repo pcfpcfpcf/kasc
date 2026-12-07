@@ -15,6 +15,7 @@ mod outcome;
 mod protocol;
 mod proxy;
 mod router;
+mod template;
 mod trace;
 
 use std::collections::{HashMap, HashSet};

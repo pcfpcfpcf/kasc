@@ -37,7 +37,7 @@ import kasc_table as kt
 
 TYPES = ("number", "enum", "text")
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-NUMBER = r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+NUMBER = r"[-+]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?"
 # A name: a letter or digit, then letters, digits, spaces, & ' ’ - , / ( ), and dots that are not
 # followed by a space. No lookaround, so Rust's regex states the same pattern (src/template.rs).
 NAME_CHAR = r"(?:[^\W_]|[&'’\-,/()])"

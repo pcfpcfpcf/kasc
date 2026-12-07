@@ -262,14 +262,21 @@ fn shadow_comparison(lifecycle: Arc<Lifecycle>) -> ReplyHook {
 async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
     while let Some((name, decision)) = actions.recv().await {
         let _mounting = state.mounting.lock().await;
-        let archived_route = match &decision {
+        // A template module's archive also backs off the prompt route it was compiled from.
+        let archived_routes: Vec<(String, String)> = match &decision {
             Decision::Archive(reason) => state
                 .snapshot()
                 .modules()
                 .find(|(module, _)| module.name == name && module.abi.scope == Scope::Route)
-                .and_then(|(module, _)| module.abi.route_key.clone())
-                .map(|route_key| (route_key, reason.clone())),
-            _ => None,
+                .map(|(module, _)| {
+                    let source = module.sections["kasc.receipt"]["source_route_key"].as_str().map(str::to_string);
+                    module.route_key().map(str::to_string).into_iter().chain(source).collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .map(|route_key| (route_key, reason.clone()))
+                .collect(),
+            _ => Vec::new(),
         };
         let lifecycle = state.lifecycle.clone();
         let task_name = name.clone();
@@ -301,8 +308,10 @@ async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
             let registry = state.snapshot().remount(&state.lifecycle.modes());
             state.swap(registry);
             // Every archive backs the route's compiler off, whatever its reason.
-            if let (Some(compiler), Some((route_key, reason))) = (&state.compiler, archived_route) {
-                compiler.archived(&route_key, &reason);
+            if let Some(compiler) = &state.compiler {
+                for (route_key, reason) in archived_routes {
+                    compiler.archived(&route_key, &reason);
+                }
             }
         }
     }
@@ -316,9 +325,12 @@ async fn compile_loop(state: Arc<AppState>, compiler: Arc<Compiler>) {
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
-        let owned = RouteModule::of_routes(state.snapshot().modules(), &state.modules_dir);
+        let registry = state.snapshot();
+        let owned = RouteModule::of_routes(registry.modules(), &state.modules_dir);
         let polling = compiler.clone();
-        let Ok(Some((route_key, trigger, job))) = tokio::task::spawn_blocking(move || polling.poll(&owned)).await
+        let templated = move |system: &str, response_format: &str| registry.template_route(system, response_format);
+        let Ok(Some((route_key, trigger, job))) =
+            tokio::task::spawn_blocking(move || polling.poll(&owned, &templated)).await
         else {
             continue;
         };
@@ -417,6 +429,9 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
                     status: "CANARY",
                     reason: format!("replayed HIT of {module}"),
                     route_key: routing.route_key.clone(),
+                    prompt_key: routing.prompt_key.clone(),
+                    response_format: routing.response_format.clone(),
+                    arguments: routing.arguments.clone(),
                     system: conversation.system.clone(),
                     user_text: conversation.user_text.clone(),
                     request_messages: conversation.messages.clone(),
@@ -441,6 +456,9 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
                 status: status_name(&routing.outcome),
                 reason: outcome_reason(&routing.outcome).to_string(),
                 route_key: routing.route_key.clone(),
+                prompt_key: routing.prompt_key.clone(),
+                response_format: routing.response_format.clone(),
+                arguments: routing.arguments.clone(),
                 system,
                 user_text,
                 request_messages,
@@ -573,6 +591,9 @@ async fn route_request(
     let unrouted = |reason: String| Routing {
         outcome: Outcome::Miss { reason },
         route_key: String::new(),
+        prompt_key: String::new(),
+        response_format: None,
+        arguments: None,
         stage: None,
         embed_us: 0,
         reflex_us: 0,
@@ -797,7 +818,7 @@ async fn module_rows(State(state): State<Arc<AppState>>) -> Json<Value> {
                 "name": module.name,
                 "mode": lifecycle::mode_name(mode),
                 "scope": module.abi.scope,
-                "route_key": module.abi.route_key,
+                "route_key": module.route_key(),
                 "regime": module.sections["kasc.receipt"]["regime"],
                 "template": module.sections["kasc.abi"]["template"],
                 "since": evidence.map(|e| &e.since),

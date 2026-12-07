@@ -132,8 +132,8 @@ impl RouteModule {
     ) -> HashMap<String, RouteModule> {
         let mut routes: HashMap<String, Vec<(&Kasc, Mode)>> = HashMap::new();
         for (module, mode) in modules.filter(|(module, _)| module.abi.scope == Scope::Route) {
-            if let Some(key) = &module.abi.route_key {
-                routes.entry(key.clone()).or_default().push((module, mode));
+            if let Some(key) = module.route_key() {
+                routes.entry(key.to_string()).or_default().push((module, mode));
             }
         }
         routes.into_iter().map(|(key, mounted)| (key, RouteModule::of(&mounted, modules_dir))).collect()
@@ -178,6 +178,8 @@ impl Example {
 #[derive(Default)]
 struct Bucket {
     system: String,
+    /// The route's response format as canonical JSON; a template written for it keeps it.
+    response_format: Option<String>,
     /// Traces that are not samples: what the active module declined.
     examples: VecDeque<Example>,
     /// A uniform random sample of the route's traffic (`sample` set).
@@ -228,6 +230,8 @@ struct TraceLine {
     route_key: String,
     #[serde(default)]
     system: String,
+    #[serde(default)]
+    response_format: Option<String>,
     user_text: Option<String>,
     upstream_status: u16,
     upstream_response: Option<String>,
@@ -263,6 +267,7 @@ impl Buckets {
         bucket.seen += 1;
         if bucket.system.is_empty() {
             bucket.system = trace.system;
+            bucket.response_format = trace.response_format;
         }
         let reply = trace.upstream_response.unwrap_or_default();
         let example =
@@ -296,11 +301,24 @@ impl Buckets {
     }
 
     /// The due route with the most traces, if any. `owned` describes the routes that have
-    /// mounted modules; a route not in it has none.
-    pub fn due(&mut self, owned: &HashMap<String, RouteModule>, min_samples: usize) -> Option<(String, Trigger)> {
+    /// mounted modules; a route not in it has none. `templated` names the template route a
+    /// system prompt and response format belong to: a prompt route that belongs to one is served
+    /// by its module and is not compiled on its own.
+    pub fn due(
+        &mut self,
+        owned: &HashMap<String, RouteModule>,
+        templated: &dyn Fn(&str, &str) -> Option<String>,
+        min_samples: usize,
+    ) -> Option<(String, Trigger)> {
         let mut best: Option<(u64, String, Trigger)> = None;
         for (key, bucket) in &mut self.routes {
             if bucket.seen == bucket.checked {
+                continue;
+            }
+            // Not marked checked either: once that template's module goes, this route is due again.
+            if !owned.contains_key(key)
+                && templated(&bucket.system, bucket.response_format.as_deref().unwrap_or("")).is_some()
+            {
                 continue;
             }
             // Not marked checked: once the route's module changes, it must be looked at again.
@@ -356,6 +374,7 @@ impl Buckets {
             "round": 0,
             "trigger": trigger.name(),
             "system": bucket.system,
+            "response_format": bucket.response_format,
             "examples": bucket.examples.iter().map(Example::to_json).collect::<Vec<_>>(),
             "samples": bucket.samples.iter().map(Example::to_json).collect::<Vec<_>>(),
             "certify_share": CERTIFY_SHARE,
@@ -507,13 +526,18 @@ impl Compiler {
         Compiler { settings, buckets: Mutex::default(), tail: Mutex::new(tail), stats: Mutex::default() }
     }
 
-    /// Reads new trace lines; returns the next due route and its job, if any.
-    pub fn poll(&self, owned: &HashMap<String, RouteModule>) -> Option<(String, Trigger, Value)> {
+    /// Reads new trace lines; returns the next due route and its job, if any. `templated` as in
+    /// `Buckets::due`.
+    pub fn poll(
+        &self,
+        owned: &HashMap<String, RouteModule>,
+        templated: &dyn Fn(&str, &str) -> Option<String>,
+    ) -> Option<(String, Trigger, Value)> {
         let mut buckets = self.buckets.lock().unwrap();
         if let Err(error) = self.tail.lock().unwrap().read_into(&mut buckets) {
             eprintln!("kascd: compiler: cannot read {}: {error}", self.settings.home.trace_log().display());
         }
-        let (route_key, trigger) = buckets.due(owned, self.settings.min_samples)?;
+        let (route_key, trigger) = buckets.due(owned, templated, self.settings.min_samples)?;
         let job = buckets.job(&route_key, trigger, owned.get(&route_key))?;
         Some((route_key, trigger, job))
     }
@@ -754,6 +778,11 @@ mod tests {
         HashMap::new()
     }
 
+    /// No mounted template serves any prompt route.
+    fn no_template(_: &str, _: &str) -> Option<String> {
+        None
+    }
+
     fn owned(route: &str, module: RouteModule) -> HashMap<String, RouteModule> {
         HashMap::from([(route.to_string(), module)])
     }
@@ -804,18 +833,22 @@ mod tests {
         let mut buckets = Buckets::default();
         buckets.observe(&line(A, "What is the refund window?", "30 days"));
         buckets.observe(&line(A, "what is  the REFUND window?", "30 days"));
-        assert_eq!(buckets.due(&none(), MIN), None);
+        assert_eq!(buckets.due(&none(), &no_template, MIN), None);
         buckets.observe(&line(A, "What is the refund window?  ", "30 days"));
-        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Cold)));
+        assert_eq!(buckets.due(&none(), &no_template, MIN), Some((A.to_string(), Trigger::Cold)));
 
         buckets.observe(&line(B, "q", "yes"));
         buckets.observe(&line(B, "q", "no"));
         buckets.observe(&line(B, "q", "yes"));
-        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(A.to_string()), "B answered q two ways");
+        assert_eq!(buckets.due(&none(), &no_template, MIN).map(|d| d.0), Some(A.to_string()), "B answered q two ways");
         for _ in 0..3 {
             buckets.observe(&line(B, "a tool call", ""));
         }
-        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(A.to_string()), "an empty reply is no answer");
+        assert_eq!(
+            buckets.due(&none(), &no_template, MIN).map(|d| d.0),
+            Some(A.to_string()),
+            "an empty reply is no answer"
+        );
     }
 
     #[test]
@@ -827,9 +860,9 @@ mod tests {
         for i in 0..MIN - 1 {
             buckets.observe(&line(A, &format!("ticket {i}"), if i % 2 == 0 { "P1" } else { "P2" }));
         }
-        assert_eq!(buckets.due(&none(), MIN), None, "declined traces cannot certify");
+        assert_eq!(buckets.due(&none(), &no_template, MIN), None, "declined traces cannot certify");
         buckets.observe(&line(A, "ticket last", "P1"));
-        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Full)));
+        assert_eq!(buckets.due(&none(), &no_template, MIN), Some((A.to_string(), Trigger::Full)));
     }
 
     #[test]
@@ -838,15 +871,40 @@ mod tests {
         for _ in 0..3 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert_eq!(buckets.due(&owned(A, RouteModule::Pending), MIN), None);
-        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN), None);
-        assert!(buckets.due(&none(), MIN).is_some(), "no longer owned (an archive also backs off)");
+        assert_eq!(buckets.due(&owned(A, RouteModule::Pending), &no_template, MIN), None);
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), &no_template, MIN), None);
+        assert!(buckets.due(&none(), &no_template, MIN).is_some(), "no longer owned (an archive also backs off)");
         buckets.observe(&line(B, "q", "x"));
-        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN), None);
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), &no_template, MIN), None);
         assert_eq!(buckets.routes[B].checked, 1, "B was found not due at 1 trace");
         buckets.observe(&line(B, "q", "x"));
         buckets.observe(&line(B, "q", "x"));
-        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), MIN).map(|d| d.0), Some(B.to_string()));
+        assert_eq!(buckets.due(&owned(A, RouteModule::Fixed), &no_template, MIN).map(|d| d.0), Some(B.to_string()));
+    }
+
+    #[test]
+    fn a_prompt_route_a_mounted_template_serves_is_not_compiled_on_its_own() {
+        let mut buckets = Buckets::default();
+        for _ in 0..3 {
+            buckets.observe(&line(A, "q", "a"));
+        }
+        let formatted = traced("MISS", B, "q", "a", json!(1.0))
+            .replace(r#""sample":1.0"#, r#""sample":1.0,"response_format":"{\"type\":\"json_object\"}""#);
+        for _ in 0..3 {
+            buckets.observe(&formatted);
+        }
+        // The system prompt "s" without a response format is an instance of a mounted template.
+        let templated =
+            |system: &str, format: &str| (system == "s" && format.is_empty()).then(|| "template:t".to_string());
+        assert_eq!(buckets.due(&none(), &templated, MIN).map(|d| d.0), Some(B.to_string()), "B has its own format");
+        assert_eq!(buckets.job(B, Trigger::Cold, None).unwrap()["response_format"], r#"{"type":"json_object"}"#);
+        assert_eq!(buckets.due(&owned(B, RouteModule::Pending), &templated, MIN), None, "A is the template's");
+        assert_eq!(
+            buckets.due(&owned(B, RouteModule::Pending), &no_template, MIN).map(|d| d.0),
+            Some(A.to_string()),
+            "due again without it"
+        );
+        assert_eq!(buckets.job(A, Trigger::Cold, None).unwrap()["response_format"], Value::Null);
     }
 
     #[test]
@@ -858,10 +916,10 @@ mod tests {
         let active = owned(A, recompilable(MIN as u64));
         for i in 0..MIN - 1 {
             buckets.observe(&declined(A, &format!("new {i}"), "P3"));
-            assert_eq!(buckets.due(&active, MIN), None, "{} traces < {}", MIN + i + 1, 2 * MIN);
+            assert_eq!(buckets.due(&active, &no_template, MIN), None, "{} traces < {}", MIN + i + 1, 2 * MIN);
         }
         buckets.observe(&declined(A, "new last", "P3"));
-        assert_eq!(buckets.due(&active, MIN), Some((A.to_string(), Trigger::Recompile)));
+        assert_eq!(buckets.due(&active, &no_template, MIN), Some((A.to_string(), Trigger::Recompile)));
         let job = buckets.job(A, Trigger::Recompile, active.get(A)).unwrap();
         assert_eq!((job["name"].as_str(), job["round"].as_u64()), (Some("rk-aaaaaaaaaaaa.r1.int8"), Some(1)));
         assert_eq!(job["replaces"], json!({"name": "rk-aaaaaaaaaaaa.int8", "path": "/m/rk-aaaaaaaaaaaa.int8.kasc"}));
@@ -900,8 +958,8 @@ mod tests {
         for _ in 0..4 {
             buckets.observe(&line(B, "q", "b"));
         }
-        assert_eq!(buckets.due(&none(), MIN).map(|d| d.0), Some(B.to_string()), "most traces first");
-        assert_eq!(buckets.due(&owned(B, RouteModule::Pending), MIN).map(|d| d.0), Some(A.to_string()));
+        assert_eq!(buckets.due(&none(), &no_template, MIN).map(|d| d.0), Some(B.to_string()), "most traces first");
+        assert_eq!(buckets.due(&owned(B, RouteModule::Pending), &no_template, MIN).map(|d| d.0), Some(A.to_string()));
     }
 
     #[test]
@@ -910,25 +968,25 @@ mod tests {
         for _ in 0..3 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert!(buckets.due(&none(), MIN).is_some());
+        assert!(buckets.due(&none(), &no_template, MIN).is_some());
         assert_eq!(buckets.failed(A, json!({"reason": "gate"})), (1, 6));
         for seen in 4..6 {
             buckets.observe(&line(A, "q", "a"));
-            assert_eq!(buckets.due(&none(), MIN), None, "seen {seen} < 6");
+            assert_eq!(buckets.due(&none(), &no_template, MIN), None, "seen {seen} < 6");
         }
         buckets.observe(&line(A, "q", "a"));
-        assert!(buckets.due(&none(), MIN).is_some(), "6 traces: try again");
+        assert!(buckets.due(&none(), &no_template, MIN).is_some(), "6 traces: try again");
         for _ in 1..MAX_TRIES {
             buckets.failed(A, json!({"reason": "gate"}));
         }
         for _ in 0..100 {
             buckets.observe(&line(A, "q", "a"));
         }
-        assert_eq!(buckets.due(&none(), MIN), None, "gave up after {MAX_TRIES} tries");
+        assert_eq!(buckets.due(&none(), &no_template, MIN), None, "gave up after {MAX_TRIES} tries");
         let job = buckets.job(A, Trigger::Cold, None).unwrap();
         assert_eq!(job["prior_failures"].as_array().unwrap().len(), MAX_PRIOR_FAILURES);
         buckets.compiled(A);
-        assert!(buckets.due(&none(), MIN).is_some(), "a mounted module starts the route's tries over");
+        assert!(buckets.due(&none(), &no_template, MIN).is_some(), "a mounted module starts the route's tries over");
     }
 
     #[test]
@@ -944,9 +1002,9 @@ mod tests {
         for _ in 0..59 {
             buckets.observe(&line(A, "refund window?", "14 days"));
         }
-        assert_eq!(buckets.due(&none(), MIN), None);
+        assert_eq!(buckets.due(&none(), &no_template, MIN), None);
         buckets.observe(&line(A, "refund window?", "14 days"));
-        assert_eq!(buckets.due(&none(), MIN), Some((A.to_string(), Trigger::Cold)));
+        assert_eq!(buckets.due(&none(), &no_template, MIN), Some((A.to_string(), Trigger::Cold)));
         let job = buckets.job(A, Trigger::Cold, None).unwrap();
         assert!(job["samples"].as_array().unwrap().iter().all(|e| e["reply"] == "14 days"));
         assert!(job["prior_failures"][0]["reason"].as_str().unwrap().starts_with("archived after mounting"));
