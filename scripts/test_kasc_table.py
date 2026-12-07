@@ -109,6 +109,70 @@ class CompiledTable(unittest.TestCase):
                          [[3.5, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]])
 
 
+# The refund rule with its limits read from the system prompt: REVIEW above the deployment's
+# limit, or for members of the tier the prompt names past their own (whole-dollar) limit.
+TENANT = {
+    "fields": [{"name": "amount", "type": "number", "step": 0.01},
+               {"name": "tier", "type": "enum", "values": ["basic", "gold"]}],
+    "arguments": [{"name": "limit", "type": "number", "step": 1},
+                  {"name": "gold_limit", "type": "number", "step": 1},
+                  {"name": "region", "type": "enum", "values": ["eu", "us"]}],
+    "rules": [{"if": [{"field": "tier", "in": ["gold"]}, {"field": "amount", "op": ">", "argument": "gold_limit"}],
+               "then": "REVIEW"},
+              {"if": [{"field": "tier", "in": ["basic"]}, {"field": "amount", "op": ">=", "argument": "limit"}],
+               "then": "REVIEW"},
+              {"if": [{"argument": "region", "in": ["eu"]}, {"argument": "limit", "op": "<", "value": 10}],
+               "then": "DECLINE"}],
+    "otherwise": "APPROVE",
+}
+
+
+class TableWithArguments(unittest.TestCase):
+    def setUp(self):
+        self.table = kt.validate(TENANT, CLASSES)
+        self.net = served(self.table, CLASSES)
+
+    def test_the_network_answers_as_the_table_for_every_argument_value_probed(self):
+        seen = [{"amount": 12.5, "tier": "gold", "limit": 100, "gold_limit": 500, "region": "us"}]
+        probes = kt.probes(self.table, seen)
+        self.assertLessEqual({50.0, 100.0, 200.0}, {p["limit"] for p in probes})
+        self.assertEqual(kt.mismatches(self.table, self.net, CLASSES, probes), [])
+
+    def test_a_limit_never_seen_is_applied_at_its_own_value(self):
+        for limit in (7, 100, 250, 4321):
+            for amount, want in ((limit - 0.01, "APPROVE"), (limit, "REVIEW"), (limit + 0.01, "REVIEW")):
+                values = {"amount": amount, "tier": "basic", "limit": limit, "gold_limit": 10_000, "region": "us"}
+                self.assertEqual(kt.answer(self.table, values), want, values)
+                self.assertEqual(kt.mismatches(self.table, self.net, CLASSES, [values]), [], values)
+            gold = {"amount": limit, "tier": "gold", "limit": 1, "gold_limit": limit, "region": "us"}
+            self.assertEqual(kt.answer(self.table, gold), "APPROVE")  # > is false at the limit
+            self.assertEqual(kt.answer(self.table, gold | {"amount": limit + 0.01}), "REVIEW")
+            self.assertEqual(kt.mismatches(self.table, self.net, CLASSES, [gold, gold | {"amount": limit + 0.01}]), [])
+
+    def test_a_condition_on_an_argument_alone(self):
+        values = {"amount": 1.0, "tier": "gold", "limit": 9, "gold_limit": 50}
+        self.assertEqual(kt.answer(self.table, values | {"region": "eu"}), "DECLINE")
+        self.assertEqual(kt.answer(self.table, values | {"region": "us"}), "APPROVE")
+        self.assertEqual(kt.mismatches(self.table, self.net, CLASSES, [values | {"region": r} for r in ("eu", "us")]), [])
+
+    def test_the_check_finds_a_comparison_one_step_off(self):
+        rules = [dict(rule) for rule in TENANT["rules"]]
+        rules[1]["if"] = [rules[1]["if"][0], {"field": "amount", "op": ">", "argument": "limit"}]  # was >=
+        wrong = served(kt.validate({**TENANT, "rules": rules}, CLASSES), CLASSES)
+        found = kt.mismatches(self.table, wrong, CLASSES, kt.probes(self.table, [{"limit": 100}]))
+        self.assertTrue(found)
+        self.assertTrue(all(m["message"]["amount"] == m["message"]["limit"] for m in found), found[:3])
+
+    def test_arguments_are_inputs_after_the_fields(self):
+        x = kt.encode(self.table, [{"amount": 3.5, "tier": "gold", "limit": 7, "gold_limit": 9, "region": "eu"}])
+        self.assertEqual(x.tolist(), [[3.5, 0.0, 1.0, 7.0, 9.0, 1.0, 0.0]])
+
+    def test_kascd_cannot_serve_it_yet(self):
+        with self.assertRaises(kt.BadTable) as caught:
+            kt.input_schema(self.table)
+        self.assertIn("prompt arguments", str(caught.exception))
+
+
 class RefusedTables(unittest.TestCase):
     def refused(self, change, fragment):
         raw = {**LOAN, **change}
@@ -132,6 +196,26 @@ class RefusedTables(unittest.TestCase):
     def test_a_threshold_finer_than_float32_resolves_with_no_traces_to_coarsen_it(self):
         self.refused({"rules": [{"if": [{"field": "amount", "op": ">", "value": 25_000.5}], "then": "REVIEW"}]},
                      "more than float32 resolves")
+
+    def test_an_argument_named_as_a_field_and_a_field_as_an_argument(self):
+        argument_as_field = {"rules": [{"if": [{"field": "limit", "op": ">", "value": 1}], "then": "REVIEW"}],
+                             "arguments": [{"name": "limit", "type": "number", "step": 1}]}
+        self.refused(argument_as_field, "names one of the fields")
+        self.refused({"rules": [{"if": [{"argument": "score", "op": ">", "value": 1}], "then": "REVIEW"}]},
+                     "names one of the arguments")
+
+    def test_a_comparison_with_something_other_than_a_number_argument(self):
+        self.refused({"rules": [{"if": [{"field": "amount", "op": ">", "argument": "score"}], "then": "REVIEW"}]},
+                     "compared with a number argument")
+        enum = {"arguments": [{"name": "tier", "type": "enum", "values": ["a"]}],
+                "rules": [{"if": [{"field": "amount", "op": ">", "argument": "tier"}], "then": "REVIEW"}]}
+        self.refused(enum, "compared with a number argument")
+
+    def test_steps_that_do_not_divide_one_another(self):
+        quarter = {"fields": [{"name": "hours", "type": "number", "step": 0.25}],
+                   "arguments": [{"name": "free", "type": "number", "step": 0.1}],
+                   "rules": [{"if": [{"field": "hours", "op": "<=", "argument": "free"}], "then": "APPROVE"}]}
+        self.refused(quarter, "must divide one another")
 
     def test_a_missing_otherwise(self):
         raw = {k: v for k, v in LOAN.items() if k != "otherwise"}
