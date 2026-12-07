@@ -1,6 +1,5 @@
 """G3's pipeline on hand-written replies, before any model is asked: a correct table and a correct
-v1 script certify the whole route, a table one comparison off is not exact, and the budget never
-lets a batch's worst case exceed what is left."""
+v1 script certify the whole route, and a table one comparison off is not exact."""
 
 import json
 import unittest
@@ -98,17 +97,6 @@ class G3PipelineTest(unittest.TestCase):
         self.assertEqual(prompt.count(" -> \""), g3.PROMPT_EXAMPLES)
         self.assertNotIn("def parking", prompt)
         self.assertIn("exact_wsp", g3.prompt_for("script", self.parking, self.parking_traffic))
-
-
-class BudgetTest(unittest.TestCase):
-    def test_a_batch_never_exceeds_the_room_left(self):
-        self.assertEqual(g3.affordable([0.17] * 100, 9.3), 40)  # CHUNK caps it
-        self.assertEqual(g3.affordable([0.17] * 100, 1.0), 5)
-        self.assertEqual(g3.affordable([0.17] * 3, 0.1), 0)
-
-    def test_cost_is_the_batch_price_of_the_tokens(self):
-        usage = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_input_tokens": None}
-        self.assertAlmostEqual(g3.cost(usage), (g3.PRICE_IN + g3.PRICE_OUT) * g3.BATCH_DISCOUNT)
 
 
 if __name__ == "__main__":

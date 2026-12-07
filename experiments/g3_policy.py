@@ -35,7 +35,6 @@ experiments/results/g3_replies.json, so building and scoring never ask the model
 
 import argparse
 import json
-import os
 import sys
 import tempfile
 import time
@@ -47,6 +46,7 @@ import numpy as np
 
 from experiments import report, tree
 from experiments import v1_script as v1
+from experiments.batches import EFFORT, MAX_TOKENS, MODEL, cost, load_replies, send, spent_in
 from experiments.embeddings import embedder_dir
 from experiments.generators import policies as P
 from experiments.modules import compile_rows
@@ -56,15 +56,8 @@ from experiments.protocol import prepare
 kb, kt = compiler_module("kasc_build"), compiler_module("kasc_table")
 worker, synth = compiler_module("kasc_compile_worker"), compiler_module("kasc_synth")
 
-MODEL = "claude-opus-5-5"
-EFFORT = "medium"
-MAX_TOKENS = 16_000
-# USD per million tokens, list prices for claude-opus-5-5 (2026-11), and the Message Batches discount.
-PRICE_IN, PRICE_OUT, BATCH_DISCOUNT = 4.00, 20.00, 0.5
 BUDGET_USD = 9.50
 ATTEMPTS = 3
-CHUNK = 40
-POLL_SECONDS = 30
 PROMPT_EXAMPLES = 64
 LLM_ARMS = ("table", "script")
 FITTED_ARMS = ("tree_64", "tree_512", "embed_64", "embed_512")
@@ -114,121 +107,23 @@ def prompt_for(arm, policy, traffic):
     return "\n\n".join([HEADER, instructions, route_section(policy, traffic["compile"])])
 
 
-# --- Synthesis: Message Batches, under a budget ------------------------------------------------
-
-
-def api_client():
-    """An Anthropic client with ANTHROPIC_API_KEY from the environment or the repository's .env
-    (git-ignored); the key is never printed."""
-    import anthropic
-
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        env = REPO / ".env"
-        for line in env.read_text().splitlines() if env.exists() else []:
-            key, _, value = line.partition("=")
-            if key.strip() == "ANTHROPIC_API_KEY":
-                os.environ["ANTHROPIC_API_KEY"] = value.strip().strip("'\"")
-    return anthropic.Anthropic()
-
-
-def cost(usage):
-    """USD of one batched request from its usage record."""
-    tokens_in = usage["input_tokens"] + (usage.get("cache_creation_input_tokens") or 0) \
-        + (usage.get("cache_read_input_tokens") or 0)
-    return (tokens_in * PRICE_IN + usage["output_tokens"] * PRICE_OUT) * BATCH_DISCOUNT / 1e6
-
-
-def affordable(worst, room, chunk=CHUNK):
-    """How many of the pending requests (their worst-case costs, in order) the next batch may hold."""
-    take, total = 0, 0.0
-    while take < min(chunk, len(worst)) and total + worst[take] <= room:
-        total += worst[take]
-        take += 1
-    return take
-
-
-def load_replies(path):
-    return json.loads(path.read_text()) if path.exists() else {"replies": {}, "batches": []}
-
-
-def save_replies(path, store):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(store, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    partial.replace(path)
+# --- Synthesis: Message Batches (experiments/batches.py), under a budget ------------------------
 
 
 def spent():
     """Everything synthesis has cost so far, pilot included."""
-    return sum(cost(r["usage"]) for path in (PILOT_REPLIES, REPLIES)
-               for r in load_replies(path)["replies"].values() if r.get("usage"))
-
-
-def collect(client, store, batch_id, path):
-    """Waits for a batch, files its results, and returns the requests to send once more (errored or
-    expired for the first time)."""
-    while (status := client.messages.batches.retrieve(batch_id)).processing_status != "ended":
-        log(f"  {batch_id} {status.processing_status}: {status.request_counts.processing} processing")
-        time.sleep(POLL_SECONDS)
-    retry = []
-    for entry in client.messages.batches.results(batch_id):
-        record = {"result": entry.result.type, "batch": batch_id}
-        if entry.result.type == "succeeded":
-            message = entry.result.message
-            record |= {"text": "".join(b.text for b in message.content if b.type == "text"),
-                       "stop_reason": message.stop_reason, "model": message.model,
-                       "usage": message.usage.model_dump(include={"input_tokens", "output_tokens",
-                                                                   "cache_creation_input_tokens",
-                                                                   "cache_read_input_tokens"})}
-        elif store["replies"].get(entry.custom_id, {}).get("result") is None:
-            retry.append(entry.custom_id)
-        store["replies"][entry.custom_id] = record
-    for batch in store["batches"]:
-        if batch["id"] == batch_id:
-            batch["collected"] = True
-    save_replies(path, store)
-    log(f"  {batch_id} ended; spent ${spent():.2f}")
-    return retry
+    return spent_in((PILOT_REPLIES, REPLIES))
 
 
 def synthesize(policies, attempts, path):
-    from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
-    from anthropic.types.messages.batch_create_params import Request
-
-    client = api_client()
-    store = load_replies(path)
-    for batch in store["batches"]:  # a run stopped while waiting: collect before sending anything
-        if not batch.get("collected"):
-            collect(client, store, batch["id"], path)
-    prompts, tokens = {}, {}
+    prompts = {}
     for policy in policies:
         traffic = P.make(policy)
         for arm in LLM_ARMS:
             prompt = prompt_for(arm, policy, traffic)
-            count = client.messages.count_tokens(model=MODEL, messages=[{"role": "user", "content": prompt}])
             for attempt in range(attempts):
-                custom_id = f"{policy.name}__{arm}__{attempt}"
-                prompts[custom_id], tokens[custom_id] = prompt, count.input_tokens
-    pending = [c for c in prompts if store["replies"].get(c, {}).get("result") != "succeeded"]
-    log(f"{len(prompts)} requests, {len(pending)} pending; spent so far ${spent():.2f} of ${BUDGET_USD:.2f}")
-    while pending:
-        worst = [(tokens[c] * PRICE_IN + MAX_TOKENS * PRICE_OUT) * BATCH_DISCOUNT / 1e6 for c in pending]
-        room = BUDGET_USD - spent()
-        take = affordable(worst, room)
-        if take == 0:
-            log(f"stopping: ${room:.2f} left, under the worst case of one more request (${worst[0]:.2f})")
-            return False
-        chunk, pending = pending[:take], pending[take:]
-        params = {c: MessageCreateParamsNonStreaming(
-            model=MODEL, max_tokens=MAX_TOKENS, output_config={"effort": EFFORT},
-            messages=[{"role": "user", "content": prompts[c]}]) for c in chunk}
-        batch = client.messages.batches.create(requests=[Request(custom_id=c, params=params[c]) for c in chunk])
-        store["batches"].append({"id": batch.id, "requests": chunk, "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ",
-                                                                                                time.gmtime())})
-        save_replies(path, store)
-        log(f"batch {batch.id}: {len(chunk)} requests (worst case ${sum(worst[:take]):.2f})")
-        pending += collect(client, store, batch.id, path)
-    return True
+                prompts[f"{policy.name}__{arm}__{attempt}"] = prompt
+    return send(prompts, path, BUDGET_USD, spent, log)
 
 
 # --- Modules -----------------------------------------------------------------------------------
