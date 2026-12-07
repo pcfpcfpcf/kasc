@@ -144,6 +144,8 @@ These touch the trace record. They are the only infrastructure change v2 needs.
 ### 3.5 Route identity
 Keep the hash as the hard partition. It gives exact task identity, the case where isolated modules cannot interfere (van de Ven et al. 2022; Kim et al. 2022).
 
+R4 (7.4) tests replacing it with the prompt's template, whose arguments become module inputs.
+
 Measure before changing it. Agent harnesses put the working directory, git status and tool lists into their system prompts, so one harness may produce many route keys. If R5 finds more than 10 keys per harness per day, test a learned route matcher on the system-prompt embedding. Chua et al. (2024) found that raw bge cosine between system prompt and user prompt reaches only 0.42 recall, so such a matcher must be certified too.
 
 ## 4. Chaining is compile-time composition
@@ -435,6 +437,61 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - a two-field linear condition (*inventory_reorder*: no arm certifies it);
   - compiling a written module from a route's first traces (the full path still waits for enough samples to certify).
 
+**R4, pre-registered 2026-12-07 before any synthesis: can a route's identity be its prompt's template, with the prompt's arguments as the module's inputs?** Today a route is the hash of its system prompt (3.5). Two deployments of one task whose prompts differ only in a company name or a threshold are therefore two routes, each compiled from scratch. An embedding of the prompt would merge them, and would also merge prompts that differ in one word and need different answers; semantic caches show that failure (vCache, Schroeder et al. 2025). R4 tests a third identity, which the maintainer adopted on 2026-12-07:
+- The synthesis LLM reads one deployment's prompt and marks the parts another deployment of the task would set differently. It writes a template with typed arguments, and a decision table that reads the number and enum arguments as inputs.
+- A request belongs to the family when its system prompt is an instance of the template. The arguments then go into the module beside the message's fields, so the module answers a deployment it never saw, with that deployment's own thresholds.
+
+- *Families:* the 18 G3 policies whose thresholds are constants. *inventory_reorder* and *debt_to_income* are left out, because their constants multiply a field, and no linear unit can read such a constant from an argument.
+  - `experiments/generators/families.py` writes each policy's prompt as a template. Every number the rule compares with a field is an argument, and a preamble "You work for {company}'s {team} team." names the deployment.
+  - With G3's values and no preamble, each template reproduces G3's system prompt character for character, which a test checks.
+- *Deployments (tenants):*
+  - Each tenant draws its company and team from fixed lists.
+  - Each argument is drawn as its G3 value × U(0.5, 1.5) on the argument's grid, within the field's range, keeping the order of the arguments compared with the same field (rejection sampling).
+  - An argument's grid is 10^−d for a G3 value with d decimals when that is a multiple of the field's step, else the field's step.
+- *Hard negatives:* 10% of the tenants in every role differ from their family in one way no template should mark. Two reply labels are swapped throughout the prompt and in the replies, so the prompt is the family's text with two words exchanged.
+- *Traffic per family:*
+  - *The seen deployment S* has G3's values and its own company and team. Its *compile* role is 512 messages, of which the first 64 are shown to the model; its *seen* role is 400 messages, a control.
+  - *Tune* 400, *certify* 400 and *test* 2,000 requests, each from a fresh tenant with one message. Samples are therefore independent, and every test request comes from a deployment no arm has seen.
+  - Messages are drawn as in G3, with the tenant's own thresholds as the near points. The reply is the tenant's rule (the teacher, 7.3).
+  - The draws use the salt `r4`. G3's two pilot policies, written as families, are for the smoke run only.
+- *Arms.* Each is certified by Learn-then-Test on the certify role, with the grid from the tune role, at ε = 1, 2 and 5% and δ = 5%.
+  - *hash* (today's kascd): S's module answers only requests whose system prompt equals S's. Its module is S's reference rule, so the module is perfect.
+  - *embed* (similarity routing, as semantic caches do): S's module answers when the cosine between the request's and S's system-prompt embeddings clears the certified threshold. The embedder is bge-base, which kascd runs. The module is S's reference rule, the best case for this arm. The arm is also reported uncertified at cosine ≥ 0.96 (v1's cold path).
+  - *template:* Claude Opus 5.5 writes the template, its arguments and a table over the message fields and arguments, from S's prompt and 64 compile messages. A request is answered when its prompt matches the template and every argument parses on its grid. 3 attempts per family.
+  - *template_frozen:* the same template and table, with every argument fixed to its value in S. Identity is by template, but the arguments are not read, which isolates the effect of reading them.
+- *Compiler:*
+  - The table format gains `arguments` (a number with a step, or an enum) and two condition forms:
+    - a number field compared with a number argument, `{"field": f, "op": op, "argument": a}`;
+    - conditions on an argument alone.
+  - A field–argument comparison compiles to one threshold unit over both columns, cut half a step of the finer grid from the boundary; the two steps must divide one another. The check probes both sides of the cut for each argument value it tries: the value in S, half of it and twice it.
+  - `scripts/kasc_template.py` turns a template into a matcher. Literal text must match exactly. Numbers may carry thousands separators; a text argument is any non-empty span; an enum argument is one of its values; a repeated name must repeat its value. A template that does not match the prompt it was written from, at the values that prompt shows, is refused.
+- *Synthesis:* as G3: Opus 5.5, effort medium, at most 16,000 output tokens, through the Message Batches API. Every reply counts, with no retry except on an API failure. The prompt is G3's route section with S's prompt. It instructs the model to mark as arguments the parts another deployment of the task could set differently (names, the numbers the rule compares with), and nothing that defines the task.
+- *Metrics,* on the test role, per family. The LLM arm is the mean of its 3 attempts, with 95% t-intervals across families.
+  - Certified coverage over the in-family test requests (primary, at ε = 2%).
+  - Test risk over every answered request, hard negatives included, and validity (7.3).
+  - Hard-negative errors: hard-negative test requests answered locally with a reply their tenant's rule does not give, as a share of all hard-negative test requests.
+  - The template's match rate on in-family requests, and coverage on S's own traffic (the seen control).
+  - Median time per prompt to match the template, and to embed the prompt.
+- *Hypotheses, at ε = 2%:*
+  - **H1, one written module serves deployments it never saw:** *template* certifies ≥ 90% of in-family test requests on at least 14 of the 18 families.
+  - **H2, the arguments must be read:** *template* exceeds *template_frozen* by ≥ 30 points, as a mean over families.
+  - **H3, similarity cannot be certified where one detail changes the answer:** *template* exceeds *embed* by ≥ 30 points, as a mean over families.
+  - **H4, a template does not admit a different task:** *template*'s hard-negative error share is ≤ 1%, pooled over families and attempts.
+  - Every certified arm: no significant violation.
+  - *hash* answers no test request by construction, because every test tenant is new. It is reported without a hypothesis.
+- *Decisions:*
+  - **H1 and H4:** route identity becomes template plus arguments, written by the synthesis LLM along with the module. kascd matches templates in Rust and fills the argument columns from the system prompt. The hash stays as the fast path for prompts that match no template. A separate design entry comes before building.
+  - **H1 fails:** its failures (template refused, arguments missed, table wrong) show what the instructions or the format lack. No runtime change.
+  - **H4 fails:** a template admits prompts that behave differently. A new prompt is then served only after a sequential test of the module against the upstream on that prompt's traffic, designed before building.
+  - **H2 or H3 fails:** reported as found. The case against normalising numbers away, or against similarity routing, then does not stand on this data.
+- *Budget:* R4 has its own cap of $3.00, pilot included, within the maintainer's $10 overall (G3 spent $2.94). A batch is sent only if R4's spend plus the batch's worst case stays within it. Attempts the budget stops count as failures.
+- *Known before the run:* arguments are numbers or names by design; the label swap is the only hard negative; tenants' arguments are synthetic, uniform within ±50%.
+- *Caveats, stated now:*
+  - The reference rule stands in for the upstream.
+  - One model at one effort level.
+  - Deployments vary only in what the generator varies, so H1 shows the mechanism, not how often real deployments differ this way (R5 measures that on real traffic).
+  - The matcher is exact on literal text, so a reworded prompt is a new family. That case is not tested here.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -453,7 +510,8 @@ Remaining experiments:
 1. Step 0 (macOS), then E0 with the `certify` library and D4/D5. *Done.*
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
-4. R6, G6, R5.
+4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it.
+5. R6, G6, R5.
 
 ### 7.6 Rules
 - Write hypotheses, arms and thresholds here before running anything. The benchmark branch changed a metric after seeing results; v2 does not.
