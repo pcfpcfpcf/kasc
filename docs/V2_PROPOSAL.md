@@ -702,6 +702,56 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - *Revising a template* (R4 finding 2). A prompt route about to compile while its prompt misses a mounted template by one literal span will have its job carry that template and its source prompt. The model is then asked for one template that matches both, and the new module replaces the old when promoted.
 - *Per-deployment canaries.* A deployment whose canaries disagree would be cut off from its template route, without archiving the module every other deployment uses.
 
+### 8.2 Answers, not reply text (designed 2026-12-13, after U1)
+**Principle:** a module is compared with the upstream on the answer a reply gives, read by one rule the route declares, not on the reply's characters. And a refusal that missed ε narrowly is retried as soon as the evidence could suffice.
+
+**Why** (U1, 7.4):
+- Claude Opus 5.5 wrapped the right label in prose in 0.46% of one route's replies, e.g. `"Full outage → P0.\n\nP0"`.
+- Agreement is exact text, so a correct decision table was refused: 1 such reply among 229 certify samples bounds the error at 2.05%.
+- The back-off then waited for the traffic to double, and the route was served for its last 33 of 2,000 requests.
+- All 17 wrapped replies on U1's rule routes ended with the label alone on the last line. The other off-format replies were empty (Claude's refusals).
+
+**The reply format** (`reply_format`):
+- `text` (the default, and today's rule): a reply's answer is its text, trimmed.
+- `label`: the route's prompt asks for one label alone. The answers are the module's own (its decision columns other than ABSTAIN). A reply gives answer L when:
+  - the trimmed reply is L, or
+  - its last non-empty line, trimmed, is L.
+  - Any other reply gives no answer and disagrees with every answer: prose without a final label line, an empty reply, a refusal, or a label followed by a period.
+- *Who declares it:* the synthesis LLM, in the spec, from the system prompt and the traced replies. The analytic backend and recompiles of a `text` module keep `text`; a recompile keeps the format of the module it replaces.
+- *Checked against the traces:* the worker accepts `label` only if at least `MIN_BARE_LABEL_SHARE` (90%) of the fit replies are a bare label.
+  - The module serves the bare label, so the upstream must already answer that way nine times in ten.
+  - A prompt that asks for reasoning before the label fails this and keeps `text`, so a client that reads the reasoning never loses it to a HIT.
+  - A refused declaration is recorded in the receipt (`reply_format_refused`).
+- *Where it applies:* one rule, written in Python (the worker) and Rust (kascd), with one fixture both test suites read (`tests/fixtures/replies.json`), as 8.1 does for templates.
+  - Worker: classes are counted on answers; a fit reply with no answer is dropped from fitting; certification losses and the critical-error gate compare answers.
+  - kascd: shadow agreement, critical shadow misses and canaries compare answers.
+  - Traces keep the raw reply, and a HIT still returns the label.
+- *Format:* `kasc.abi.reply_format` (`"text"` or `"label"`; absent means `text`, so existing modules load unchanged).
+
+**Retrying a near miss:**
+- When no threshold certifies, the worker reports the first threshold's test, `errors` of `answered`, and `retry_growth`.
+  - `retry_growth` is the smallest growth factor in `RETRY_GROWTHS` (1.25, 1.5, 1.75) at which the same error rate would certify: `upper_bound(ceil(errors × f), ceil(answered × f), δ) ≤ ε`.
+  - It is absent when none does, including when the rate itself is above ε.
+- kascd then retries once the route's traces have grown by that factor instead of doubling. Every other refusal still doubles, and `MAX_TRIES` is unchanged.
+- The arithmetic lives in `scripts/kasc_certify.py` (`retry_growth`), beside the certificate it predicts. kascd only reads the number.
+- U1's first `support_priority` attempt (1 of 229) gives 1.5: a retry at ~840 traces instead of 1,122, then 1,812 as happened.
+
+**Three small fixes in the same pass**, each found by U1:
+- *A JSON message takes no cold path.* Cold prototypes match near-verbatim text by embedding cosine ≥ 0.96. Two JSON objects that differ in one number pass that test and need different answers (U1: 3/15 shadow agreement, then a back-off). A user message that parses as a JSON object counts towards no cold trigger in kascd, and the worker builds no prototype from one.
+- *A refused compile says what it tried.* The worker's refusal carries `attempt` (the template, how it was synthesised, the spec), and kascd writes it into the negative receipt. The next attempt's prompt sees which template was refused.
+- *Structured outputs.* kascd reads an Anthropic request's response format from `output_config.format`, the API's current field, and still from `output_format` for older clients.
+
+**Stages,** each verified before the next:
+1. The reading rule and its fixture, in Python, then the worker (classes, fit, losses, critical gate, the `label` check, abi), and `retry_growth` with the refusal's `attempt`.
+2. kascd: the abi field, the rule in Rust on the same fixture, and shadow, critical and canary comparisons through it. Then the near-miss back-off, the JSON cold-path exclusion and `output_config.format`.
+3. An end-to-end test: a mock upstream wraps 1 reply in 50 in prose. The route's table module still certifies at its first attempt, goes 25/25 in shadow and serves.
+4. Offline, at no cost: U1's `support_priority` traces up to its first attempt, re-certified under `label` with the table Claude wrote for its second, show whether that attempt would have passed. A live confirmation comes after, pre-registered (7.4).
+
+**Out of scope:**
+- Answers in JSON (`response_format`).
+- Reading a label anywhere but the last line.
+- Lowering ε for text routes (U1 finding 4), and changing what a HIT returns.
+
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
 - Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.

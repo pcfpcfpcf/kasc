@@ -2,6 +2,17 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: modules are compared on answers, designed (V2_PROPOSAL 8.2)
+
+The maintainer chose the first option U1 left open: a route declares its reply format, and kascd compares answers, not reply text. A near-miss refusal retries sooner.
+
+**Decisions**
+- *The synthesis LLM declares the format, and the traces check it.* `label` is accepted only when 90% of fit replies are already a bare label. Kascd then never trades a reply the client reads for a shorter one.
+  - Rejected: counting wrapped labels apart from wrong ones in the certificate. A certificate bounds one quantity, defined once.
+  - Rejected: a fixed rule for every route. A prompt that asks for reasoning would lose it on a HIT.
+- *The last line, exactly.* It is what U1 saw, all 17 times. Looser readings (a label anywhere, a trailing period) are rejected until traffic shows they are needed.
+- *The retry factor comes from the certificate's own bound,* chosen from 1.25, 1.5 and 1.75, so it stays bounded and costs at most one LLM call per step. Doubling stays for every other refusal.
+
 ## 2026-12-13: U1, kascd live in front of Claude, changes nothing yet
 
 Experiment U1 (research/RESEARCH_LOG.md) ran kascd at its defaults between a six-route application and Claude Opus 5.5, which also wrote the modules. No runtime code changed. These are the findings the runtime has to answer, each waiting for a decision:
