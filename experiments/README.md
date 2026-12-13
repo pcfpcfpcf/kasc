@@ -27,6 +27,7 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.u1_live                        # U1; scores, writes experiments/results/u1_live.json (--markdown as above)
 .venv/bin/python -m experiments.u1_rescore                     # U1 re-scored offline under 8.2 (support_priority's first compile); bills nothing
 .venv/bin/python -m experiments.u1_live --experiment u2 --run  # U2: U1's rule routes again, after 8.2 (spends; capped at $6 live, $3 references)
+.venv/bin/python -m experiments.u1_live --experiment u3 --run  # U3: U2's end state resumed, its unserved tenants sent again, after 8.3 (capped at $3 live, $1.50 references)
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -54,7 +55,7 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `g3_policy.py` | G3: a frontier model writes the module of a rule-over-fields route (decision table or v1 WSP script), against fitted trees and `embed_head` |
 | `batches.py` | Asking Claude through the Message Batches API under a spending cap, every reply kept on disk (G3, R4, U1) |
 | `r4_identity.py` | R4: a route's identity as its prompt's template, the arguments read by the module, against the hash, similarity routing and frozen arguments |
-| `u1_live.py` | U1 and U2: kascd at its defaults, live between an application and Claude Opus 5.5, which also writes the modules; the run, Claude's references, the scores, throughput (`--experiment` picks one) |
+| `u1_live.py` | U1, U2 and U3: kascd at its defaults, live between an application and Claude Opus 5.5, which also writes the modules; the run, Claude's references, the scores, throughput (`--experiment` picks one) |
 | `u1_rescore.py` | U1's `support_priority` first compile, re-certified offline as text and as label (docs/V2_PROPOSAL.md 8.2) |
 | `meter.py` | U1's spending meter: a pass-through to the Anthropic API that records every call's cost and refuses calls past a cap |
 | `fake_upstream.py` | A stand-in for the Messages API for U1's dry run and tests: answers from a table, bills nothing |

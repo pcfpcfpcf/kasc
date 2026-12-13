@@ -1,5 +1,6 @@
-"""U1 and U2: kascd at its defaults, live in front of Claude Opus 5.5 (docs/V2_PROPOSAL.md 7.4).
-U1 sends the whole application; U2 sends U1's rule routes again, after 8.2.
+"""U1, U2 and U3: kascd at its defaults, live in front of Claude Opus 5.5 (docs/V2_PROPOSAL.md
+7.4). U1 sends the whole application; U2 sends U1's rule routes again, after 8.2; U3 resumes from
+U2's end state and sends the two refund tenants U2 left unserved, after 8.3.
 
     python -m experiments.u1_live [--experiment u2] --run   # the live run; spends, capped by the meter
     python -m experiments.u1_live [--experiment u2] --reference   # Claude's references (Message Batches, capped)
@@ -39,6 +40,7 @@ import threading
 import time
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -99,6 +101,10 @@ class Experiment:
     live_cap_usd: float
     reference_cap_usd: float
     checked_hits_per_route: int | None
+    # Only these refund tenants' requests (None: all), and the state directory kascd resumes from
+    # (its modules, archive and trace log, relative to the repository; None: a fresh one).
+    tenants: tuple | None = None
+    seed: str | None = None
 
     def file(self, kind):
         return RESULTS / f"{self.name}_{kind}.{'jsonl' if kind in ('requests', 'meter') else 'json'}"
@@ -111,11 +117,18 @@ class Experiment:
     def label_routes(self):
         return tuple(r for r in self.routes if r in LABEL_ROUTES)
 
+    def requests(self):
+        """The experiment's requests, in the application's order."""
+        return [r for r in app.make(self.routes) if self.tenants is None or r.tenant in self.tenants]
+
 
 EXPERIMENTS = {
     "u1": Experiment("u1", tuple(app.SIZES), live_cap_usd=19.0, reference_cap_usd=6.0, checked_hits_per_route=None),
     "u2": Experiment("u2", RULE_ROUTES, live_cap_usd=6.0, reference_cap_usd=3.0, checked_hits_per_route=600),
+    "u3": Experiment("u3", ("refund_request",), live_cap_usd=3.0, reference_cap_usd=1.5, checked_hits_per_route=600,
+                     tenants=("Fabrikam", "Willow Street"), seed="experiments/.cache/u2/run-20261213T210112Z/home"),
 }
+SEEDED = ("modules", "archive", "traces.jsonl")
 
 
 def log(message):
@@ -306,7 +319,10 @@ def run(experiment, dry):
     run_dir = experiment.runs / f"{'dry' if dry else 'run'}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
     home = run_dir / "home"
     home.mkdir(parents=True)
-    requests = app.make(experiment.routes)
+    for part in SEEDED if experiment.seed else ():
+        source = REPO / experiment.seed / part
+        (shutil.copytree if source.is_dir() else shutil.copyfile)(source, home / part)
+    requests = experiment.requests()
     fake = None
     if dry:
         answers = {(r.system, r.user): r.truth or f"Could you please {r.user}?" for r in requests}
@@ -348,7 +364,8 @@ def run(experiment, dry):
     state |= {"exit_code": exit_code, "run_dir": str(run_dir.relative_to(REPO)), "environment": environment,
               "started": started, "finished": time.time(), "load": loads, "meter_refused": meter.refused,
               "meter_spent_usd": meter.spent(),
-              "config": {"experiment": experiment.name, "routes": list(experiment.routes), "model": MODEL,
+              "config": {"experiment": experiment.name, "routes": list(experiment.routes), "seed": experiment.seed,
+                         "tenants": experiment.tenants, "model": MODEL,
                          "max_tokens": MAX_TOKENS, "workers": WORKERS, "live_cap_usd": experiment.live_cap_usd}}
     write_jsonl(run_dir / "requests.jsonl", records)
     (run_dir / "kascd.json").write_text(json.dumps(state) + "\n")
@@ -538,7 +555,7 @@ def score(experiment):
     state = json.loads(experiment.file("kascd").read_text())
     reference_file = experiment.file("references")
     refs = batches.load_replies(reference_file)["replies"] if reference_file.exists() else {}
-    requests = {r.id: r for r in app.make(experiment.routes)}
+    requests = {r.id: r for r in experiment.requests()}
     truth = {i: r.truth for i, r in requests.items()}
     calls = classify_calls(calls, records)
     routes = {}
@@ -581,6 +598,7 @@ def compiles(state, requests):
     """Every compile kascd recorded, by application route: modules mounted, archived and refused,
     with what their receipts say about the reply format and the certificate."""
     route_of = {prompt_key(r.system): r.route for r in requests}
+    modes = {row["name"]: row["mode"] for row in state["modules"].get("modules", [])}
     by_route = collections.defaultdict(list)
     for name, content in sorted(state["files"].items()):
         if name.endswith(".kasc"):
@@ -588,6 +606,7 @@ def compiles(state, requests):
             key = receipt.get("source_route_key") or abi.get("route_key")
             certificate = receipt.get("certificate") or {}
             event = {"file": name, "outcome": "mounted" if name.startswith("modules/") else "archived",
+                     "mode": modes.get(Path(name).stem),
                      "regime": receipt.get("regime"), "template": receipt.get("template"),
                      "route_traces_seen": receipt.get("route_traces_seen"), "reply_format": abi.get("reply_format"),
                      "bare_label_share": receipt.get("bare_label_share"),
@@ -651,7 +670,30 @@ def hypotheses_u2(result):
     }
 
 
-HYPOTHESES = {"u1": hypotheses_u1, "u2": hypotheses_u2}
+def hypotheses_u3(result):
+    route = result["routes"]["refund_request"]
+    tenants = route["tenants"]
+    events = result["compiles"].get("refund_request", [])
+    revisions = [e for e in events if e.get("regime") == "revise"]
+    own_compiles = [e for e in events if e["outcome"] != "refused" and e.get("regime") == "full"
+                    and e["file"] not in SEEDED_MODULES_U3] + [e for e in events if e["outcome"] == "refused"]
+    served = {t: s["served_final"]["rate"] for t, s in tenants.items()}
+    tested = route["hit_disagreement"]["n"] >= MIN_HITS_H1
+    return {
+        "H1": {"holds": (route["excess"] is not None and route["excess"] <= EPSILON) if tested else None,
+               "excess": route["excess"]},
+        "H2": {"holds": any(e["outcome"] == "mounted" and e["mode"] == "active" for e in revisions) and not own_compiles
+               and all(s["first_hit"] is not None for s in tenants.values()),
+               "revisions": revisions, "own_compiles": own_compiles},
+        "H3": {"holds": all(v is not None and v >= SERVED_H2 for v in served.values()), "served_final": served},
+        "H4": {"holds": not result["failures"]["unexplained"], "unexplained": len(result["failures"]["unexplained"])},
+    }
+
+
+# U2's modules, which U3 starts with.
+SEEDED_MODULES_U3 = {"modules/rk-05b2c1747c44.int8.kasc", "modules/rk-88bb5b6b24a4.int8.kasc",
+                     "modules/rk-fc059ac667c8.int8.kasc"}
+HYPOTHESES = {"u1": hypotheses_u1, "u2": hypotheses_u2, "u3": hypotheses_u3}
 
 
 # --- Throughput ----------------------------------------------------------------------------------
