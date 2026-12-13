@@ -608,6 +608,26 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *H3 and H6 fail* because Opus's template kept the source tenant's team name literal. Two of three tenants were never served (R4 finding 2).
 - *Next:* template revision (8.1, designed, not built).
 
+**U3, pre-registered 2026-12-13 before the run: does template revision (8.3) serve the tenants U2 left unserved?** U2's refund template kept "revenue team" literal, so Fabrikam and Willow Street got no HITs. U3 resumes kascd from U2's end state with 8.3 built (commit `2d5a367`) and sends those two tenants' requests again.
+- *Start state:* U2's state directory at the end of its run (`experiments/.cache/u2/run-20261213T210112Z/home`). Its `modules/` (three active table modules with their sidecars), `archive/` and `traces.jsonl` are copied into a fresh state directory, and `config.toml` is written as in U1 and U2.
+  - kascd re-reads the trace log when it starts, so its buckets hold what they held at the end of U2. That includes Saltmarsh Co's prompt route with 562 samples, and Fabrikam's and Willow Street's prompt routes, which have no module.
+- *Traffic:* U2's 1,200 requests from Fabrikam (720) and Willow Street (480): the same messages, order and stream flags. Same application, client and meter as U1.
+- *References:* 600 random HITs and 200 random MISS requests, through the Message Batches API.
+- *Hypotheses:*
+  - **H1, no silent damage** (U1's H1, on `refund_request`).
+  - **H2, the revision is made:** kascd compiles a `revise` module of U2's refund template module, mounts it in shadow and promotes it. Neither tenant's prompt route is compiled on its own.
+  - **H3, the unserved tenants are served:** Fabrikam and Willow Street each have ≥ 80% HITs over the final third of their requests (U2: 0% and 0%).
+  - **H4, drop-in** (U1's H4).
+- *Decisions:*
+  - **H2 and H3 hold:** 8.3 is confirmed live, on the failure it was built for.
+  - **H2 fails:** the receipts name the step (a near miss missed, the LLM's judgement, a template that matches neither prompt, certification), and that step is the next work.
+  - **H1 fails:** no other claim until the cause is found.
+- *Budget:* $3 live (meter) and $1.50 for references, at most $4.50 of the $7.10 left on the maintainer's key.
+- *Known before the run:*
+  - The revise job can start before the first request is sent: the near-miss routes already have their U2 traces.
+  - The revision is certified on Saltmarsh's samples, so its certificate says nothing about Fabrikam's and Willow Street's limits until shadow and canaries do.
+- *Caveats:* one run, resumed from another, with one model and synthetic tenants. Whether Opus writes a literal team name again is not tested: U2's template is given.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -627,7 +647,7 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next).
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state.
 6. R6, G6, R5.
 
 ### 7.6 Rules
