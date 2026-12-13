@@ -2,6 +2,100 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## U2: 8.2 live on U1's rule routes (v2, 2026-12-13)
+
+Question: does comparing answers instead of reply text (docs/V2_PROPOSAL.md 8.2) serve U1's rule routes live? Pre-registered in commit `9ff8ee5` (7.4). The run was on commit `22a27fd`, clean tree. Code: `experiments/u1_live.py --experiment u2`. Evidence: `experiments/results/u2_requests.jsonl`, `u2_meter.jsonl` and `u2_kascd.json` (commit `39264d6`), and `u2_references.json`. Scores: `u2_live.json`.
+- *Setup:* U1's 6,400 requests on `support_priority`, `card_fraud` and the three `refund_request` tenants, in U1's order, through kascd at its defaults to Claude Opus 5.5, which also wrote the modules.
+- *Cost:* live **$5.54** (the application's calls $5.30, 4 compiler calls $0.19, canaries $0.05), and references $1.72 for 600 random HITs per route plus 200 MISS samples per route. The maintainer's $30 key has now spent **$22.90** in all.
+- *Duration:* 5.3 minutes. No failed attempt, and no sleep.
+
+**Verdict on the pre-registered hypotheses**
+- *H1, no silent damage:* **holds.**
+  - HIT disagreement exceeds Claude's self-disagreement by −0.7, −0.3 and −0.1 points: kascd agreed with Claude more than Claude agreed with itself.
+  - All 5 disagreements are Claude wrapping the same label in prose. kascd's 3,015 HITs all gave the rule's answer.
+- *H2, the change works:* **fails,** on the refund family alone.
+  - `support_priority`'s first HIT came at request 770 (U1: 1,968), and `card_fraud`'s at 679. No route had a certificate refusal.
+  - The refund family's first HIT came at its request 1,468 (U1: 1,310), past the threshold of 1,000. That threshold was this pre-registration's mistake. The family compiles first from its largest tenant's prompt route, which gets half the family's traffic, so 559 samples arrive only around family request 1,120, with or without 8.2.
+- *H3, rule routes are served:* **fails,** on two refund tenants.
+  - `support_priority` (U1: 4.9%), `card_fraud` and Saltmarsh Co: 100% of their final thirds.
+  - Fabrikam and Willow Street: 0% (finding 2).
+- *H4, drop-in:* **holds.** No failed attempt.
+- *H5, the synthesis LLM declares the format:* **holds.** All three modules have `reply_format: label`, declared by Opus and kept by the worker (bare labels: 100%, 100% and 99.5% of fit replies).
+- *H6, it pays:* **fails.** Final-third spend was 22% of the counterfactual, against ≤ 10%. The two unserved tenants paid full price. Over the whole run it was 56% ($5.54 against $9.83).
+- *Decision, as pre-registered:*
+  - H2 fails, but no receipt names a refused step, because nothing was refused. The refund family was late by design of its traffic, not by a refusal.
+  - H3's failure points at templates (finding 2), which is the next work.
+
+**Findings**
+1. **8.2 does what it was built for, live.**
+   - Every route's first full compile certified, with 0 errors: in 228 answered (bound 1.31%), 227 (1.31%) and 209 (1.42%). Each was promoted 25/25.
+   - On `support_priority`, the route U1 held back, 2 wrapped replies in the fit samples were read from their last line. Its module served 61.6% of its 2,000 requests, against 1.7% in U1.
+   - The cold path did not fire on any JSON route.
+2. **One template draw decides whether a family's other tenants are served.**
+   - This time Opus left the source tenant's team name as literal text: "You work for {company}'s revenue team. …", with arguments company and the three day limits.
+   - The template therefore matched only Saltmarsh Co's prompt. Fabrikam's ("risk team") and Willow Street's ("customer care team") stayed on their own prompt routes, which kascd began compiling as the run ended.
+   - In U1 the same model, on the same prompt, marked `{team}` as an argument and served all three. This is R4's finding 2 (5 of 54 R4 templates did it).
+   - Template revision on a near miss (8.1, "designed, not built") is the remedy: a prompt route about to compile that misses a mounted template by one literal span would have the template rewritten to cover both.
+3. **Latency:** a HIT took 1.2–1.4 ms at the client (kascd itself 133–165 µs), against 0.68–0.72 s for a MISS.
+4. **Accuracy against the rules:** kascd's 3,015 HITs were all correct. Claude's live replies were right on 99.2–100%, and its references to the same HITs on 99.6–99.8%. The difference is its prose-wrapped replies.
+
+**What it means:** 8.2 removes U1's main obstacle. With an upstream that sometimes wraps its label, a correct table now certifies at its first attempt, and Opus declares the format unprompted beyond the spec's schema. The remaining obstacle to serving many deployments is the template. A single synthesis decides whether a family's other tenants are served, and one draw in two here went wrong (1 of 2 runs; 5 of 54 in R4).
+
+**Caveats:**
+- One run.
+- The counterfactual prices unchecked HITs at their route's mean MISS cost.
+- H2's refund threshold was mis-set before the run, as finding 2 explains. It is reported as failed.
+
+### Tables (generated by `python -m experiments.u1_live --experiment u2 --markdown`)
+
+Commit `22a27fd`; 6400 of 6400 requests in 5 min; load average 2.8–5.6; 0 requests spanned a host sleep.
+
+| Route | Requests | Served (run) | Served (final third) | First HIT | HIT disagreement | Claude self-disagreement |
+|---|---:|---:|---:|---:|---|---|
+| support_priority | 2000 | 61.6% | 100.0% | 770 | 0.3% [0.0%, 1.2%] (2/600) | 1.0% [0.1%, 3.6%] (2/200) |
+| card_fraud | 2000 | 66.1% | 100.0% | 679 | 0.2% [0.0%, 0.9%] (1/600) | 0.5% [0.0%, 2.8%] (1/200) |
+| refund_request | 2400 | 19.2% | 49.5% | 1468 | 0.4% [0.1%, 1.6%] (2/462) | 0.5% [0.0%, 2.8%] (1/200) |
+| refund_request / Saltmarsh Co | 1200 | 38.5% | 100.0% | 739 | 0.4% [0.1%, 1.6%] (2/462) | 1.4% [0.0%, 7.3%] (1/74) |
+| refund_request / Fabrikam | 720 | 0.0% | 0.0% | – | – | 0.0% [0.0%, 4.8%] (0/75) |
+| refund_request / Willow Street | 480 | 0.0% | 0.0% | – | – | 0.0% [0.0%, 7.0%] (0/51) |
+
+| Route | Claude live accuracy | kascd HIT accuracy | Claude on the same HITs |
+|---|---|---|---|
+| support_priority | 99.2% [98.3%, 99.7%] (763/769) | 100.0% [99.7%, 100.0%] (1231/1231) | 99.7% [98.8%, 100.0%] (598/600) |
+| card_fraud | 100.0% [99.5%, 100.0%] (678/678) | 100.0% [99.7%, 100.0%] (1322/1322) | 99.8% [99.1%, 100.0%] (599/600) |
+| refund_request | 99.9% [99.7%, 100.0%] (1937/1938) | 100.0% [99.2%, 100.0%] (462/462) | 99.6% [98.4%, 99.9%] (460/462) |
+| refund_request / Saltmarsh Co | 100.0% [99.5%, 100.0%] (738/738) | 100.0% [99.2%, 100.0%] (462/462) | 99.6% [98.4%, 99.9%] (460/462) |
+| refund_request / Fabrikam | 100.0% [99.5%, 100.0%] (720/720) | – | – |
+| refund_request / Willow Street | 99.8% [98.8%, 100.0%] (479/480) | – | – |
+
+| Route | HIT p50 / p99 ms | MISS p50 / p99 ms | kascd HIT p50 µs |
+|---|---|---|---:|
+| support_priority | 1.2 / 4.5 | 718.9 / 1577.6 | 133 |
+| card_fraud | 1.4 / 4.5 | 708.4 / 1617.0 | 133 |
+| refund_request | 1.2 / 3.8 | 679.9 / 1561.6 | 165 |
+
+| Spend | With kascd | Without (counterfactual) | Ratio |
+|---|---:|---:|---:|
+| run | $5.54 (app $5.30, compiler $0.19, canary $0.05) | $9.83 | 56% |
+| final | $0.72 (app $0.64, canary $0.02, compiler $0.05) | $3.28 | 22% |
+
+References cost $1.72.
+
+| Route | Compile | Outcome | Traces | Reply format | Certificate or reason |
+|---|---|---|---:|---|---|
+| refund_request | full (table) | mounted | 562 | label | 0 of 209, bound 1.42% |
+| card_fraud | full (table) | mounted | 564 | label | 0 of 227, bound 1.31% |
+| support_priority | full (table) | mounted | 628 | label (2 read from the last line) | 0 of 228, bound 1.31% |
+
+| Hypothesis | Holds | Detail |
+|---|---|---|
+| H1 | yes | `{"routes": {"support_priority": -0.006666666666666666, "card_fraud": -0.003333333333333333, "refund_request": -0.0006709956709956711}}` |
+| H2 | **no** | `{"first_hit": {"support_priority": 770, "card_fraud": 679, "refund_request": 1468}, "certificate_refusals": {"support_priority": 0, "card_fraud": 0, "refund_request": 0}}` |
+| H3 | **no** | `{"served_final": {"support_priority": 1.0, "card_fraud": 1.0, "refund_request/Saltmarsh Co": 1.0, "refund_request/Fabrikam": 0.0, "refund_request/Willow Street": 0.0}}` |
+| H4 | yes | `{"unexplained": 0}` |
+| H5 | yes | `{"mounted_reply_formats": {"support_priority": ["label"], "card_fraud": ["label"], "refund_request": ["label"]}}` |
+| H6 | **no** | `{"ratio": 0.21892920843650523}` |
+
 ## U1: kascd live in front of Claude, at its defaults (v2, 2026-12-13)
 
 Question: is kascd, as built, usable between a real application and Claude? Pre-registered in commit `2de6727` and amended before the run in `8a55181` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/u1_live.py`, the application in `experiments/generators/app.py`, the meter in `experiments/meter.py`. Evidence: `experiments/results/u1_requests.jsonl`, `u1_meter.jsonl` and `u1_kascd.json` (commit `e15f48f`), `u1_references.json` and `u1_throughput.json` (`a0d8c2f`). Scores: `u1_live.json`. The run was on commit `8a55181`, clean tree.

@@ -602,6 +602,12 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - With only rule routes interleaved, each route reaches its first compile sooner in wall-clock time than in U1, so compiles may overlap differently.
 - *Caveats:* one run; one model at its default effort; synthetic traffic and tenants. The comparison with U1 is paired on requests, not on Claude's replies, which are sampled again.
 
+**U2 outcome** (research/RESEARCH_LOG.md): H1, H4 and H5 hold; H2, H3 and H6 fail. $7.26.
+- *8.2 works:* every route's first compile certified (0 errors) and was promoted 25/25, with Opus declaring `label` on all three. `support_priority` was served from request 770 (U1: 1,968).
+- *H2 fails on the refund family's first HIT* (1,468 > 1,000). The threshold was mis-set: the family compiles from its largest tenant's prompt route, which reaches 559 samples only around family request 1,120.
+- *H3 and H6 fail* because Opus's template kept the source tenant's team name literal. Two of three tenants were never served (R4 finding 2).
+- *Next:* template revision (8.1, designed, not built).
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -621,7 +627,7 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes.
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next).
 6. R6, G6, R5.
 
 ### 7.6 Rules

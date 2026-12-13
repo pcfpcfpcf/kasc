@@ -2,6 +2,15 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: U2, 8.2 confirmed live; templates are the next obstacle
+
+U2 (research/RESEARCH_LOG.md) re-ran U1's rule routes after 8.2.
+- *Confirmed:* every route's first compile certified with 0 errors, and Opus declared `reply_format: label` on all three. The route U1 held back was served from request 770 instead of 1,968, and served 100% of its final third.
+- *New obstacle, not a regression:* the refund family's template kept the source tenant's team name as literal text, so two of three tenants were never served. U1's draw of the same template had marked it as an argument. kascd behaved as designed: the unserved tenants' prompt routes were compiled on their own (one was compiling when the run ended).
+- *Candidate next work, for the maintainer to choose:*
+  - template revision on a near miss (V2_PROPOSAL 8.1, designed). It would repair this case from the second tenant's traffic.
+  - asking for templates more than once, and keeping the one that matches most traced prompts. That needs traffic from more than one tenant before the first compile, which a cold start does not have.
+
 ## 2026-12-13: modules are compared on answers, built
 
 V2_PROPOSAL 8.2 is built as designed: worker, kascd, an end-to-end test and an offline check on U1's own traffic.
