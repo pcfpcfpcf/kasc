@@ -789,6 +789,55 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - Reading a label anywhere but the last line.
 - Lowering ε for text routes (U1 finding 4), and changing what a HIT returns.
 
+### 8.3 Template revision (designed and built 2026-12-13, after U2)
+**Principle:** when a new deployment's prompt nearly matches a template that is already serving, the synthesis LLM rewrites the template to cover both prompts. The revised module is certified on the source deployment's samples, as the original was, and earns the new deployment's traffic in shadow.
+
+**Why** (U2, 7.4):
+- Opus's refund template kept the source tenant's team name as literal text: "You work for {company}'s revenue team. …". Two of three tenants were never served.
+- In U1, the same model had marked `{team}` as an argument. R4 saw the same failure in 5 of 54 templates (finding 2).
+- One synthesis, from one deployment's prompt, cannot see which parts vary. A second deployment's prompt shows them.
+
+**Detecting a near miss** (kascd, background compiler):
+- A prompt route is a *near miss* of an active template module when it is no instance of any template, has the template's response format, and its words cover at least `REVISE_MIN_SHARE` (90%) of the template's literal words.
+  - Words are counted as a bag on the normalised prompt: Σ min(count in prompt, count in template) / words in the template's literal text.
+  - This only nominates. The LLM's judgement and the exact match that follows decide.
+- The route becomes due on the *revise* path once it has `REVISE_MIN_TRACES` (3) traces, if:
+  - the template module's source prompt route still holds at least `min_samples` samples to certify on;
+  - the synthesis backend is not `analytic`;
+  - no revision of this route was refused before.
+  - A near miss takes the revise path even when it is also due on another path: revising serves the whole family, where compiling the near miss alone would serve one deployment.
+- The closest template wins, then the smaller key.
+
+**The revise job** (worker, `compile_revise`):
+- *Input:*
+  - the old module (`revises`: its name and path);
+  - the source prompt route's system prompt, response format and samples (`source`);
+  - the near-miss route's system prompt and traces, which the LLM sees.
+- *The LLM is asked* whether the new prompt is the same task with deployment-specific parts written differently.
+  - If it is, the LLM writes one template matching both prompts. It keeps the old template's arguments, which the table reads by name, and turns the parts that differ into arguments.
+  - If it is not, it replies `{"same_task": false}`, and the revision is refused.
+- *Exact checks:*
+  - the revised template is compiled against the source prompt (8.1's rules), and must match the near-miss prompt;
+  - the module is the old table, unchanged, compiled with the revised template on the source samples and certified on them, under the old module's reply format;
+  - a table refused, a template refused, or a degraded candidate refuses the revision.
+- *The module:* born in shadow, named after the near-miss route. Its receipt adds `revises` and `covers_route_key`, and `certificate.deployments` stays 1.
+- *Serving:* the old and revised modules coexist.
+  - The most specific template wins, so the source deployment keeps the old module and every other instance takes the revised one.
+  - Once promoted, the revised module also serves deployments that match neither prompt verbatim but match its arguments, like U2's third tenant.
+- A refused revision backs the route off as any refusal does. The route then takes the normal paths.
+
+**Stages,** each verified before the next:
+1. `kasc_table.written` (the inverse of `validate`, which U1's re-score introduced). Then the worker's revise path, and `kasc_synth.ask` (the transport without spec validation).
+2. kascd: the template's literal words, `Registry::near_template`, the revise trigger and job.
+3. An end-to-end test: Acme's "refunds desk" template is served. Globex's "returns desk" prompt is a near miss. The revision is promoted on Globex's traffic and answers Globex at its own limit, while Acme keeps its own module.
+4. Live, pre-registered (U3): U2's end state resumed, with U2's two unserved tenants sent again.
+
+**Out of scope:**
+- Archiving the old module once the revision is promoted. It still serves its source deployment, and the library grows by one module per revision.
+- Revising a text argument's bounds.
+- Revising more than one template at once.
+- Revising prompt-route modules, which have no template.
+
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
 - Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.
