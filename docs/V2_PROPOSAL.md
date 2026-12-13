@@ -554,6 +554,15 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - The references come later, through the batch API, at the same settings.
   - Exact repeats are not in the traffic, so kascd's cold path is not exercised.
   - The host is shared with other jobs; its load is recorded.
+- *Amendment, 2026-12-13, before the run* (after two dry runs against `experiments/fake_upstream.py`, which bill nothing):
+  - **Exact repeats.** The caveat above is wrong for the rule routes: their grids repeat some messages (16 messages of `support_priority` 3 or more times, 4 of `card_fraud`), so kascd's cold path can fire there. The other routes have no repeats.
+  - **Tenants.** The three `refund_request` tenants drawn from the salt are Saltmarsh Co (1,200 requests), Fabrikam (720) and Willow Street (480).
+  - **Retries.** The client retries a failed attempt itself, up to 4 times with a 2·2^k s backoff, on 408, 409, 429, 5xx, 529 and lost connections; the SDK's own retries are off. Every failed attempt is therefore recorded. H4 counts any failed attempt, retried or not, that the meter's log does not explain.
+  - **Meter.** It answers on keep-alive connections with chunked replies, and it queues 128 pending connections. The first dry run lost 3 of 10,700 requests between kascd and the meter (a full listen backlog of 5 and HTTP/1.0 connection reuse). That was the harness, not kascd.
+  - **Host sleep.** The second dry run lost 107 minutes to seven ~15-minute sleeps of this Mac, which the client's monotonic clock does not count. The run now holds an idle-sleep assertion (`caffeinate -i`) for its lifetime, and each request records its wall time as well, so a sleep that still happens is reported.
+  - **References.** `experiments/batches.py` bounds a request's input by its UTF-8 bytes instead of counting tokens through the API, which would take one call per request.
+  - **H6** applies to a text route only if it has HITs.
+  - **Final-third spend** counts the compiler calls that start while the final third's requests are in flight.
 
 Remaining experiments:
 
