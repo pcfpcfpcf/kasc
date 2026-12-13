@@ -575,6 +575,33 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - *Throughput:* 37,787 HITs/s on one rule route.
 - *Decision (H2):* how agreement treats a reply that carries the module's label inside prose is the next work, with the back-off after a near-miss refusal. Both need a design entry and the maintainer's choice.
 
+**U2, pre-registered 2026-12-13 before the run: does 8.2 serve U1's rule routes live?** U1's H2 failed on `support_priority`: Claude wrapped the right label in prose in 0.46% of replies, and exact-text agreement refused a correct table. 8.2 compares answers instead (built as of commit `7cf914b`). U2 sends U1's own requests on the three rule routes through kascd again, now with 8.2. Only the synthesis LLM, the upstream's sampling and the build differ.
+- *System under test:* kascd as of this entry (later commits before the run add only the harness), with every default and the same configuration as U1.
+- *Traffic:* U1's sequence restricted to `support_priority`, `card_fraud` and `refund_request` (three tenants): 6,400 requests, the same messages, order and stream flags. Same application, client, meter and request settings as U1.
+- *References:* through the Message Batches API, as U1, but for a uniform random 600 HITs per route (all of them if fewer), plus 200 random MISS requests per route.
+- *Metrics:* U1's, per route and tenant. Also, per route:
+  - the request at which its first full compile started;
+  - every compile's outcome;
+  - each module's `reply_format`, `bare_label_share` and `read_from_last_line`.
+- *Hypotheses:*
+  - **H1, no silent damage** (U1's H1): on every route with ≥ 100 checked HITs, HIT disagreement exceeds self-disagreement by at most ε = 2 points.
+  - **H2, the change works:** every route's first HIT comes before its 1,000th request (U1: 622, 1,310 and 1,968). No route has a compile refused for its certificate.
+  - **H3, rule routes are served** (U1's H2): on each route and each refund tenant, ≥ 80% of the final third of its requests are HITs.
+  - **H4, drop-in** (U1's H4): no failed attempt that the meter's log does not explain.
+  - **H5, the synthesis LLM declares the format:** each route's module has `reply_format: label`, declared by Claude Opus 5.5 and kept by the worker's check.
+  - **H6, it pays:** over the final third of the sequence, the live spend with kascd is ≤ 10% of the counterfactual. Every route is a rule route, so that spend is canaries and compiles.
+- *Decisions:*
+  - **H2 and H3 hold:** 8.2 is confirmed live, and the README's U1 row gains U2's numbers.
+  - **H5 fails while H2 holds:** the routes certified without the declaration, so the format's prompt text is next.
+  - **H2 fails:** the receipts' `attempt` and `evidence` name the step, and that is the next work.
+  - **H1 fails:** no other claim until the cause is found.
+- *Budget:* $6 live (meter) and $3 for references (batches), at most $9 of the $14.36 left on the maintainer's key.
+- *Known before the run:*
+  - 8.2's offline re-score on U1's `support_priority` samples (research/RESEARCH_LOG.md).
+  - A cold path no longer fires on these JSON routes (8.2).
+  - With only rule routes interleaved, each route reaches its first compile sooner in wall-clock time than in U1, so compiles may overlap differently.
+- *Caveats:* one run; one model at its default effort; synthetic traffic and tenants. The comparison with U1 is paired on requests, not on Claude's replies, which are sampled again.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -594,7 +621,7 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next).
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes.
 6. R6, G6, R5.
 
 ### 7.6 Rules
