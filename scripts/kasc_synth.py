@@ -29,6 +29,8 @@ import subprocess
 import urllib.error
 import urllib.request
 
+import kasc_reply
+
 DEFAULT_URLS = {"anthropic_api": "https://api.anthropic.com", "openai_compat": "http://127.0.0.1:11434"}
 ANTHROPIC_KEY_ENV = "KASC_COMPILER_API_KEY"
 ANTHROPIC_VERSION = "2023-06-01"
@@ -43,6 +45,7 @@ SPEC_SCHEMA = {
     "text_field": "embed_head only, optional: JSON key of the user message holding the text to embed",
     "table": "table only: the decision table (format below)",
     "prompt_template": "table only, optional: the system prompt as a template with typed arguments (below)",
+    "reply_format": f"optional, one of {list(kasc_reply.FORMATS)} (below)",
 }
 
 
@@ -174,5 +177,8 @@ def validate(spec, classes):
     prompt_template = spec.get("prompt_template") if template == "table" else None
     if prompt_template is not None and not isinstance(prompt_template, dict):
         fail("prompt_template must be an object or null")
+    reply_format = spec.get("reply_format") or "text"
+    if reply_format not in kasc_reply.FORMATS:
+        fail(f"reply_format must be one of {', '.join(kasc_reply.FORMATS)}")
     return {"template": template, "label_map": label_map, "critical_outputs": critical, "text_field": text_field,
-            "table": table, "prompt_template": prompt_template}
+            "table": table, "prompt_template": prompt_template, "reply_format": reply_format}

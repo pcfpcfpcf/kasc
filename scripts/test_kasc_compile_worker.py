@@ -22,6 +22,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import kasc_build as kb  # noqa: E402
 import kasc_compile_worker as worker  # noqa: E402
+import kasc_reply as kr  # noqa: E402
 import kasc_synth  # noqa: E402
 import kasc_table as kt  # noqa: E402
 import kasc_template as ktp  # noqa: E402
@@ -251,6 +252,69 @@ class TableCompileTest(SpecTest):
         self.assertEqual(result["template"], "embed_head")
         refused = self.home.receipt(result["module"])["table_refused"]
         self.assertIn("answer 'REVIEW' is not one of the route's replies", refused)
+
+
+def wrapped(traces, every):
+    """Every `every`-th reply carries reasoning on a line before its label, as Claude wrote 0.46%
+    of one route's replies in U1 (docs/V2_PROPOSAL.md 8.2)."""
+    return [t | {"reply": f"Request {i} checked against the limit.\n\n{t['reply']}"} if i % every == 0 else t
+            for i, t in enumerate(traces)]
+
+
+class ReplyFormatTest(SpecTest):
+    """A route whose upstream wraps 1 reply in 110 in prose, at epsilon 2%: 4 of its 406 certify
+    samples are wrapped, a near miss when replies are compared as text."""
+
+    STRICT = {"backend": "analytic", "epsilon": 0.02, "delta": DELTA}
+
+    def setUp(self):
+        super().setUp()
+        self.samples = as_samples(wrapped(field_traffic(1000), 110))
+        self.wrapped_certify = sum("\n" in s["reply"] for s in certify_set(self.samples))
+
+    def test_a_label_route_reads_the_label_on_the_last_line(self):
+        result = self.run_with_spec(self.samples, {"template": "table", "table": REVIEW_TABLE, "reply_format": "label"},
+                                    compiler=self.STRICT)
+        _, abi, _ = self.home.module(result["module"])
+        receipt = self.home.receipt(result["module"])
+        self.assertEqual((abi["reply_format"], receipt["reply_format"]), ("label", "label"))
+        self.assertEqual(receipt["certificate"]["errors"], 0)
+        wrapped_fit = sum("\n" in s["reply"] for s in self.samples) - self.wrapped_certify
+        self.assertEqual(receipt["read_from_last_line"], wrapped_fit)
+        self.assertGreaterEqual(receipt["bare_label_share"], kr.MIN_BARE_LABEL_SHARE)
+        self.assertEqual(receipt["synthesis_spec"]["reply_format"], "label")
+
+    def test_compared_as_text_the_same_route_is_a_near_miss_that_says_what_it_tried(self):
+        with self.assertRaises(worker.Refused) as refused:
+            self.run_with_spec(self.samples, {"template": "table", "table": REVIEW_TABLE}, compiler=self.STRICT)
+        facts = refused.exception.facts
+        self.assertEqual(facts["evidence"], {"answered": 406, "errors": self.wrapped_certify})
+        self.assertEqual((self.wrapped_certify, facts["retry_growth"]), (4, 1.5))
+        self.assertEqual((facts["attempt"]["template"], facts["attempt"]["synthesis_spec"]["reply_format"]),
+                         ("table", "text"))
+        self.assertIn("4 of 406 answered wrong", str(refused.exception))
+
+    def test_a_label_declaration_the_replies_do_not_bear_out_is_dropped(self):
+        classes = {"REVIEW", "APPROVE", "why\n\nREVIEW"}  # a wrapped reply that recurs is still no label
+        replies = ["REVIEW"] * 8 + ["why\n\nREVIEW"] * 2
+        reading, facts = worker.reply_reading({"reply_format": "label"}, replies, classes)
+        self.assertEqual(reading, kr.Reading())
+        self.assertIn("80.0% of fit replies are a bare label", facts["reply_format_refused"])
+        reading, facts = worker.reply_reading({"reply_format": "label"}, ["REVIEW"] * 9 + replies[-1:], classes)
+        self.assertEqual((reading.format, reading.labels, facts["read_from_last_line"]),
+                         ("label", {"REVIEW", "APPROVE"}, 1))
+
+    def test_an_unknown_reply_format_is_no_spec(self):
+        with self.assertRaises(kasc_synth.Unavailable):
+            kasc_synth.validate({"template": "embed_head", "reply_format": "html"}, {"A", "B"})
+        self.assertEqual(kasc_synth.validate({"template": "embed_head"}, {"A", "B"})["reply_format"], "text")
+
+
+class ColdPathTest(unittest.TestCase):
+    def test_a_repeated_json_message_is_no_cold_prototype(self):
+        repeated_json = [{"text": json.dumps({"amount": 120}), "reply": "REVIEW"}] * 3
+        repeated_text = [{"text": "where is my parcel", "reply": "SHIPPING"}] * 3
+        self.assertEqual(worker.cold_examples(repeated_json + repeated_text), (["where is my parcel"], ["SHIPPING"]))
 
 
 class TemplateCompileTest(SpecTest):

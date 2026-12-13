@@ -55,6 +55,7 @@ import numpy as np
 
 import kasc_build as kb
 import kasc_certify as kc
+import kasc_reply as kr
 import kasc_synth
 import kasc_table as kt
 import kasc_template as ktp
@@ -99,9 +100,12 @@ template:
 
 
 class Refused(Exception):
-    def __init__(self, reason, gates=None, payload=None):
+    """`facts` go into kascd's negative receipt: `attempt` (what was tried), `evidence` and
+    `retry_growth` (a near miss of the certificate, kasc_certify.retry_growth)."""
+
+    def __init__(self, reason, gates=None, payload=None, facts=None):
         super().__init__(reason)
-        self.gates, self.payload = gates or [], payload
+        self.gates, self.payload, self.facts = gates or [], payload, facts or {}
 
 
 def log(message):
@@ -131,9 +135,10 @@ def split_roles(job):
 
 def cold_examples(examples):
     """Texts asked >= COLD_REPEATS times (case and whitespace folded), always answered alike with
-    text (an empty reply, e.g. a tool call, is no answer a module could give)."""
+    text (an empty reply, e.g. a tool call, is no answer a module could give). A JSON object is
+    never one: near-verbatim embeddings do not tell its numbers apart (docs/V2_PROPOSAL.md 8.2)."""
     replies, counts, raw = {}, Counter(), {}
-    for example in (e for e in examples if e["reply"].strip()):
+    for example in (e for e in examples if e["reply"].strip() and json_object(e["text"]) is None):
         key = fold(example["text"])
         replies.setdefault(key, set()).add(example["reply"])
         counts[key] += 1
@@ -334,26 +339,32 @@ def answer_scores(x, tensors, outputs=None):
     return np.where(answerable, outputs.max(axis=1), REFUSED), choice
 
 
-def certify_samples(texts, replies, schema, embed, int8, columns, arguments=None):
+def certify_samples(texts, replies, schema, embed, int8, columns, reading, arguments=None):
     """Scores and losses of the served module on the certify samples, every one counted: a sample
-    that does not fit the schema is one the module never answers. Also returns the inputs and
-    replies of those that fit, for the rest of the Reality Gate. `arguments` as in module_inputs."""
+    that does not fit the schema is one the module never answers. A loss is an answer that is not
+    the reply's under `reading` (kasc_reply). Also returns the inputs and replies of those that
+    fit, for the rest of the Reality Gate. `arguments` as in module_inputs."""
     x, rows = module_inputs(texts, schema, embed, arguments)
     scores, losses = np.full(len(texts), REFUSED), np.zeros(len(texts), dtype=bool)
     if rows:
         fitted, choice = answer_scores(x, int8)
         given = [columns[c] if c < len(columns) else None for c in choice]
         scores[rows] = fitted
-        losses[rows] = [g is None or g.strip() != replies[i].strip() for g, i in zip(given, rows)]
+        losses[rows] = [not reading.agrees(g, replies[i]) for g, i in zip(given, rows)]
     return scores, losses, x, [replies[i] for i in rows]
 
 
 def certify(tune_scores, tune_losses, scores, losses, epsilon, delta):
     """Learn-then-Test along a grid fixed from the fit rows alone. The grid comes from the rows
     the module would answer: a threshold at REFUSED would count refused requests as answered."""
+    return certify_with_evidence(tune_scores, tune_losses, scores, losses, epsilon, delta)[0]
+
+
+def certify_with_evidence(tune_scores, tune_losses, scores, losses, epsilon, delta):
+    """`certify`, and the evidence of its first test, (answered, errors)."""
     answerable = tune_scores > REFUSED
     grid = kc.threshold_grid(tune_scores[answerable], tune_losses[answerable], len(scores), epsilon, delta)
-    return kc.learn_then_test(scores, losses, grid, epsilon, delta)
+    return kc.learn_then_test(scores, losses, grid, epsilon, delta), kc.first_test(scores, losses, grid)
 
 
 def certificate_record(certificate, samples, grid):
@@ -363,26 +374,37 @@ def certificate_record(certificate, samples, grid):
             "coverage": round(certificate.answered / samples, 6) if samples else 0.0, "grid": grid}
 
 
-def check_certified(certificate, samples, payload):
+def check_certified(certificate, samples, payload, evidence):
+    """The certificate's gate; a refusal reports its first test (`evidence`, (answered, errors))
+    and the growth of the certify split at which that error rate would certify."""
     gate = kb.gate("certified_error_bound", certificate.bound, f"<= {certificate.epsilon} (delta {certificate.delta})",
                    certificate.threshold is not None)
     if certificate.threshold is None:
+        answered, errors = evidence
+        facts = {"evidence": {"answered": answered, "errors": errors}}
+        growth = kc.retry_growth(errors, answered, certificate.epsilon, certificate.delta)
+        if growth is not None:
+            facts["retry_growth"] = growth
         raise Refused(f"no answer threshold certifies error <= {certificate.epsilon:.1%} (delta "
-                      f"{certificate.delta:.0%}) on {samples} certify samples", [gate], payload)
+                      f"{certificate.delta:.0%}) on {samples} certify samples ({errors} of {answered} answered "
+                      f"wrong at the first threshold)", [gate], payload, facts)
     return gate
 
 
 # --- Reality Gate ------------------------------------------------------------------------------
 
 
-def reality_gates(certified, samples, x, truth, columns, x_others, x_ood, fp32, int8, decide_min, critical):
+def reality_gates(certified, samples, x, truth, columns, x_others, x_ood, fp32, int8, decide_min, critical,
+                  reading):
     """The checks beside the certificate, on the certify samples that fit the schema (`x`,
-    `truth`); `samples` counts every certify sample. Agreement is with the upstream's own reply
-    text, so a label_map merge must be right. `x_ood` is None for a module without a gate."""
+    `truth`, the replies); `samples` counts every certify sample. Agreement is with the answer
+    each reply gives under `reading` (kasc_reply), so a label_map merge must be right. `x_ood` is
+    None for a module without a gate."""
     abstain = len(columns)
     decisions = kb.decide(x, int8, decide_min) if len(x) else np.zeros(0, dtype=int)
     given = [columns[d] if d != abstain else None for d in decisions]
-    critical_errors = sum(g is not None and g.strip() != t.strip() and (g in critical or t in critical)
+    truth = [reading.answer(t) for t in truth]
+    critical_errors = sum(g is not None and g != t and (g in critical or t in critical)
                           for g, t in zip(given, truth))
     critical_rate = critical_errors / samples
     coverage = sum(g is not None for g in given) / samples
@@ -479,16 +501,16 @@ def read_abi(path):
 
 
 def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode, exact=False,
-            prompt_template=None):
+            prompt_template=None, reply_format="text"):
     """kasc.abi. A template module (`prompt_template`) has no route_key: kascd derives its route
-    from the template."""
+    from the template. `reply_format`: how kascd reads an upstream reply's answer (kasc_reply)."""
     abi = {
         "format": "kasc/0", "template": template, "runner": "clipped_relu_mlp", "num_layers": num_layers,
         "compute_dtype": "float32", "input_shape": [None, width], "input_schema": schema,
         "route_key": route_key, "embedder": kb.EMBEDDER, "scope": "route", "mode": mode,
         "critical_outputs": critical, "output_columns": [*classes, kb.ABSTAIN],
         "decision_columns": len(classes) + 1, "abstain_index": len(classes), "decide_min": decide_min,
-        "storage": EXACT_STORAGE if exact else STORAGE,
+        "storage": EXACT_STORAGE if exact else STORAGE, "reply_format": reply_format,
     }
     if prompt_template is not None:
         abi["route_key"], abi["prompt_template"] = None, prompt_template
@@ -531,7 +553,8 @@ def example_text(text):
 def ask_for_spec(job, texts, replies, classes):
     config = job["compiler"]
     backend = config.get("backend", "analytic")
-    analytic = {"template": "embed_head", "label_map": {}, "critical_outputs": [], "text_field": None, "table": None}
+    analytic = {"template": "embed_head", "label_map": {}, "critical_outputs": [], "text_field": None, "table": None,
+                "reply_format": "text"}
     if backend == "analytic":
         return analytic, "analytic"
     rng = np.random.default_rng(kb.SPLIT_SEED)
@@ -541,7 +564,7 @@ def ask_for_spec(job, texts, replies, classes):
         "model's replies. Choose how to compile a small exact module that reproduces those replies.",
         "Reply with ONE JSON object matching this schema and nothing else:",
         json.dumps(kasc_synth.SPEC_SCHEMA, indent=1),
-        "", "Templates:", TEMPLATE_CONTRACTS, "", PROMPT_TEMPLATE_CONTRACT,
+        "", "Templates:", TEMPLATE_CONTRACTS, "", PROMPT_TEMPLATE_CONTRACT, "", kr.PROMPT,
         "", f"System prompt of the route:\n{job.get('system') or '(none)'}",
         "", f"Classes (reply texts that recur): {json.dumps(sorted(classes))}",
         f"Reply histogram: {json.dumps(Counter(replies).most_common())}",
@@ -558,7 +581,8 @@ def ask_for_spec(job, texts, replies, classes):
 
 
 def compile_full(job, embed, ood_texts, base_receipt):
-    """The route's first module, from the fit traces; certified on the certify samples."""
+    """The route's first module, from the fit traces; certified on the certify samples. A refusal
+    carries what was tried (`attempt`) into kascd's negative receipt."""
     fit, certify_set = split_roles(job)
     texts, replies, conflicting = consistent(fit)
     classes = recurring_classes(replies)
@@ -566,13 +590,46 @@ def compile_full(job, embed, ood_texts, base_receipt):
         raise Refused(f"{len(texts)} distinct requests but no 2 replies recur >= {MIN_PER_REPLY} times "
                       f"over >= {FULL_MIN_TRACES} requests")
     keep = [i for i, r in enumerate(replies) if r in classes]
-    texts, replies = [texts[i] for i in keep], [replies[i] for i in keep]
-    spec, synthesis = ask_for_spec(job, texts, replies, classes)
+    spec, synthesis = ask_for_spec(job, [texts[i] for i in keep], [replies[i] for i in keep], classes)
+    attempt = {"template": spec["template"], "synthesis": synthesis, "synthesis_spec": spec}
+    try:
+        return build_full(job, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt)
+    except Refused as refusal:
+        refusal.facts.setdefault("attempt", attempt)
+        raise
+
+
+def reply_reading(spec, replies, classes):
+    """The route's reading of replies (kasc_reply) and the receipt's facts on it. Under `label` the
+    labels are the one-line classes, and the spec's `label` stands only if MIN_BARE_LABEL_SHARE of
+    the fit replies already are a bare label."""
+    if spec["reply_format"] != "label":
+        return kr.Reading(), {}
+    labels = kr.one_line(classes)
+    share = kr.bare_share(replies, labels)
+    facts = {"bare_label_share": round(share, 6)}
+    if share < kr.MIN_BARE_LABEL_SHARE:
+        why = f"{share:.1%} of fit replies are a bare label, under {kr.MIN_BARE_LABEL_SHARE:.0%}"
+        log(f"degraded: reply_format label refused ({why}); replies are compared as text")
+        return kr.Reading(), facts | {"reply_format_refused": why}
+    read = [kr.answer(r, "label", labels) for r in replies]
+    facts["read_from_last_line"] = sum(a is not None and r.strip() != a for r, a in zip(replies, read))
+    return kr.Reading("label", frozenset(labels)), facts
+
+
+def build_full(job, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt):
     template, template_refused = route_template(job, spec)
+    reading, reply_facts = reply_reading(spec, [e["reply"] for e in fit], classes)
+    if reading.format == "label":  # fit on answers: a wrapped reply teaches its label
+        fit = [e | {"reply": reading.answer(e["reply"])} for e in fit if reading.answer(e["reply"]) is not None]
+    texts, replies, conflicting = consistent(fit)
+    keep = [i for i, r in enumerate(replies) if r in classes]
+    texts, replies = [texts[i] for i in keep], [replies[i] for i in keep]
     canonical = [spec["label_map"].get(r, r) for r in replies]
     counts = Counter(canonical)
     columns = sorted(counts, key=lambda c: (-counts[c], c))
     labels = np.array([columns.index(c) for c in canonical])
+    reading = kr.Reading(reading.format, frozenset(columns))
 
     def serve(tensors, exact):
         return served(job_dir(job), job["name"], tensors, exact)
@@ -592,21 +649,22 @@ def compile_full(job, embed, ood_texts, base_receipt):
     tune_scores, tune_choice = answer_scores(c.x, c.served, c.tune_outputs)
     scores, losses, x_certify, truth = certify_samples([s["text"] for s in certify_set],
                                                        [s["reply"] for s in certify_set], c.schema, embed, c.served,
-                                                       columns, c.arguments)
+                                                       columns, reading, c.arguments)
     epsilon, delta = job["compiler"]["epsilon"], job["compiler"]["delta"]
-    certificate = certify(tune_scores, tune_choice != c.labels, scores, losses, epsilon, delta)
-    certified = check_certified(certificate, len(certify_set), c.payload)
+    certificate, evidence = certify_with_evidence(tune_scores, tune_choice != c.labels, scores, losses, epsilon, delta)
+    certified = check_certified(certificate, len(certify_set), c.payload, evidence)
     gates = reality_gates(certified, len(certify_set), x_certify, truth, columns, c.x, c.x_ood, fp32, c.served,
-                          certificate.threshold, set(spec["critical_outputs"]))
+                          certificate.threshold, set(spec["critical_outputs"]), reading)
 
     num_layers = sum(1 for k in c.tensors if kb.LAYER_WEIGHT.fullmatch(k))
     prompt_template = None
     if c.prompt_template is not None:
         prompt_template = c.prompt_template.to_json() | {"response_format": job.get("response_format") or ""}
     abi = abi_for(job["route_key"], c.template, num_layers, c.x.shape[1], c.schema, columns, certificate.threshold,
-                  spec["critical_outputs"], "shadow", c.exact, prompt_template)
-    receipt = base_receipt | c.facts | {
-        "regime": "full", "template": c.template, "synthesis": synthesis, "label_map": spec["label_map"],
+                  spec["critical_outputs"], "shadow", c.exact, prompt_template, reading.format)
+    receipt = base_receipt | c.facts | reply_facts | {
+        "regime": "full", "template": c.template, "synthesis": synthesis, "synthesis_spec": spec,
+        "label_map": spec["label_map"], "reply_format": reading.format,
         "dropped_inconsistent": conflicting, "reply_counts": dict(Counter(replies)),
         "certificate": certificate_record(certificate, len(certify_set),
                                           "leave_one_out" if c.tune_outputs is not None else "in_sample"),
@@ -637,13 +695,20 @@ def route_template(job, spec):
         return None, str(reason)
 
 
+def answer_labels(abi):
+    """A module's answers: its decision columns other than ABSTAIN."""
+    return frozenset(c for i, c in enumerate(abi["output_columns"][:abi["decision_columns"]]) if i != abi["abstain_index"])
+
+
 def replaced_module(job, x, truth, samples, delta):
-    """How the active module does on the same certify samples: (coverage, bound, record)."""
+    """How the active module does on the same certify samples, its replies read as it reads them:
+    (coverage, bound, record)."""
     path = Path(job["replaces"]["path"])
     abi, tensors = read_abi(path), kb.read_kasc(path)
+    reading = kr.Reading(abi.get("reply_format") or "text", answer_labels(abi))
     decisions = kb.decide(x, tensors, abi["decide_min"]) if len(x) else np.zeros(0, dtype=int)
     given = [(abi["output_columns"][d], t) for d, t in zip(decisions, truth) if d != abi["abstain_index"]]
-    answered, errors = len(given), sum(g.strip() != t.strip() for g, t in given)
+    answered, errors = len(given), sum(not reading.agrees(g, t) for g, t in given)
     bound = kc.upper_bound(errors, answered, delta)
     record = {"name": job["replaces"]["name"], "answered": answered, "errors": errors, "bound": round(bound, 6),
               "coverage": round(answered / samples, 6) if samples else 0.0}
@@ -657,6 +722,10 @@ def compile_recompile(job, embed, ood_texts, base_receipt):
     fit, certify_set = split_roles(job)
     active = read_abi(Path(job["replaces"]["path"]))
     schema = {"text_field": (active.get("input_schema") or {}).get("text_field"), "fields": []}
+    reply_format = active.get("reply_format") or "text"
+    if reply_format == "label":  # as the active module reads them; a reply with no answer trains ABSTAIN
+        known = kr.Reading("label", answer_labels(active))
+        fit = [e | {"reply": known.answer(e["reply"]) or e["reply"]} for e in fit]
     texts, replies, conflicting = consistent(fit)
     parsed = parse_inputs(texts, schema)
     rows = [i for i, p in enumerate(parsed) if p is not None]
@@ -678,15 +747,17 @@ def compile_recompile(job, embed, ood_texts, base_receipt):
     payload, int8 = served(job_dir(job), job["name"], tensors)
     fp32 = {k: v.astype(np.float32) for k, v in tensors.items()}
     tune_scores, tune_choice = answer_scores(x, int8, np.clip(loo, 0, 1))
+    reading = kr.Reading(reply_format, frozenset(columns))
     scores, losses, x_certify, truth = certify_samples([s["text"] for s in certify_set],
-                                                       [s["reply"] for s in certify_set], schema, embed, int8, columns)
+                                                       [s["reply"] for s in certify_set], schema, embed, int8, columns,
+                                                       reading)
     epsilon, delta = job["compiler"]["epsilon"], job["compiler"]["delta"]
-    certificate = certify(tune_scores, tune_choice != labels, scores, losses, epsilon, delta)
-    certified = check_certified(certificate, len(certify_set), payload)
+    certificate, evidence = certify_with_evidence(tune_scores, tune_choice != labels, scores, losses, epsilon, delta)
+    certified = check_certified(certificate, len(certify_set), payload, evidence)
     # Other routes' texts never reach a route-scoped module, and its own route's prose is in the
     # certify samples, so a gateless module skips the OOD probe check.
     gates = reality_gates(certified, len(certify_set), x_certify, truth, columns, x, None, fp32, int8,
-                          certificate.threshold, set(active.get("critical_outputs") or []))
+                          certificate.threshold, set(active.get("critical_outputs") or []), reading)
     old_coverage, old_bound, old_record = replaced_module(job, x_certify, truth, len(certify_set), delta)
     coverage = certificate.answered / len(certify_set)
     beats = coverage > old_coverage or old_bound > epsilon
@@ -694,9 +765,10 @@ def compile_recompile(job, embed, ood_texts, base_receipt):
                          f"{old_bound:.4f} > {epsilon}", beats))
 
     abi = abi_for(job["route_key"], "embed_head", 1, x.shape[1], schema, columns, certificate.threshold,
-                  active.get("critical_outputs") or [], "active")
+                  active.get("critical_outputs") or [], "active", reply_format=reply_format)
     receipt = base_receipt | fit_facts | {
-        "regime": "recompile", "template": "embed_head", "synthesis": "analytic", "train_count": len(texts),
+        "regime": "recompile", "template": "embed_head", "synthesis": "analytic", "reply_format": reply_format,
+        "train_count": len(texts),
         "declined_count": len(job["examples"]), "abstain_examples": int((~answering).sum()),
         "dropped_inconsistent": conflicting, "reply_counts": dict(counts), "replaces": old_record,
         "certificate": certificate_record(certificate, len(certify_set), "leave_one_out"),
@@ -734,7 +806,9 @@ def run(job, embed):
         log(f"  {'PASS' if g['passed'] else 'FAIL'}  {g['name']:<21} {g['value']}  (needs {g['threshold']})")
     failed = [g for g in gates if not g["passed"]]
     if failed:
-        raise Refused(f"Reality Gate failed: {', '.join(g['name'] for g in failed)}", gates, payload)
+        attempt = {k: receipt[k] for k in ("template", "synthesis", "synthesis_spec") if k in receipt}
+        raise Refused(f"Reality Gate failed: {', '.join(g['name'] for g in failed)}", gates, payload,
+                      {"attempt": attempt})
     check_not_archived(payload, Path(job["archive_dir"]), gates)
     receipt["reality_gate"] = gates
     reason = receipt.pop("replaced_because", None)
@@ -776,7 +850,8 @@ def main():
         result = run(job, embed)
     except Refused as refusal:
         log(f"refused: {refusal}")
-        print(json.dumps({"refused": str(refusal), "gates": refusal.gates, "payload_sha256": refusal.payload}))
+        print(json.dumps(refusal.facts | {"refused": str(refusal), "gates": refusal.gates,
+                                           "payload_sha256": refusal.payload}))
         return 1
     log(f"compiled {result['module']} ({result['template']}, {result['regime']}); mounting {result['mode']}")
     print(json.dumps(result))

@@ -1,0 +1,19 @@
+{
+  "about": "The answer an upstream reply gives under each reply format (docs/V2_PROPOSAL.md 8.2). Checked by scripts/test_kasc_reply.py and src/reply.rs. null: no answer.",
+  "labels": ["P0", "P1", "P2"],
+  "cases": [
+    {"reply": "P0", "text": "P0", "label": "P0"},
+    {"reply": "  P1\n", "text": "P1", "label": "P1"},
+    {"reply": "Full outage → P0.\n\nP0", "text": "Full outage → P0.\n\nP0", "label": "P0"},
+    {"reply": "Not P0: no full outage.\nP1", "text": "Not P0: no full outage.\nP1", "label": "P1"},
+    {"reply": "Full outage → P0\r\n\r\n  P0  \n", "text": "Full outage → P0\r\n\r\n  P0", "label": "P0"},
+    {"reply": "P0.", "text": "P0.", "label": null},
+    {"reply": "p0", "text": "p0", "label": null},
+    {"reply": "P3", "text": "P3", "label": null},
+    {"reply": "", "text": "", "label": null},
+    {"reply": "   \n ", "text": "", "label": null},
+    {"reply": "The answer is P0", "text": "The answer is P0", "label": null},
+    {"reply": "P0\nbecause the outage is full", "text": "P0\nbecause the outage is full", "label": null},
+    {"reply": "P0 or P1", "text": "P0 or P1", "label": null}
+  ]
+}

@@ -11,6 +11,8 @@ calibration assumption on the scores.
 - `threshold_grid` + `learn_then_test`: the largest-coverage threshold whose selective risk is
   certified <= epsilon with probability >= 1 - delta (fixed-sequence Learn-then-Test,
   Angelopoulos et al. 2021, arXiv:2110.01052), with the order fixed without the certify split.
+- `first_test` + `retry_growth`: when nothing certifies, what the first test saw, and how much
+  larger the certify split must grow for the same error rate to certify (docs/V2_PROPOSAL.md 8.2).
 """
 
 from dataclasses import dataclass
@@ -21,6 +23,9 @@ import numpy as np
 # Bisection steps for `upper_bound`; 2**-80 is far below any rate worth reporting.
 BISECTION_STEPS = 80
 GRID_POINTS = 50
+# Growth factors a refused route may retry at, smallest first; a route none of them would certify
+# waits for its traffic to double (src/compiler.rs).
+RETRY_GROWTHS = (1.25, 1.5, 1.75)
 
 
 def binomial_cdf(k, n, p):
@@ -124,3 +129,25 @@ def learn_then_test(scores, losses, grid, epsilon, delta):
             break
         certified = Certificate(float(threshold), epsilon, delta, n, errors, bound)
     return certified
+
+
+def first_test(scores, losses, grid):
+    """(answered, errors) at the first threshold `learn_then_test` tests: the evidence of a
+    refusal, since the walk stops at its first failure. (0, 0) for an empty grid."""
+    if len(grid) == 0:
+        return 0, 0
+    scores, losses = np.asarray(scores, dtype=float), np.asarray(losses, dtype=bool)
+    answered = scores >= max(grid)
+    return int(answered.sum()), int(losses[answered].sum())
+
+
+def retry_growth(errors, answered, epsilon, delta, growths=RETRY_GROWTHS):
+    """The smallest factor in `growths` by which a certify split must grow for its observed error
+    rate to certify, counting errors up (ceil); None when none does."""
+    if answered == 0:
+        return None
+    for growth in growths:
+        if upper_bound(ceil(errors * growth), ceil(answered * growth), delta) <= epsilon:
+            return growth
+    return None
+
