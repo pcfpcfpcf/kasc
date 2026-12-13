@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::reply::ReplyFormat;
 use crate::template::{Kind, PromptTemplate};
 
 pub const FORMAT_VERSION: &str = "kasc/0";
@@ -76,6 +77,9 @@ pub struct Abi {
     /// Upstream replies whose miss counts as a critical error (e.g. a missed `P0_PAGE`).
     #[serde(default)]
     pub critical_outputs: Vec<String>,
+    /// How an upstream reply's answer is read to compare with this module (`src/reply.rs`).
+    #[serde(default)]
+    pub reply_format: ReplyFormat,
 }
 
 /// `route`: only requests whose `route_key` equals the module's. `global`: any request, for

@@ -133,7 +133,7 @@ A sample's role is fixed by a hash: 40% **certify**, the rest **fit**. No module
 
 | Path | Trigger | What it builds |
 |---|---|---|
-| cold | no module; one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
+| cold | no module; one request (case and whitespace folded, not a JSON object) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
 | full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of two templates, chosen by the synthesis backend (below), built from the fit samples |
 | recompile | one active `embed_head` module kascd compiled, and the route's traces have doubled since | an `embed_head` fitted on the fit samples plus the declines. Replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate |
 
@@ -154,7 +154,7 @@ One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s lim
 | critical errors | < 0.5% |
 | a recompile answers more than the module it replaces, unless that one's own bound is above ε | |
 
-A first module that passes is written in shadow and mounted. A recompile that passes is written active, and the module it replaces is archived as "replaced by" it, in the next registry swap; the route keeps its traces. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, with at most 4 tries per daemon run, and the next attempt sees the earlier failures. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
+A module is compared with the upstream on the answer a reply gives, read under the route's reply format. `text` (the default) compares the whole reply. `label`, which the synthesis LLM may declare when the prompt asks for one label alone, also reads the label on a reply's last line, so an upstream that sometimes writes reasoning before its label does not refuse a correct module (experiment U1; [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#reading-a-reply)). A first module that passes is written in shadow and mounted. A recompile that passes is written active, and the module it replaces is archived as "replaced by" it, in the next registry swap; the route keeps its traces. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, or less after a near miss of the certificate, by the factor at which the same error rate would certify (1.25, 1.5 or 1.75). It gets at most 4 tries per daemon run, and the next attempt sees the earlier failures and the template each one tried. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
 
 ### Synthesis backends
 

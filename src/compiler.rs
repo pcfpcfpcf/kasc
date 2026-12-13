@@ -7,13 +7,14 @@
 //! section 8), so a full compile waits for `min_samples` of them.
 //!
 //! A route with no mounted module is due on the cold path (the same request, case and
-//! whitespace folded, answered alike `COLD_REPEATS` times) or the full path (`min_samples`
+//! whitespace folded, answered alike `COLD_REPEATS` times, and not a JSON object) or the full path (`min_samples`
 //! samples, two replies that each recur `MIN_PER_REPLY` times); the worker writes a shadow
 //! module. A route whose one active module is an `embed_head` kascd compiled is due for a
 //! recompile once its traces grow `RECOMPILE_GROWTH` times past the module's; the worker writes
 //! an active module that replaces it. A refusal, a worker error and an archive of the route's
 //! module each write a negative receipt (archives write their own) and back the route off until
-//! its trace count doubles, at most `MAX_TRIES` times per run.
+//! its trace count doubles (less, for a near miss of the certificate the worker reports), at most
+//! `MAX_TRIES` times per run.
 //!
 //! kascd only passes the `[compiler]` table through: it holds no driver for any LLM vendor.
 
@@ -38,6 +39,9 @@ pub const WORKER_TIMEOUT: Duration = Duration::from_secs(300);
 pub const COLD_REPEATS: usize = 3;
 pub const MIN_PER_REPLY: usize = 4;
 pub const MAX_TRIES: u32 = 4;
+/// A refusal backs a route off until its traces grow this many times, unless the worker reports a
+/// near miss of the certificate and the smaller growth at which it would pass (`retry_growth`).
+pub const BACKOFF_GROWTH: f64 = 2.0;
 /// A recompile is due once the route has this many times the traces its module was compiled at.
 pub const RECOMPILE_GROWTH: u64 = 2;
 /// Traces kept per route that are not samples (the active module's declines), newest first.
@@ -163,6 +167,9 @@ struct Example {
     timestamp: String,
     text: String,
     reply: String,
+    /// The text is a JSON object: a rule over fields, which the cold path cannot tell apart by
+    /// embedding (docs/V2_PROPOSAL.md 8.2).
+    json_object: bool,
 }
 
 impl Example {
@@ -201,7 +208,8 @@ impl Bucket {
 
     /// Full (or Recompile, the caller's choice): `min_samples` samples and two replies that each
     /// recur `MIN_PER_REPLY` times. Cold: one folded request seen `COLD_REPEATS` times, always
-    /// with one reply. An empty reply (a tool call, no text) is no answer a module could give.
+    /// with one reply, and not a JSON object. An empty reply (a tool call, no text) is no answer
+    /// a module could give.
     fn trigger(&self, min_samples: usize) -> Option<Trigger> {
         let mut replies: HashMap<&str, usize> = HashMap::new();
         for example in self.traces().filter(|e| !e.reply.trim().is_empty()) {
@@ -212,7 +220,7 @@ impl Bucket {
             return Some(Trigger::Full);
         }
         let mut requests: HashMap<String, (usize, &str, bool)> = HashMap::new();
-        for example in self.traces().filter(|e| !e.reply.trim().is_empty()) {
+        for example in self.traces().filter(|e| !e.reply.trim().is_empty() && !e.json_object) {
             let entry = requests.entry(fold(&example.text)).or_insert((0, example.reply.as_str(), true));
             entry.0 += 1;
             entry.2 &= entry.1 == example.reply;
@@ -270,8 +278,9 @@ impl Buckets {
             bucket.response_format = trace.response_format;
         }
         let reply = trace.upstream_response.unwrap_or_default();
-        let example =
-            Example { timestamp: trace.timestamp, text: cut(text, MAX_TEXT_BYTES), reply: cut(reply, MAX_REPLY_BYTES) };
+        let json_object = serde_json::from_str::<Value>(&text).is_ok_and(|v| v.is_object());
+        let (text, reply) = (cut(text, MAX_TEXT_BYTES), cut(reply, MAX_REPLY_BYTES));
+        let example = Example { timestamp: trace.timestamp, text, reply, json_object };
         self.bytes += example.bytes();
         let (kept, cap) = match trace.sample.is_some_and(|p| p > 0.0) {
             true => (&mut bucket.samples, MAX_SAMPLES_PER_ROUTE),
@@ -390,11 +399,13 @@ impl Buckets {
         Some(job)
     }
 
-    /// A failed attempt (refusal or worker error): back off until the trace count doubles.
-    pub fn failed(&mut self, route_key: &str, failure: Value) -> (u32, u64) {
+    /// A failed attempt (refusal or worker error): back off until the trace count grows by
+    /// `growth` (a near miss the worker reported), else by `BACKOFF_GROWTH`, never more.
+    pub fn failed(&mut self, route_key: &str, failure: Value, growth: Option<f64>) -> (u32, u64) {
+        let growth = growth.filter(|g| g.is_finite() && *g > 1.0).map_or(BACKOFF_GROWTH, |g| g.min(BACKOFF_GROWTH));
         let bucket = self.routes.entry(route_key.to_string()).or_default();
         bucket.tries += 1;
-        bucket.retry_at = (bucket.seen * 2).max(COLD_REPEATS as u64);
+        bucket.retry_at = ((bucket.seen as f64 * growth).ceil() as u64).max(COLD_REPEATS as u64);
         if bucket.prior_failures.len() == MAX_PRIOR_FAILURES {
             bucket.prior_failures.remove(0);
         }
@@ -414,7 +425,7 @@ impl Buckets {
     /// backs off like a refusal.
     pub fn archived(&mut self, route_key: &str, reason: &str) -> (u32, u64) {
         let failure = json!({"reason": format!("archived after mounting: {reason}")});
-        let backoff = self.failed(route_key, failure);
+        let backoff = self.failed(route_key, failure, None);
         if let Some(bucket) = self.routes.get_mut(route_key) {
             let dropped: usize = bucket.examples.drain(..).chain(bucket.samples.drain(..)).map(|e| e.bytes()).sum();
             self.bytes -= dropped;
@@ -672,9 +683,13 @@ impl Compiler {
     ) {
         let failing: Vec<&Value> =
             detail["gates"].as_array().map(|g| g.iter().filter(|g| g["passed"] == false).collect()).unwrap_or_default();
-        let failure = json!({"reason": reason, "failed_gates": failing});
-        let (tries, retry_at) = self.buckets.lock().unwrap().failed(route_key, failure);
-        let receipt = json!({
+        let mut failure = json!({"reason": reason, "failed_gates": failing});
+        if let Some(template) = detail["attempt"]["template"].as_str() {
+            failure["template"] = json!(template);
+        }
+        let growth = detail["retry_growth"].as_f64();
+        let (tries, retry_at) = self.buckets.lock().unwrap().failed(route_key, failure, growth);
+        let mut receipt = json!({
             "route_key": route_key,
             "module": name,
             "refused_at": now_rfc3339(),
@@ -686,6 +701,12 @@ impl Compiler {
             "payload_sha256": detail["payload_sha256"],
             "retry": retry_message(tries, retry_at),
         });
+        // What the worker tried, and the evidence of a near miss (docs/KASC_FORMAT.md).
+        for key in ["attempt", "evidence", "retry_growth"] {
+            if !detail[key].is_null() {
+                receipt[key] = detail[key].clone();
+            }
+        }
         let path = self.settings.home.archive_dir().join(format!("{name}.refused.{}.json", compact_utc()));
         match write_atomically(&path, format!("{receipt:#}\n").as_bytes()) {
             Ok(()) => eprintln!("kascd: compiler: refused {route_key}: {reason}; {}", retry_message(tries, retry_at)),
@@ -963,13 +984,38 @@ mod tests {
     }
 
     #[test]
+    fn a_near_miss_retries_at_the_growth_the_worker_reports_and_never_later_than_doubling() {
+        let mut buckets = Buckets::default();
+        for i in 0..100 {
+            buckets.observe(&line(A, &format!("q{i}"), "a"));
+        }
+        assert_eq!(buckets.failed(A, json!({"reason": "gate"}), Some(1.5)).1, 150);
+        assert_eq!(buckets.failed(A, json!({"reason": "gate"}), Some(9.0)).1, 200, "capped at doubling");
+        assert_eq!(buckets.failed(A, json!({"reason": "gate"}), Some(f64::NAN)).1, 200);
+        assert_eq!(buckets.failed(A, json!({"reason": "gate"}), Some(0.5)).1, 200, "no growth is no retry rule");
+    }
+
+    #[test]
+    fn a_repeated_json_message_is_no_cold_trigger() {
+        let mut buckets = Buckets::default();
+        for _ in 0..COLD_REPEATS {
+            buckets.observe(&line(A, r#"{"amount": 120}"#, "REVIEW"));
+        }
+        assert_eq!(buckets.due(&none(), &no_template, MIN), None);
+        for _ in 0..COLD_REPEATS {
+            buckets.observe(&line(A, "where is my parcel", "SHIPPING"));
+        }
+        assert_eq!(buckets.due(&none(), &no_template, MIN).map(|d| d.1), Some(Trigger::Cold));
+    }
+
+    #[test]
     fn a_failure_backs_off_until_the_trace_count_doubles_and_stops_after_max_tries() {
         let mut buckets = Buckets::default();
         for _ in 0..3 {
             buckets.observe(&line(A, "q", "a"));
         }
         assert!(buckets.due(&none(), &no_template, MIN).is_some());
-        assert_eq!(buckets.failed(A, json!({"reason": "gate"})), (1, 6));
+        assert_eq!(buckets.failed(A, json!({"reason": "gate"}), None), (1, 6));
         for seen in 4..6 {
             buckets.observe(&line(A, "q", "a"));
             assert_eq!(buckets.due(&none(), &no_template, MIN), None, "seen {seen} < 6");
@@ -977,7 +1023,7 @@ mod tests {
         buckets.observe(&line(A, "q", "a"));
         assert!(buckets.due(&none(), &no_template, MIN).is_some(), "6 traces: try again");
         for _ in 1..MAX_TRIES {
-            buckets.failed(A, json!({"reason": "gate"}));
+            buckets.failed(A, json!({"reason": "gate"}), None);
         }
         for _ in 0..100 {
             buckets.observe(&line(A, "q", "a"));

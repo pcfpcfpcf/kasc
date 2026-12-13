@@ -31,6 +31,7 @@ Dtypes: F32, F16, or I8 (+ scale). Everything is dequantised to f32 at load.
 | `scope` | optional: `route` (default, and every v0.1.0 file) or `global`. A `route` module only sees requests on its own route; a `global` module sees every request, on Stage 1 |
 | `mode` | optional: the mode the module is born in, `shadow` or `active` (default, and every v0.1.0 file). `<name>.state.json` overrides it (below) |
 | `critical_outputs` | optional list of answers whose miss is a critical error (e.g. `["P0_PAGE"]`): a shadow module that answers something else where the upstream replied one of these is never promoted |
+| `reply_format` | optional, `text` (default) or `label`: how an upstream reply's answer is read when kascd compares it with the module, in shadow, in critical misses and in canaries (below) |
 | `input_schema` | optional; how request fields, then prompt arguments, fill the columns after the embedding (below) |
 
 Other keys (`template`, `calibration`, `input_fields`, ...) are carried for tools and shown by `kascd inspect`; `/v1/modules` shows `template`.
@@ -97,7 +98,7 @@ schema     = canonical JSON of the response format (sorted keys, no spaces, UTF-
 route_key  = "sha256:" + hex(sha256(normalized + "\n" + schema))
 ```
 
-The response format is OpenAI `response_format` or Anthropic `output_format`. The Anthropic `system` (string or text blocks joined by `\n`) and OpenAI `system`/`developer` messages (joined by `\n`) are the system prompt. Python (`route_key` in the compiler) and Rust (`router::route_key`) must agree; `router::tests::route_key_matches_the_python_compiler` pins one value.
+The response format is OpenAI `response_format`, or Anthropic `output_config.format` (else `output_format`, the beta field). The Anthropic `system` (string or text blocks joined by `\n`) and OpenAI `system`/`developer` messages (joined by `\n`) are the system prompt. Python (`route_key` in the compiler) and Rust (`router::route_key`) must agree; `router::tests::route_key_matches_the_python_compiler` pins one value.
 
 A request's candidates are the modules of its mode on its route, plus the `global` ones. None: MISS `no module for this route`, before any embedding. Exactly one route module and no global: Stage 0, that module alone decides. Otherwise Stage 1 ranks the candidates by centroid cosine.
 
@@ -162,7 +163,21 @@ The background compiler compiles prompt routes only. A full compile whose synthe
 
 Archive moves `modules/<name>.kasc` to `archive/<name>.<utc>.kasc` and writes `archive/<name>.<utc>.receipt.json` (`name`, `archived_at`, `reason`, `artifact`, `evidence` = the sidecar body), removes the sidecar and unmounts the module in one registry swap.
 
-A candidate the background compiler did not mount leaves a negative receipt `archive/<name>.refused.<utc>.json`: `route_key`, `module`, `refused_at`, `trigger` (`cold` | `full`), `try`, `trace_count`, `reason`, `gates` (every Reality Gate result, when the worker got that far), `payload_sha256` and `retry` (when the route is next tried).
+A candidate the background compiler did not mount leaves a negative receipt `archive/<name>.refused.<utc>.json`. It holds:
+- always: `route_key`, `module`, `refused_at`, `trigger` (`cold` | `full`), `try`, `trace_count`, `reason`, `payload_sha256`, and `retry` (when the route is next tried);
+- `gates`: every Reality Gate result, when the worker got that far;
+- `attempt` (`template`, `synthesis`, `synthesis_spec`): what the worker tried, for a full or recompile path that reached a candidate;
+- when no answer threshold certified: `evidence` (`answered`, `errors` at the first threshold tested), and `retry_growth` when that error rate would certify on a certify split 1.25, 1.5 or 1.75 times larger.
+
+A refused route is next tried once its traces grow by `retry_growth`, or else double.
+
+## Reading a reply
+
+A module is compared with the upstream on the answer a reply gives, read under `kasc.abi.reply_format` (docs/V2_PROPOSAL.md 8.2). `src/reply.rs` and `scripts/kasc_reply.py` apply the same rule, and both test suites read `tests/fixtures/replies.json`.
+- `text`: the answer is the reply, trimmed.
+- `label`: the answer is one of the module's answers (its decision columns other than ABSTAIN). It is the trimmed reply, or the reply's last non-empty line, trimmed, when that is one of them. Any other reply, including an empty one, gives no answer and disagrees with every answer.
+- The compile worker writes `label` only when the synthesis spec declares it and 90% of the route's fit replies are already a bare label. The receipt then records `bare_label_share` and `read_from_last_line`. A dropped declaration is recorded as `reply_format_refused`.
+- Traces keep the raw reply, and a HIT returns the module's answer.
 
 ## Response headers
 

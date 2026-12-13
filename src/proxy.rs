@@ -557,14 +557,12 @@ async fn replay(state: Arc<AppState>, canary: Canary, uri: Uri, headers: HeaderM
     let reply = (!truncated).then(|| protocol::reply_text(canary.protocol, &text, event_stream)).flatten();
     match &reply {
         Some(reply) => {
-            let agreed = lifecycle::agrees(&canary.answer, reply);
-            if !agreed {
+            if !state.lifecycle.observe_canary(&canary.module, &canary.answer, reply) {
                 eprintln!(
                     "kascd: canary disagreed: {} answered {:?}, upstream {:?}",
                     canary.module, canary.answer, reply
                 );
             }
-            state.lifecycle.observe_canary(&canary.module, agreed);
         }
         None if truncated => eprintln!(
             "kascd: canary for {} gave no evidence: reply longer than {CANARY_REPLY_BYTES} bytes",

@@ -5,6 +5,10 @@ Newest first. Versions follow the `version` in Cargo.toml.
 ## Unreleased (branch `v2`)
 
 ### Added
+- Reply formats (docs/V2_PROPOSAL.md 8.2). `kasc.abi.reply_format` is `text` (the default, exact as before) or `label`. Under `label` a reply's answer is the reply, or its last line, when that is one of the module's answers. Shadow, critical misses, canaries and certification all compare answers (`src/reply.rs`, `scripts/kasc_reply.py`, one shared fixture).
+  - The synthesis LLM declares `label` in the spec, and the worker keeps it only if 90% of fit replies are already a bare label.
+  - `tests/e2e_reply.rs` drives it end to end.
+- Negative receipts record `attempt` (the template and spec tried), plus `evidence` and `retry_growth` when no threshold certified. A near-miss refusal retries once the route's traces grow by `retry_growth` instead of doubling.
 - Template routes (docs/V2_PROPOSAL.md 8.1): a module with `kasc.abi.prompt_template` serves every system prompt that is an instance of its template, under the route key `template:<hex>` kascd derives from it, and reads the prompt's number and enum arguments as input columns after the fields (`input_schema.arguments`). A request takes its prompt route when a module is mounted under it, else the most specific matching template route; one Aho–Corasick pass over the templates' anchors finds the candidates (`aho-corasick`, already built as a `regex` dependency). The compile worker asks the synthesis LLM for a template along with a decision table, checks it against the route's own prompt and certifies the module at that prompt's argument values. `tests/e2e_template.rs` drives it end to end.
 - `traces.jsonl`: `prompt_key`, `response_format` and `arguments`; `route_key` is the route the request took.
 - `kasc.receipt` of a template module: `source_route_key`, `source_arguments` and `certificate.deployments`; `template_refused` when the worker dropped a template.
@@ -25,6 +29,8 @@ Newest first. Versions follow the `version` in Cargo.toml.
 - `kasc_build.write_kasc(..., exact=True)` stores biases and scales as FP32 (kascd already reads FP32): FP16 moves a programmed threshold by up to 1 part in 2,000.
 
 ### Changed
+- kascd reads an Anthropic request's response format from `output_config.format`, the API's current field, and still from `output_format`.
+- A user message that is a JSON object never takes the cold path. Near-verbatim embeddings do not tell its numbers apart (U1: a cold module on a rule route was archived at 3/15 shadow agreement).
 - A module whose Stage 2 gate and first layer read no embedding column (a decision table) answers on the fast lane without the request being embedded; it gets zeros in their place. kascd reads this off the weights at load time, so no format change. Refund HITs in `tests/e2e_compile.rs` went from 15–16 ms to 20–21 µs (medians; docs/LOG.md). Stage 1 still embeds every request, because it ranks candidates by the embedding.
 - The background compiler's synthesis LLM writes a decision table instead of a WSP script (experiment G3). The spec is `{"template": "embed_head" | "table", "label_map", "critical_outputs", "text_field", "table"}`; `output_columns`, `input_schema` and `wsp_script` are gone. A `table` module is compiled by `scripts/kasc_table.py`, checked against the table on both sides of every threshold, and stored with FP32 scales and biases (`kasc.abi.storage` `int8_fp32`); it has no Stage 2 gate, and its receipt holds the table. A table that cannot be served exactly falls back to `embed_head`. kascd no longer writes `exact_wsp` or `hybrid` modules, and still loads them.
 - The compile worker scores candidates in float32, as kascd computes.
