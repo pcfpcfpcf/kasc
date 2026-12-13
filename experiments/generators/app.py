@@ -9,7 +9,8 @@ messages:
 - `injection_guard`: public prompt-injection and jailbreak sets, each text INJECTION or SAFE;
 - `rewrite`: a MASSIVE utterance rewritten as one polite sentence, open-ended.
 
-    requests = make()   # [Request], in the order the application sends them
+    requests = make()          # [Request], in the order the application sends them
+    requests = make(routes)    # only these routes' requests, in the same order (experiment U2)
 
 `truth` is the reply a correct answer gives: the rule's for the policies, the dataset's label for
 the router and the guard, None for `rewrite`. The order is a seeded random permutation of every
@@ -127,7 +128,7 @@ def guard_requests():
             for k, i in enumerate(order)]
 
 
-def make():
+def make(routes=None):
     router, rewrite = massive_requests()
     by_route = (policy_requests("support_priority", SIZES["support_priority"])
                 + policy_requests("card_fraud", SIZES["card_fraud"])
@@ -136,4 +137,5 @@ def make():
     rng = rng_for("order")
     order = rng.permutation(len(by_route))
     streamed = rng.random(len(by_route)) < STREAM_SHARE
-    return [Request(**{**by_route[i].__dict__, "stream": bool(s)}) for i, s in zip(order, streamed)]
+    sequence = [Request(**{**by_route[i].__dict__, "stream": bool(s)}) for i, s in zip(order, streamed)]
+    return sequence if routes is None else [r for r in sequence if r.route in routes]

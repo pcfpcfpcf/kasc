@@ -1,17 +1,18 @@
-"""U1: kascd at its defaults, live in front of Claude Opus 5.5 (docs/V2_PROPOSAL.md 7.4, U1).
+"""U1 and U2: kascd at its defaults, live in front of Claude Opus 5.5 (docs/V2_PROPOSAL.md 7.4).
+U1 sends the whole application; U2 sends U1's rule routes again, after 8.2.
 
-    python -m experiments.u1_live --run          # the live run; spends, capped by the meter at LIVE_CAP_USD
-    python -m experiments.u1_live --reference    # Claude's reference replies (Message Batches, REFERENCE_CAP_USD)
-    python -m experiments.u1_live --throughput   # HIT throughput with ApacheBench; bills nothing
-    python -m experiments.u1_live                # scores; writes experiments/results/u1_live.json
-    python -m experiments.u1_live --markdown     # the research log's tables, from that file
-    python -m experiments.u1_live --run --dry    # the run against experiments/fake_upstream.py; bills nothing
+    python -m experiments.u1_live [--experiment u2] --run   # the live run; spends, capped by the meter
+    python -m experiments.u1_live [--experiment u2] --reference   # Claude's references (Message Batches, capped)
+    python -m experiments.u1_live --throughput              # U1: HIT throughput with ApacheBench; bills nothing
+    python -m experiments.u1_live [--experiment u2]         # scores; writes experiments/results/<name>_live.json
+    python -m experiments.u1_live [--experiment u2] --markdown   # the research log's tables, from that file
+    python -m experiments.u1_live [--experiment u2] --run --dry  # against experiments/fake_upstream.py; bills nothing
 
 The run starts the meter (experiments/meter.py) and a fresh kascd (release build, its own state
-directory under experiments/.cache/u1/), sends the application's requests (generators/app.py)
+directory under experiments/.cache/<name>/), sends the application's requests (generators/app.py)
 through the official SDK, then stops both. The evidence goes to experiments/results/: one line per
-request (u1_requests.jsonl), one per upstream call (u1_meter.jsonl) and kascd's end state
-(u1_kascd.json). A dry run keeps its files in its own directory and writes nothing to results/.
+request (<name>_requests.jsonl), one per upstream call (<name>_meter.jsonl) and kascd's end state
+(<name>_kascd.json). A dry run keeps its files in its own directory and writes nothing to results/.
 
 On macOS the run holds an idle-sleep assertion (`caffeinate -i`) for as long as it lives: a sleeping
 host stops the run's clock and the upstream's, but not the wall clock. Each request records both
@@ -23,6 +24,7 @@ and lost connections) so that every failed attempt is recorded; the SDK's own re
 
 import argparse
 import collections
+import hashlib
 import itertools
 import json
 import os
@@ -36,6 +38,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -52,8 +55,6 @@ CLIENT_RETRIES = 4
 CLIENT_TIMEOUT_S = 120
 RETRY_STATUSES = {408, 409, 429, 500, 502, 503, 504, 529}
 BACKOFF_S = 2.0
-LIVE_CAP_USD = 19.0
-REFERENCE_CAP_USD = 6.0
 SELF_SAMPLE = 200
 REFERENCE_CHUNK = 2000
 PROGRESS_EVERY = 250
@@ -70,6 +71,10 @@ MIN_HITS_H1 = 100
 SERVED_H2 = 0.80
 SPEND_RATIO_H5 = 0.50
 HIT_MS_H6 = {"rule": 5.0, "text": 60.0}
+# U2's thresholds (docs/V2_PROPOSAL.md 7.4, U2).
+FIRST_HIT_BEFORE_U2 = 1000
+SPEND_RATIO_U2 = 0.10
+CERTIFICATE_REFUSAL = "no answer threshold certifies"
 THROUGHPUT_REQUESTS = 10_000
 THROUGHPUT_CONCURRENCY = (1, 16, 64)
 CLOSED_UPSTREAM = "http://127.0.0.1:9"
@@ -82,10 +87,35 @@ SLEPT_MS = 1000
 REQUEST_LINE = re.compile(r"kascd: (HIT|MISS|ABSTAIN) ")
 
 KASCD = REPO / "target" / "release" / "kascd"
-RUNS = CACHE / "u1"
-FILES = {"requests": RESULTS / "u1_requests.jsonl", "meter": RESULTS / "u1_meter.jsonl",
-         "kascd": RESULTS / "u1_kascd.json", "references": RESULTS / "u1_references.json",
-         "throughput": RESULTS / "u1_throughput.json"}
+
+
+@dataclass(frozen=True)
+class Experiment:
+    """A live experiment on this harness: the application's routes it sends, its caps, and how many
+    HITs per route Claude answers again (None: every one)."""
+
+    name: str
+    routes: tuple
+    live_cap_usd: float
+    reference_cap_usd: float
+    checked_hits_per_route: int | None
+
+    def file(self, kind):
+        return RESULTS / f"{self.name}_{kind}.{'jsonl' if kind in ('requests', 'meter') else 'json'}"
+
+    @property
+    def runs(self):
+        return CACHE / self.name
+
+    @property
+    def label_routes(self):
+        return tuple(r for r in self.routes if r in LABEL_ROUTES)
+
+
+EXPERIMENTS = {
+    "u1": Experiment("u1", tuple(app.SIZES), live_cap_usd=19.0, reference_cap_usd=6.0, checked_hits_per_route=None),
+    "u2": Experiment("u2", RULE_ROUTES, live_cap_usd=6.0, reference_cap_usd=3.0, checked_hits_per_route=600),
+}
 
 
 def log(message):
@@ -268,15 +298,15 @@ def end_state(home, listen, out_path):
     return state
 
 
-def run(dry):
+def run(experiment, dry):
     environment = report.environment(None)
     if environment["git_dirty"] and not dry:
         raise SystemExit("the tree has uncommitted changes; a run records its commit, so commit first")
     cargo_build()
-    run_dir = RUNS / f"{'dry' if dry else 'run'}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+    run_dir = experiment.runs / f"{'dry' if dry else 'run'}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
     home = run_dir / "home"
     home.mkdir(parents=True)
-    requests = app.make()
+    requests = app.make(experiment.routes)
     fake = None
     if dry:
         answers = {(r.system, r.user): r.truth or f"Could you please {r.user}?" for r in requests}
@@ -285,7 +315,7 @@ def run(dry):
     else:
         upstream, key = "https://api.anthropic.com", batches.api_key()
     awake = hold_awake()
-    meter = Meter(LIVE_CAP_USD, run_dir / "meter.jsonl", upstream)
+    meter = Meter(experiment.live_cap_usd, run_dir / "meter.jsonl", upstream)
     ports = meter.start({"upstream": 0, "compiler": 0})
     listen = f"127.0.0.1:{free_port()}"
     (home / "config.toml").write_text(
@@ -299,7 +329,8 @@ def run(dry):
         errors = sum(1 for r in records if r.get("error"))
         log(f"{n}/{len(requests)} sent: {dict(counts)}, {errors} failed; meter ${meter.spent():.2f}")
 
-    log(f"{run_dir.name}: {len(requests)} requests; kascd on {listen}, meter cap ${LIVE_CAP_USD:.2f}")
+    log(f"{experiment.name} {run_dir.name}: {len(requests)} requests; kascd on {listen}, "
+        f"meter cap ${experiment.live_cap_usd:.2f}")
     kascd = start_kascd(home, f"http://127.0.0.1:{ports['upstream']}", listen, env, run_dir / "kascd.out")
     started = time.time()
     try:
@@ -316,14 +347,15 @@ def run(dry):
                 awake.terminate()
     state |= {"exit_code": exit_code, "run_dir": str(run_dir.relative_to(REPO)), "environment": environment,
               "started": started, "finished": time.time(), "load": loads, "meter_refused": meter.refused,
-              "meter_spent_usd": meter.spent(), "config": {"model": MODEL, "max_tokens": MAX_TOKENS,
-                                                           "workers": WORKERS, "live_cap_usd": LIVE_CAP_USD}}
+              "meter_spent_usd": meter.spent(),
+              "config": {"experiment": experiment.name, "routes": list(experiment.routes), "model": MODEL,
+                         "max_tokens": MAX_TOKENS, "workers": WORKERS, "live_cap_usd": experiment.live_cap_usd}}
     write_jsonl(run_dir / "requests.jsonl", records)
     (run_dir / "kascd.json").write_text(json.dumps(state) + "\n")
     if not dry:
-        write_jsonl(FILES["requests"], records)
-        shutil.copyfile(run_dir / "meter.jsonl", FILES["meter"])
-        FILES["kascd"].write_text(json.dumps(state) + "\n")
+        write_jsonl(experiment.file("requests"), records)
+        shutil.copyfile(run_dir / "meter.jsonl", experiment.file("meter"))
+        experiment.file("kascd").write_text(json.dumps(state) + "\n")
     log(f"done: {len(records)} requests in {(time.time() - started) / 60:.1f} min; meter ${meter.spent():.2f}; "
         f"kascd exited {exit_code}; files in {run_dir}")
     return run_dir
@@ -347,12 +379,19 @@ def read_jsonl(path):
 # --- References ----------------------------------------------------------------------------------
 
 
-def reference_ids(records):
-    """Every HIT, and SELF_SAMPLE random MISS requests per label route that got a reply."""
-    hits = [r["id"] for r in records if r.get("status") == "HIT" and not r.get("error")]
+def reference_ids(records, experiment):
+    """The HITs to check (every one, or a uniform random `checked_hits_per_route` per route), and
+    SELF_SAMPLE random MISS requests per label route that got a reply."""
     rng = random.Random(f"{app.SALT}:reference")
+    hits = [r["id"] for r in records if r.get("status") == "HIT" and not r.get("error")]
+    if experiment.checked_hits_per_route is not None:
+        chosen = []
+        for route in experiment.routes:
+            route_hits = sorted(i for i in hits if i.startswith(f"{route}-"))
+            chosen += rng.sample(route_hits, min(experiment.checked_hits_per_route, len(route_hits)))
+        hits = chosen
     sample = []
-    for route in LABEL_ROUTES:
+    for route in experiment.label_routes:
         misses = sorted(r["id"] for r in records
                         if r["route"] == route and r.get("status") == "MISS" and not r.get("error"))
         sample += rng.sample(misses, min(SELF_SAMPLE, len(misses)))
@@ -365,14 +404,14 @@ def live_request(pair):
     return {"max_tokens": MAX_TOKENS, "system": system, "messages": [{"role": "user", "content": user}]}
 
 
-def references():
-    records = read_jsonl(FILES["requests"])
+def references(experiment):
+    records = read_jsonl(experiment.file("requests"))
     by_id = {r.id: r for r in app.make()}
-    hits, sample = reference_ids(records)
+    hits, sample = reference_ids(records, experiment)
     prompts = {i: (by_id[i].system, by_id[i].user) for i in hits + sample}
     log(f"references: {len(hits)} HITs and {len(sample)} MISS samples")
-    path = FILES["references"]
-    return batches.send(prompts, path, REFERENCE_CAP_USD, lambda: batches.spent_in([path]), log,
+    path = experiment.file("references")
+    return batches.send(prompts, path, experiment.reference_cap_usd, lambda: batches.spent_in([path]), log,
                         request=live_request, chunk=REFERENCE_CHUNK)
 
 
@@ -494,15 +533,16 @@ def failures(records, calls):
                                                  if r["stream"] and not r.get("error")))}
 
 
-def score():
-    records, calls = read_jsonl(FILES["requests"]), read_jsonl(FILES["meter"])
-    state = json.loads(FILES["kascd"].read_text())
-    refs = batches.load_replies(FILES["references"])["replies"] if FILES["references"].exists() else {}
-    requests = {r.id: r for r in app.make()}
+def score(experiment):
+    records, calls = read_jsonl(experiment.file("requests")), read_jsonl(experiment.file("meter"))
+    state = json.loads(experiment.file("kascd").read_text())
+    reference_file = experiment.file("references")
+    refs = batches.load_replies(reference_file)["replies"] if reference_file.exists() else {}
+    requests = {r.id: r for r in app.make(experiment.routes)}
     truth = {i: r.truth for i, r in requests.items()}
     calls = classify_calls(calls, records)
     routes = {}
-    for route in app.SIZES:
+    for route in experiment.routes:
         rows = [r for r in records if r["route"] == route]
         routes[route] = slice_scores(rows, truth if route != OPEN_ROUTE else None, refs)
         if route == "refund_request":
@@ -511,26 +551,62 @@ def score():
     final_ids = {r["id"] for r in final_part(records)}
     result = {
         "environment": state["environment"], "config": state["config"], "routes": routes,
+        "compiles": compiles(state, requests.values()),
         "spend": {"run": spend(records, calls, refs), "final": spend(records, calls, refs, final_ids),
                   "by_kind": {k: sum(c.get("usd", 0.0) for c in calls if c["kind"] == k)
                               for k in ("app", "canary", "compiler")},
-                  "references_usd": batches.spent_in([FILES["references"]]) if FILES["references"].exists() else 0.0},
+                  "references_usd": batches.spent_in([reference_file]) if reference_file.exists() else 0.0},
         "failures": failures(records, calls),
         "kascd": {"stats": state["stats"], "modules": state["modules"], "exit_code": state["exit_code"],
                   "files": sorted(state["files"]), "log": state["log"][-200:]},
         "run": {"minutes": (state["finished"] - state["started"]) / 60, "sent": len(records),
                 "slept": sum(1 for r in records if r["wall_ms"] - r["client_ms"] > SLEPT_MS),
-                "planned": sum(app.SIZES.values()), "meter_refused": state["meter_refused"],
+                "planned": len(requests), "meter_refused": state["meter_refused"],
                 "load": [row[1] for row in state["load"]]},
     }
-    result["hypotheses"] = hypotheses(result)
-    if FILES["throughput"].exists():
-        result["throughput"] = json.loads(FILES["throughput"].read_text())
-    path = report.write("u1_live", result)
+    result["hypotheses"] = HYPOTHESES[experiment.name](result)
+    if experiment.file("throughput").exists():
+        result["throughput"] = json.loads(experiment.file("throughput").read_text())
+    path = report.write(f"{experiment.name}_live", result)
     log(f"wrote {path}")
 
 
-def hypotheses(result):
+def prompt_key(system):
+    """kascd's route key of a prompt without a response format and without timestamps or UUIDs
+    (pinned by `router::tests::route_key_matches_the_python_compiler`)."""
+    return "sha256:" + hashlib.sha256(f"{' '.join(system.split())}\n".encode()).hexdigest()
+
+
+def compiles(state, requests):
+    """Every compile kascd recorded, by application route: modules mounted, archived and refused,
+    with what their receipts say about the reply format and the certificate."""
+    route_of = {prompt_key(r.system): r.route for r in requests}
+    by_route = collections.defaultdict(list)
+    for name, content in sorted(state["files"].items()):
+        if name.endswith(".kasc"):
+            abi, receipt = content["kasc.abi"] or {}, content["kasc.receipt"] or {}
+            key = receipt.get("source_route_key") or abi.get("route_key")
+            certificate = receipt.get("certificate") or {}
+            event = {"file": name, "outcome": "mounted" if name.startswith("modules/") else "archived",
+                     "regime": receipt.get("regime"), "template": receipt.get("template"),
+                     "route_traces_seen": receipt.get("route_traces_seen"), "reply_format": abi.get("reply_format"),
+                     "bare_label_share": receipt.get("bare_label_share"),
+                     "read_from_last_line": receipt.get("read_from_last_line"),
+                     "reply_format_refused": receipt.get("reply_format_refused"),
+                     "certificate": {k: certificate.get(k) for k in ("answered", "errors", "bound", "coverage")}}
+        elif ".refused." in name:
+            key = content.get("route_key")
+            event = {"file": name, "outcome": "refused", "trigger": content.get("trigger"),
+                     "trace_count": content.get("trace_count"), "reason": content.get("reason"),
+                     "attempt_template": (content.get("attempt") or {}).get("template"),
+                     "evidence": content.get("evidence"), "retry_growth": content.get("retry_growth")}
+        else:
+            continue
+        by_route[route_of.get(key, key)].append(event)
+    return dict(by_route)
+
+
+def hypotheses_u1(result):
     routes = result["routes"]
     tested = {r: s for r, s in routes.items() if r in LABEL_ROUTES and s["hit_disagreement"]["n"] >= MIN_HITS_H1}
     served = {r: routes[r]["served_final"]["rate"] for r in ("support_priority", "card_fraud")}
@@ -552,6 +628,32 @@ def hypotheses(result):
     }
 
 
+def hypotheses_u2(result):
+    routes, compiled = result["routes"], result["compiles"]
+    tested = {r: s for r, s in routes.items() if s["hit_disagreement"]["n"] >= MIN_HITS_H1}
+    served = {r: routes[r]["served_final"]["rate"] for r in ("support_priority", "card_fraud")}
+    served |= {f"refund_request/{t}": s["served_final"]["rate"] for t, s in routes["refund_request"]["tenants"].items()}
+    first_hits = {r: routes[r]["first_hit"] for r in RULE_ROUTES}
+    certificate_refusals = {r: sum(e["outcome"] == "refused" and (e["reason"] or "").startswith(CERTIFICATE_REFUSAL)
+                                   for e in compiled.get(r, [])) for r in RULE_ROUTES}
+    formats = {r: [e["reply_format"] for e in compiled.get(r, []) if e["outcome"] == "mounted"] for r in RULE_ROUTES}
+    ratio = result["spend"]["final"]["ratio"]
+    return {
+        "H1": {"holds": all(s["excess"] is not None and s["excess"] <= EPSILON for s in tested.values()) if tested else None,
+               "routes": {r: s["excess"] for r, s in tested.items()}},
+        "H2": {"holds": all(f is not None and f < FIRST_HIT_BEFORE_U2 for f in first_hits.values())
+               and not any(certificate_refusals.values()),
+               "first_hit": first_hits, "certificate_refusals": certificate_refusals},
+        "H3": {"holds": all(v is not None and v >= SERVED_H2 for v in served.values()), "served_final": served},
+        "H4": {"holds": not result["failures"]["unexplained"], "unexplained": len(result["failures"]["unexplained"])},
+        "H5": {"holds": all(fs == ["label"] for fs in formats.values()), "mounted_reply_formats": formats},
+        "H6": {"holds": ratio is not None and ratio <= SPEND_RATIO_U2, "ratio": ratio},
+    }
+
+
+HYPOTHESES = {"u1": hypotheses_u1, "u2": hypotheses_u2}
+
+
 # --- Throughput ----------------------------------------------------------------------------------
 
 
@@ -565,11 +667,11 @@ def ab(url, body_path, concurrency):
             "p50_ms": field(r"\n\s+50%\s+(\d+)"), "p99_ms": field(r"\n\s+99%\s+(\d+)")}
 
 
-def throughput():
-    state = json.loads(FILES["kascd"].read_text())
-    records = read_jsonl(FILES["requests"])
+def throughput(experiment):
+    state = json.loads(experiment.file("kascd").read_text())
+    records = read_jsonl(experiment.file("requests"))
     requests = {r.id: r for r in app.make()}
-    work = RUNS / f"throughput-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+    work = experiment.runs / f"throughput-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
     shutil.copytree(REPO / state["run_dir"] / "home", work / "home",
                     ignore=shutil.ignore_patterns("traces.jsonl*", "kascd.log*"))
     listen = f"127.0.0.1:{free_port()}"
@@ -598,8 +700,8 @@ def throughput():
         result["load"] = os.getloadavg()
     finally:
         stop_kascd(kascd)
-    FILES["throughput"].write_text(json.dumps(result) + "\n")
-    log(f"wrote {FILES['throughput']}")
+    experiment.file("throughput").write_text(json.dumps(result) + "\n")
+    log(f"wrote {experiment.file('throughput')}")
 
 
 # --- Markdown ------------------------------------------------------------------------------------
@@ -615,8 +717,8 @@ def ci(r):
     return f"{pct(r['rate'])} [{pct(r['ci'][0])}, {pct(r['ci'][1])}] ({r['k']}/{r['n']})"
 
 
-def markdown():
-    result = json.loads((RESULTS / "u1_live.json").read_text())
+def markdown(experiment):
+    result = json.loads((RESULTS / f"{experiment.name}_live.json").read_text())
     env = result["environment"]
     print(f"Commit `{env['git_commit'][:7]}`{' (dirty)' if env['git_dirty'] else ''}; {result['run']['sent']} of "
           f"{result['run']['planned']} requests in {result['run']['minutes']:.0f} min; load average "
@@ -650,7 +752,23 @@ def markdown():
         print(f"| {part} | ${s['with_kascd_total']:.2f} ({', '.join(f'{k} ${v:.2f}' for k, v in s['with_kascd'].items())}) "
               f"| ${s['counterfactual']:.2f} | {pct(s['ratio'], 0)} |")
     print(f"\nReferences cost ${sp['references_usd']:.2f}.\n")
-    print("| Hypothesis | Holds | Detail |")
+    print("| Route | Compile | Outcome | Traces | Reply format | Certificate or reason |")
+    print("|---|---|---|---:|---|---|")
+    for route, events in result.get("compiles", {}).items():
+        for e in events:
+            if e["outcome"] == "refused":
+                detail = f"{e['reason']}" + (f"; retry ×{e['retry_growth']}" if e.get("retry_growth") else "")
+                print(f"| {route} | {e['trigger']} ({e.get('attempt_template') or '–'}) | refused | {e['trace_count']} "
+                      f"| – | {detail} |")
+            else:
+                c = e["certificate"]
+                cert = "–" if c.get("answered") is None else f"{c['errors']} of {c['answered']}, bound {pct(c['bound'], 2)}"
+                fmt = e["reply_format"] or "text"
+                if e.get("read_from_last_line"):
+                    fmt += f" ({e['read_from_last_line']} read from the last line)"
+                print(f"| {route} | {e['regime']} ({e['template']}) | {e['outcome']} | {e['route_traces_seen']} "
+                      f"| {fmt} | {cert} |")
+    print("\n| Hypothesis | Holds | Detail |")
     print("|---|---|---|")
     for name, h in result["hypotheses"].items():
         detail = {k: v for k, v in h.items() if k != "holds"}
@@ -673,19 +791,21 @@ def main():
     group.add_argument("--throughput", action="store_true")
     group.add_argument("--markdown", action="store_true")
     parser.add_argument("--dry", action="store_true", help="with --run: against a fake upstream, billing nothing")
+    parser.add_argument("--experiment", choices=sorted(EXPERIMENTS), default="u1")
     args = parser.parse_args()
+    experiment = EXPERIMENTS[args.experiment]
     if args.dry and not args.run:
         parser.error("--dry goes with --run")
     if args.run:
-        run(args.dry)
+        run(experiment, args.dry)
     elif args.reference:
-        raise SystemExit(0 if references() else 1)
+        raise SystemExit(0 if references(experiment) else 1)
     elif args.throughput:
-        throughput()
+        throughput(experiment)
     elif args.markdown:
-        markdown()
+        markdown(experiment)
     else:
-        score()
+        score(experiment)
 
 
 if __name__ == "__main__":
