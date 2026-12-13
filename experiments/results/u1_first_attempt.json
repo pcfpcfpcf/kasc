@@ -1,0 +1,2811 @@
+{
+"route": "support_priority",
+"system": "You set the priority of support tickets. The user message is JSON with plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users and sla_breach_minutes. P0: a full outage, or an ENTERPRISE customer more than 30 minutes past their SLA. Otherwise P1: a partial outage affecting 100 or more users, or a PRO customer more than 60 minutes past their SLA. Otherwise P2 for ENTERPRISE customers and P3 for everyone else. Reply with exactly one label and nothing else.",
+"samples": [
+{
+"timestamp": "2026-12-13T14:31:42.979Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 8042, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:42.985Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 319, \"sla_breach_minutes\": 62}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:31:44.538Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1756, \"sla_breach_minutes\": 24}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:44.783Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:45.493Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 4373, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:47.694Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 8, \"sla_breach_minutes\": 62}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:48.750Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:48.448Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 12}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:48.768Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:49.598Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 142, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:49.965Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:50.772Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 7, \"sla_breach_minutes\": 9}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:31:52.264Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 121, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:52.244Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:52.506Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 50, \"sla_breach_minutes\": 12}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:31:54.563Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 6}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:31:54.740Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2899, \"sla_breach_minutes\": 55}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:55.166Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 5, \"sla_breach_minutes\": 7}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:31:55.287Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 693, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:56.249Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:56.886Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 36}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:31:58.694Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 3}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:31:59.788Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:31:59.908Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1012, \"sla_breach_minutes\": 87}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:31:59.912Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 8993, \"sla_breach_minutes\": 101}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:00.368Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2573, \"sla_breach_minutes\": 4}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:02.340Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 517, \"sla_breach_minutes\": 174}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:02.467Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 127, \"sla_breach_minutes\": 3}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:03.031Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 382, \"sla_breach_minutes\": 53}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:03.408Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 5, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:05.232Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 4618, \"sla_breach_minutes\": 6}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:04.659Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 13, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:05.884Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 336, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:07.232Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1391, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:06.015Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 275, \"sla_breach_minutes\": 0}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:09.241Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1109, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:09.462Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:10.203Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 4774, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:11.874Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 11, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:12.037Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 122, \"sla_breach_minutes\": 24}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:13.161Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 34}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:13.637Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 128, \"sla_breach_minutes\": 12}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:14.133Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 139, \"sla_breach_minutes\": 21}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:15.967Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:16.922Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 22, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:17.056Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 169, \"sla_breach_minutes\": 39}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:17.533Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 73, \"sla_breach_minutes\": 21}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:17.776Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 982, \"sla_breach_minutes\": 53}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:17.951Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 2620, \"sla_breach_minutes\": 27}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:18.499Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 18}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:19.986Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 21, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:23.591Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:24.662Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:25.467Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 42, \"sla_breach_minutes\": 213}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:25.557Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:25.901Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 5, \"sla_breach_minutes\": 6}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:27.295Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:27.915Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 7, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:28.804Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:28.875Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 12}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:29.751Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 1517, \"sla_breach_minutes\": 60}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:30.063Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:30.664Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:30.498Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 623, \"sla_breach_minutes\": 93}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:30.362Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 54, \"sla_breach_minutes\": 126}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:31.218Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 35, \"sla_breach_minutes\": 0}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:31.850Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 13, \"sla_breach_minutes\": 66}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:32.208Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:35.076Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:37.070Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 159, \"sla_breach_minutes\": 0}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:36.938Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 18}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:37.638Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 263, \"sla_breach_minutes\": 4}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:38.301Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2798, \"sla_breach_minutes\": 2}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:38.154Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 267, \"sla_breach_minutes\": 11}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:38.286Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2140, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:38.800Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 10, \"sla_breach_minutes\": 11}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:39.223Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2130, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:39.019Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 3625, \"sla_breach_minutes\": 11}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:39.746Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 1, \"sla_breach_minutes\": 61}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:41.219Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:42.524Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 33, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:43.635Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 816, \"sla_breach_minutes\": 172}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:44.341Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 272, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:44.933Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:44.615Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 31}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:47.477Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 25, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:48.192Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1355, \"sla_breach_minutes\": 73}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:49.164Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:49.093Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 69, \"sla_breach_minutes\": 57}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:49.757Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 33, \"sla_breach_minutes\": 24}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:50.688Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 81, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:51.233Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 1, \"sla_breach_minutes\": 94}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:52.780Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 353, \"sla_breach_minutes\": 5}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:52.602Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 4149, \"sla_breach_minutes\": 28}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:52.934Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2844, \"sla_breach_minutes\": 60}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:53.237Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 7088, \"sla_breach_minutes\": 4}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:53.212Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 225, \"sla_breach_minutes\": 5}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:32:53.791Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 10, \"sla_breach_minutes\": 56}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:53.606Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 4, \"sla_breach_minutes\": 31}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:53.904Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 1241, \"sla_breach_minutes\": 6}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:54.986Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 3895, \"sla_breach_minutes\": 86}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:32:55.196Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1130, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:55.311Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 17, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:55.682Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 7840, \"sla_breach_minutes\": 122}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:57.200Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 6, \"sla_breach_minutes\": 44}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:57.950Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 27, \"sla_breach_minutes\": 14}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:32:57.612Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 186, \"sla_breach_minutes\": 184}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:57.557Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 16, \"sla_breach_minutes\": 62}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:32:58.181Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:00.252Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 304, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:01.167Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 1579, \"sla_breach_minutes\": 8}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:01.511Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 8, \"sla_breach_minutes\": 28}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:33:00.970Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 6329, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:02.421Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 9, \"sla_breach_minutes\": 21}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:02.937Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 901, \"sla_breach_minutes\": 17}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:03.648Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 12, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:03.860Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 405, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:04.254Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:06.382Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:06.338Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:06.676Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 81, \"sla_breach_minutes\": 144}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:07.934Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2495, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:09.097Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 8, \"sla_breach_minutes\": 60}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:09.154Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:09.595Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 67}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:08.251Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 175, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:09.571Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 33, \"sla_breach_minutes\": 20}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:12.114Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 13, \"sla_breach_minutes\": 120}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:14.196Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 46}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:17.373Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 2, \"sla_breach_minutes\": 60}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:17.457Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 180, \"sla_breach_minutes\": 46}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:17.955Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 39}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:19.359Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2612, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:21.156Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:21.766Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:21.783Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 220}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:23.345Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 5279, \"sla_breach_minutes\": 10}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:23.228Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:24.224Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 7, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:24.264Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 34, \"sla_breach_minutes\": 147}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:25.177Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 19, \"sla_breach_minutes\": 171}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:25.778Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 1, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:25.802Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2476, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:26.294Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 100, \"sla_breach_minutes\": 89}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:26.794Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 60}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:27.124Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:26.888Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 80}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:27.967Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 4575, \"sla_breach_minutes\": 19}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:27.846Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 60}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:29.301Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 6, \"sla_breach_minutes\": 20}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:30.088Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 739, \"sla_breach_minutes\": 212}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:30.735Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 1936, \"sla_breach_minutes\": 232}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:31.948Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 17, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:32.440Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:32.365Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 3280, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:34.576Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 31}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:34.401Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 189}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:34.736Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 65, \"sla_breach_minutes\": 98}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:35.030Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 21, \"sla_breach_minutes\": 8}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:34.663Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 49}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:35.222Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 293, \"sla_breach_minutes\": 86}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:35.077Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:35.290Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 221, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:36.138Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:36.072Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 35, \"sla_breach_minutes\": 61}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:36.602Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 6197, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:37.295Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:37.370Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 41, \"sla_breach_minutes\": 5}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:38.194Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 527, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:38.430Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 9992, \"sla_breach_minutes\": 10}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:41.005Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 16, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:40.546Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 63, \"sla_breach_minutes\": 6}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:41.719Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 96, \"sla_breach_minutes\": 27}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:42.069Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 46, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:42.350Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 4871, \"sla_breach_minutes\": 1}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:43.010Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 79, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:42.909Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 229}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:42.660Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 25}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:43.704Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:43.502Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:44.169Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 17, \"sla_breach_minutes\": 22}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:43.801Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 18, \"sla_breach_minutes\": 175}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:45.529Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 7522, \"sla_breach_minutes\": 1}",
+"reply": "Not a full outage and not ENTERPRISE, so not P0. A partial outage affecting 7522 users is at least 100, so P1.\n\nP1"
+},
+{
+"timestamp": "2026-12-13T14:33:47.332Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 102, \"sla_breach_minutes\": 23}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:48.521Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 5, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:47.968Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 162, \"sla_breach_minutes\": 0}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:48.327Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 5, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:48.525Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:49.158Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 206, \"sla_breach_minutes\": 37}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:33:50.443Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 7675, \"sla_breach_minutes\": 6}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:50.979Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:51.122Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 14, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:33:52.175Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 61}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:53.888Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 31}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:54.653Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 16, \"sla_breach_minutes\": 173}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:54.567Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:54.532Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 65, \"sla_breach_minutes\": 14}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:33:55.196Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 18, \"sla_breach_minutes\": 62}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:56.473Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 59, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:56.574Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 101, \"sla_breach_minutes\": 67}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:33:57.754Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 142, \"sla_breach_minutes\": 4}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:33:58.512Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 1, \"sla_breach_minutes\": 47}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:58.378Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 42, \"sla_breach_minutes\": 70}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:33:59.455Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:01.585Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 8840, \"sla_breach_minutes\": 47}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:02.044Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 264, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:03.210Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:03.349Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 171, \"sla_breach_minutes\": 6}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:04.304Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 10, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:05.190Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 905, \"sla_breach_minutes\": 58}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:06.312Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 99, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:06.776Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 12, \"sla_breach_minutes\": 8}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:06.250Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 5791, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:06.890Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1611, \"sla_breach_minutes\": 103}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:07.794Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 10, \"sla_breach_minutes\": 31}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:08.474Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 3868, \"sla_breach_minutes\": 3}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:09.429Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 15, \"sla_breach_minutes\": 69}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:09.166Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 1, \"sla_breach_minutes\": 30}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:10.512Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1010, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:13.804Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 2329, \"sla_breach_minutes\": 29}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:13.749Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 49}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:14.036Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 446, \"sla_breach_minutes\": 58}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:14.605Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 6125, \"sla_breach_minutes\": 44}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:16.106Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 99}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:15.981Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 77}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:19.232Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 4040, \"sla_breach_minutes\": 15}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:18.821Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 99, \"sla_breach_minutes\": 146}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:19.110Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2103, \"sla_breach_minutes\": 48}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:19.921Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 19, \"sla_breach_minutes\": 6}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:20.639Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:21.042Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 260, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:21.730Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 102, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:22.835Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 491, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:22.801Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 196}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:22.255Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 705, \"sla_breach_minutes\": 11}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:23.433Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 103}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:24.988Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 556, \"sla_breach_minutes\": 42}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:25.703Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:25.917Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 238, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:26.815Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 32, \"sla_breach_minutes\": 88}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:26.423Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 5, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:27.402Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 297, \"sla_breach_minutes\": 12}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:27.601Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 11}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:28.774Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 366, \"sla_breach_minutes\": 88}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:29.534Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1792, \"sla_breach_minutes\": 11}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:29.534Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1504, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:29.534Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 98, \"sla_breach_minutes\": 0}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:34.338Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 101, \"sla_breach_minutes\": 100}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:34.701Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:35.885Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 7, \"sla_breach_minutes\": 22}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:37.443Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 4255, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:38.389Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 3, \"sla_breach_minutes\": 30}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:39.531Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 150, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:40.375Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 279, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:42.053Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 59, \"sla_breach_minutes\": 18}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:41.322Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 297, \"sla_breach_minutes\": 5}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:42.589Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 133, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:45.430Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:46.254Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 789, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:46.254Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 540, \"sla_breach_minutes\": 6}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:47.279Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 131, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:47.424Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 5364, \"sla_breach_minutes\": 32}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:48.443Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 4309, \"sla_breach_minutes\": 6}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:48.992Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 160, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:50.041Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 1}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:50.555Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 61}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:50.772Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 23, \"sla_breach_minutes\": 198}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:50.555Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 22}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:51.941Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 6, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:53.067Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:53.439Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 101, \"sla_breach_minutes\": 32}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:53.866Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4318, \"sla_breach_minutes\": 4}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:55.643Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 105}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:56.557Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 1473, \"sla_breach_minutes\": 1}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:57.052Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 102, \"sla_breach_minutes\": 95}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:34:56.557Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 12}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:57.309Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 4}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:34:57.766Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:59.136Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 64}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:34:59.255Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 15, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:34:59.680Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 68, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:00.321Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 122, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:00.564Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 3295, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:01.029Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:01.353Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:01.673Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 559, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:02.494Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:03.662Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:03.662Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 28}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:03.849Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 99, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:04.541Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 48, \"sla_breach_minutes\": 19}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:04.496Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 101, \"sla_breach_minutes\": 7}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:05.873Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 58}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:07.894Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2654, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:08.416Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 41, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:08.991Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 44}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:08.619Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 22, \"sla_breach_minutes\": 61}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:09.136Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 28}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:09.878Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 75, \"sla_breach_minutes\": 7}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:10.827Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:10.834Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 106}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:10.930Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 5022, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:10.433Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 49, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:11.502Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 16}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:13.373Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:13.377Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:13.682Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 38}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:14.471Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:15.226Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 30, \"sla_breach_minutes\": 25}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:15.542Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 25}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:17.587Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:17.482Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 99, \"sla_breach_minutes\": 96}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:18.945Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 10, \"sla_breach_minutes\": 121}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:18.661Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 98, \"sla_breach_minutes\": 6}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:20.051Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 124, \"sla_breach_minutes\": 34}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:20.896Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:20.387Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1699, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:21.117Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 103, \"sla_breach_minutes\": 60}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:21.373Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 10, \"sla_breach_minutes\": 29}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:23.075Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 13, \"sla_breach_minutes\": 29}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:23.345Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 5}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:24.232Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 5536, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:25.096Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:25.008Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:25.516Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 176}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:26.228Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:26.713Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 314, \"sla_breach_minutes\": 176}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:26.995Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:27.167Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:27.558Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1690, \"sla_breach_minutes\": 62}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:28.314Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 3, \"sla_breach_minutes\": 133}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:27.108Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1049, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:28.171Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:28.742Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 3234, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:28.621Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 5, \"sla_breach_minutes\": 12}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:29.272Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 159}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:28.848Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:29.278Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:29.953Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 22, \"sla_breach_minutes\": 61}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:30.098Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 100, \"sla_breach_minutes\": 78}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:29.611Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 78, \"sla_breach_minutes\": 56}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:30.535Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 17, \"sla_breach_minutes\": 8}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:30.503Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 3}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:31.907Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 868, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:31.802Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 4239, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:32.621Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2584, \"sla_breach_minutes\": 73}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:32.997Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 3, \"sla_breach_minutes\": 38}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:33.763Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:32.957Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 5}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:33.546Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 46, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:34.603Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 1831, \"sla_breach_minutes\": 2}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:35.758Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 101, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:35.862Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:36.362Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 62}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:36.505Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 141}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:37.136Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 832, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:37.453Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 13}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:37.685Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 4, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:37.620Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 103, \"sla_breach_minutes\": 41}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:38.372Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3220, \"sla_breach_minutes\": 27}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:39.178Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 28, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:39.733Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 56, \"sla_breach_minutes\": 29}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:40.586Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 8}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:40.947Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 100, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:40.446Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 2204, \"sla_breach_minutes\": 32}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:41.388Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 891, \"sla_breach_minutes\": 61}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:42.288Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 336, \"sla_breach_minutes\": 14}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:42.883Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 32, \"sla_breach_minutes\": 5}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:44.450Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 10, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:44.811Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 34}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:45.073Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:45.294Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 30, \"sla_breach_minutes\": 140}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:45.711Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 239, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:46.327Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 182, \"sla_breach_minutes\": 193}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:46.256Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 3, \"sla_breach_minutes\": 16}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:46.389Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 37, \"sla_breach_minutes\": 0}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:47.377Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 334, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:47.457Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 7, \"sla_breach_minutes\": 58}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:47.980Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 101}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:51.373Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 25}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:51.240Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 29}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:52.064Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 26, \"sla_breach_minutes\": 25}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:52.066Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 513, \"sla_breach_minutes\": 58}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:51.818Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 3393, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:51.965Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 10}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:52.648Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:53.071Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 183, \"sla_breach_minutes\": 22}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:55.919Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:35:56.299Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:35:58.185Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 1071, \"sla_breach_minutes\": 22}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:35:59.218Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 77, \"sla_breach_minutes\": 165}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:35:59.778Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 19}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:00.313Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 105, \"sla_breach_minutes\": 184}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:01.340Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 123, \"sla_breach_minutes\": 34}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:01.939Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 14, \"sla_breach_minutes\": 31}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:01.926Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 99}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:04.056Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 2377, \"sla_breach_minutes\": 32}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:04.109Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 93, \"sla_breach_minutes\": 30}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:05.142Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 2, \"sla_breach_minutes\": 72}",
+"reply": "Full outage \u2192 P0.\n\nP0"
+},
+{
+"timestamp": "2026-12-13T14:36:07.143Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 9}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:08.660Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 171, \"sla_breach_minutes\": 64}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:10.542Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 5, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:11.008Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:10.776Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 98, \"sla_breach_minutes\": 7}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:10.593Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 47}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:11.081Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 419, \"sla_breach_minutes\": 171}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:11.498Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:13.343Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 32}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:13.516Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1852, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:15.688Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:15.684Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 1441, \"sla_breach_minutes\": 174}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:16.258Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 10, \"sla_breach_minutes\": 21}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:16.263Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 9518, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:16.846Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:17.561Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 5}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:18.453Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:18.567Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 39, \"sla_breach_minutes\": 76}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:18.674Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 163, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:18.932Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 77}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:19.970Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 15, \"sla_breach_minutes\": 40}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:20.039Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 24}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:20.521Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 29}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:20.100Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 107, \"sla_breach_minutes\": 5}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:21.143Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 7, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:22.176Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 105, \"sla_breach_minutes\": 12}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:23.453Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:23.584Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 2675, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:24.098Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 993, \"sla_breach_minutes\": 62}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:23.990Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 21, \"sla_breach_minutes\": 42}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:24.656Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 268, \"sla_breach_minutes\": 15}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:25.313Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2870, \"sla_breach_minutes\": 145}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:27.260Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 44, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:26.903Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 5}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:27.704Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 437, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:27.446Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1454, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:27.918Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:28.887Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 50}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:29.210Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 4421, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:29.384Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 9, \"sla_breach_minutes\": 10}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:29.838Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 5504, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:30.719Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1, \"sla_breach_minutes\": 14}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:31.286Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 102, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:32.003Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 30}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:32.860Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 1944, \"sla_breach_minutes\": 27}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:33.269Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 63, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:33.274Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 28, \"sla_breach_minutes\": 186}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:33.766Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2301, \"sla_breach_minutes\": 32}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:35.492Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 170}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:37.828Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 218}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:38.620Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 4008, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:38.839Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 366, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:40.102Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 18, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:42.058Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 284, \"sla_breach_minutes\": 34}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:42.647Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 915, \"sla_breach_minutes\": 3}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:43.026Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2559, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:42.936Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 39}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:43.547Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1325, \"sla_breach_minutes\": 217}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:43.763Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 2, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:44.627Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 15}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:44.607Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 245, \"sla_breach_minutes\": 16}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:44.726Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:45.317Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 1774, \"sla_breach_minutes\": 111}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:45.973Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 2}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:46.058Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 62}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:46.897Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 29, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:48.569Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2482, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:48.110Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 42, \"sla_breach_minutes\": 152}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:48.498Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 0}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:48.818Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 2615, \"sla_breach_minutes\": 10}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:49.369Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 37}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:49.714Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 314, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:49.994Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 5, \"sla_breach_minutes\": 96}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:50.478Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 3, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:51.074Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 2, \"sla_breach_minutes\": 83}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:50.990Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 22}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:51.655Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 54, \"sla_breach_minutes\": 134}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:52.103Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 625, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:52.378Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 6356, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:53.220Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 16, \"sla_breach_minutes\": 61}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:53.264Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 2, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:53.692Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 7648, \"sla_breach_minutes\": 6}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:55.345Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 11}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:56.505Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 42}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:56.461Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 5698, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:57.016Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 9, \"sla_breach_minutes\": 14}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:57.225Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1317, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:36:57.348Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 98, \"sla_breach_minutes\": 119}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:57.414Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 99, \"sla_breach_minutes\": 31}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:36:58.120Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 102, \"sla_breach_minutes\": 102}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:36:58.205Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 5005, \"sla_breach_minutes\": 2}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:36:59.581Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 7, \"sla_breach_minutes\": 4}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:00.993Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:01.044Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 287, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:01.879Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 19, \"sla_breach_minutes\": 7}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:01.924Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 780, \"sla_breach_minutes\": 21}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:02.652Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:03.173Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 4227, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:03.174Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 536, \"sla_breach_minutes\": 61}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:02.428Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 303, \"sla_breach_minutes\": 61}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:04.112Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2848, \"sla_breach_minutes\": 108}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:04.487Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 5}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:06.807Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:07.237Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 75, \"sla_breach_minutes\": 62}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:07.666Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 98, \"sla_breach_minutes\": 0}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:09.197Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 1494, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:08.770Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 23}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:08.966Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 94}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:09.705Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 5, \"sla_breach_minutes\": 28}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:10.392Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 137, \"sla_breach_minutes\": 148}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:10.060Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 677, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:10.027Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 48, \"sla_breach_minutes\": 9}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:10.862Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 24, \"sla_breach_minutes\": 57}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:10.848Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 257, \"sla_breach_minutes\": 45}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:12.138Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 11, \"sla_breach_minutes\": 42}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:12.785Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 4}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:13.376Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2560, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:14.062Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1236, \"sla_breach_minutes\": 20}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:14.418Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 101, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:13.504Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 34}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:14.417Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 3780, \"sla_breach_minutes\": 9}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:15.514Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2088, \"sla_breach_minutes\": 17}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:15.566Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 3061, \"sla_breach_minutes\": 81}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:16.857Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 99, \"sla_breach_minutes\": 15}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:16.558Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 102, \"sla_breach_minutes\": 28}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:16.500Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 80, \"sla_breach_minutes\": 28}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:16.869Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 101, \"sla_breach_minutes\": 9}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:18.554Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 1, \"sla_breach_minutes\": 9}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:19.445Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 120, \"sla_breach_minutes\": 11}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:19.436Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 10}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:21.387Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"none\", \"affected_users\": 5591, \"sla_breach_minutes\": 131}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:21.619Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 101, \"sla_breach_minutes\": 62}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:23.270Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 59}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:23.440Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 259, \"sla_breach_minutes\": 13}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:24.585Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 28, \"sla_breach_minutes\": 22}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:24.585Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 935, \"sla_breach_minutes\": 32}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:24.970Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"full\", \"affected_users\": 6, \"sla_breach_minutes\": 1}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:25.310Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 24}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:26.879Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 99, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:27.185Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 54, \"sla_breach_minutes\": 0}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:27.391Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 100, \"sla_breach_minutes\": 190}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:28.706Z",
+"text": "{\"plan\": \"PRO\", \"outage\": \"partial\", \"affected_users\": 4856, \"sla_breach_minutes\": 35}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:29.147Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 37, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:28.398Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 75, \"sla_breach_minutes\": 58}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:29.535Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 6911, \"sla_breach_minutes\": 60}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:30.225Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 2352, \"sla_breach_minutes\": 28}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:29.011Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 648, \"sla_breach_minutes\": 1}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:30.755Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 47, \"sla_breach_minutes\": 3}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:31.771Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 39, \"sla_breach_minutes\": 232}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:32.243Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 100, \"sla_breach_minutes\": 18}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:33.311Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 1913, \"sla_breach_minutes\": 8}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:33.572Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"full\", \"affected_users\": 14, \"sla_breach_minutes\": 7}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:33.360Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 327, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:33.148Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 5758, \"sla_breach_minutes\": 28}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:33.864Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"full\", \"affected_users\": 66, \"sla_breach_minutes\": 6}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:33.730Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 102, \"sla_breach_minutes\": 59}",
+"reply": "P0"
+},
+{
+"timestamp": "2026-12-13T14:37:34.258Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 1491, \"sla_breach_minutes\": 1}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:34.841Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"partial\", \"affected_users\": 447, \"sla_breach_minutes\": 30}",
+"reply": "P1"
+},
+{
+"timestamp": "2026-12-13T14:37:35.538Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 2, \"sla_breach_minutes\": 28}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:37.381Z",
+"text": "{\"plan\": \"FREE\", \"outage\": \"none\", \"affected_users\": 28, \"sla_breach_minutes\": 1}",
+"reply": "P3"
+},
+{
+"timestamp": "2026-12-13T14:37:38.019Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"none\", \"affected_users\": 9598, \"sla_breach_minutes\": 28}",
+"reply": "P2"
+},
+{
+"timestamp": "2026-12-13T14:37:37.768Z",
+"text": "{\"plan\": \"ENTERPRISE\", \"outage\": \"partial\", \"affected_users\": 82, \"sla_breach_minutes\": 4}",
+"reply": "P2"
+}
+]
+}
