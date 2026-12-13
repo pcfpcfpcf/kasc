@@ -58,21 +58,8 @@ def extract():
 
 
 def spec_form(table):
-    """A canonical table (kasc_table.validate's output) written as the synthesis LLM writes one."""
-    argument_names = {a["name"] for a in table.get("arguments", [])}
-
-    def condition(cond):
-        subject = "argument" if cond["field"] in argument_names else "field"
-        if "other" in cond:
-            return {"field": cond["field"], "op": cond["op"], "argument": cond["other"]}
-        if cond["op"] in kt.ENUM_OPS:
-            return {subject: cond["field"], cond["op"]: cond["value"]}
-        return {subject: cond["field"], "op": cond["op"], "value": cond["value"]}
-
-    written = {"fields": table["fields"], "otherwise": table["otherwise"],
-               "rules": [{"if": [condition(c) for c in rule["if"]], "then": rule["then"]} for rule in table["rules"]]}
-    if "arguments" in table:
-        written["arguments"] = table["arguments"]
+    """The receipt's canonical table as a spec writes it, checked to read back the same."""
+    written = kt.written(table)
     classes = {r["then"] for r in table["rules"]} | {table["otherwise"]}
     if kt.validate(written, classes) != table:
         raise SystemExit("the receipt's table does not round-trip through kasc_table.validate")

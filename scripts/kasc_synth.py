@@ -1,6 +1,7 @@
 """kasc-synth: asks the compiler LLM for a synthesis spec through one vendor-neutral interface.
 
     synthesize(prompt, classes, config, listen) -> spec dict | Unavailable
+    ask(prompt, config, listen) -> reply text | Unavailable   # the transport alone
 
 `config` is kascd's `[compiler]` table. Backends:
 - `analytic`: asks nobody; the caller builds its own analytic spec.
@@ -54,17 +55,20 @@ class Unavailable(Exception):
 
 
 def synthesize(prompt, classes, config, listen):
+    return validate(extract_object(ask(prompt, config, listen)), classes)
+
+
+def ask(prompt, config, listen):
+    """The backend's reply text to `prompt`."""
     backend = config.get("backend", "analytic")
     if backend == "analytic":
         raise Unavailable("analytic backend asks no LLM")
     timeout = float(config.get("timeout_s") or 180)
     if backend == "command":
-        reply = run_command(config.get("argv") or [], prompt, timeout, listen)
-    elif backend in ("openai_compat", "anthropic_api"):
-        reply = post_chat(backend, config, prompt, timeout, listen)
-    else:
-        raise Unavailable(f"unknown backend {backend!r}")
-    return validate(extract_object(reply), classes)
+        return run_command(config.get("argv") or [], prompt, timeout, listen)
+    if backend in ("openai_compat", "anthropic_api"):
+        return post_chat(backend, config, prompt, timeout, listen)
+    raise Unavailable(f"unknown backend {backend!r}")
 
 
 # --- Transports --------------------------------------------------------------------------------

@@ -375,6 +375,69 @@ class TemplateCompileTest(SpecTest):
         self.assertIn("does not match", self.home.receipt(result["module"])["template_refused"])
 
 
+def desk_variant(company, desk, limit):
+    return f"You work for {company}'s {desk} desk. Reply REVIEW for refunds over ${limit}, else reply APPROVE."
+
+
+REVISED_TEMPLATE = {"template": desk_variant("{company}", "{desk}", "{limit}"),
+                    "arguments": [{"name": "company", "type": "text"}, {"name": "desk", "type": "text"},
+                                  {"name": "limit", "type": "number", "step": 1}]}
+
+
+class ReviseTest(SpecTest):
+    """Acme's refunds desk is served by a template that kept "refunds desk" literal; Globex's
+    returns desk is a near miss (docs/V2_PROPOSAL.md 8.3)."""
+
+    def setUp(self):
+        super().setUp()
+        self.source = as_samples(desk_traffic(420, 100))
+        spec = {"template": "table", "table": DESK_TABLE, "prompt_template": DESK_TEMPLATE}
+        self.old = self.run_with_spec(self.source, spec, system=desk_prompt("Acme", 100), response_format=None)["module"]
+        self.globex = desk_variant("Globex", "returns", 250)
+
+    def revise(self, answer):
+        job = self.home.job("revise", self.source, desk_traffic(5, 250), name="rk-cdcd.int8", system=self.globex,
+                            revises={"name": self.old, "path": str(self.home.module(self.old)[0]),
+                                     "source_route_key": ROUTE},
+                            source={"system": desk_prompt("Acme", 100), "response_format": None})
+        job["compiler"] = job["compiler"] | {"backend": "command"}
+        with mock.patch.object(worker.kasc_synth, "ask", side_effect=lambda prompt, *_: self.prompts.append(prompt)
+                               or json.dumps(answer)):
+            return worker.run(job, fake_embed)
+
+    def test_a_revision_covers_both_prompts_with_the_old_table_on_the_source_samples(self):
+        result = self.revise({"same_task": True, "prompt_template": REVISED_TEMPLATE})
+        self.assertEqual((result["module"], result["mode"], result["regime"]), ("rk-cdcd.int8", "shadow", "revise"))
+        self.assertIn(self.globex, self.prompts[-1])
+        self.assertIn(desk_prompt("Acme", 100), self.prompts[-1])
+        _, abi, tensors = self.home.module("rk-cdcd.int8")
+        revised = ktp.parse(abi["prompt_template"])
+        self.assertEqual(ktp.match(revised, self.globex), {"company": "Globex", "desk": "returns", "limit": 250.0})
+        self.assertEqual(ktp.match(revised, desk_prompt("Acme", 100))["desk"], "refunds")
+        receipt = self.home.receipt("rk-cdcd.int8")
+        self.assertEqual((receipt["revises"], receipt["covers_route_key"]), (self.old, ROUTE))
+        self.assertEqual((receipt["source_route_key"], receipt["certificate"]["errors"]), (ROUTE, 0))
+        self.assertEqual(receipt["table"], self.home.receipt(self.old)["table"], "the old table, unchanged")
+        # Globex's requests, read at Globex's own limit.
+        traffic = desk_traffic(200, 250)
+        x, _ = worker.module_inputs([t["text"] for t in traffic], abi["input_schema"], fake_embed, {"limit": 250.0})
+        given = [abi["output_columns"][d] for d in kb.decide(x, tensors, abi["decide_min"])]
+        self.assertEqual(given, [t["reply"] for t in traffic])
+
+    def test_a_different_task_or_a_template_that_misses_the_new_prompt_is_refused(self):
+        with self.assertRaises(worker.Refused) as refused:
+            self.revise({"same_task": False})
+        self.assertIn("different task", str(refused.exception))
+        with self.assertRaises(worker.Refused) as refused:
+            self.revise({"same_task": True, "prompt_template": DESK_TEMPLATE})
+        self.assertIn("does not match the new deployment's prompt", str(refused.exception))
+        dropped_limit = {**REVISED_TEMPLATE, "template": desk_variant("{company}", "{desk}", "250"),
+                         "arguments": REVISED_TEMPLATE["arguments"][:2]}
+        with self.assertRaises(worker.Refused) as refused:
+            self.revise({"same_task": True, "prompt_template": dropped_limit})
+        self.assertIn("does not serve the source deployment", str(refused.exception), "Acme's prompt says 100")
+
+
 class RecompileTest(unittest.TestCase):
     """Round 0 knows refunds and invoices; later traffic adds logins and prose it never saw."""
 

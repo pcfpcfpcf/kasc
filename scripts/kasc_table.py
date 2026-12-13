@@ -143,6 +143,26 @@ def validate(raw, classes, observed=()):
     return table
 
 
+def written(table):
+    """A canonical table (`validate`'s output, as receipts keep it) written as a spec writes one;
+    `validate` reads it back to the same table."""
+    argument_names = {a["name"] for a in table.get("arguments", [])}
+
+    def condition(cond):
+        subject = "argument" if cond["field"] in argument_names else "field"
+        if "other" in cond:
+            return {"field": cond["field"], "op": cond["op"], "argument": cond["other"]}
+        if cond["op"] in ENUM_OPS:
+            return {subject: cond["field"], cond["op"]: cond["value"]}
+        return {subject: cond["field"], "op": cond["op"], "value": cond["value"]}
+
+    spec = {"fields": table["fields"], "otherwise": table["otherwise"],
+            "rules": [{"if": [condition(c) for c in rule["if"]], "then": rule["then"]} for rule in table["rules"]]}
+    if "arguments" in table:
+        spec["arguments"] = table["arguments"]
+    return spec
+
+
 def declared_input(raw, where):
     """A field or argument declaration: a number with a positive step, or an enum."""
     kind = raw.get("type")

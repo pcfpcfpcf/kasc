@@ -29,6 +29,9 @@ next. The worker:
 3. `recompile`, a route whose active `embed_head` module has seen the route's traces double: an
    analytic `embed_head` on the fit samples plus the declined requests. Replies outside its
    classes train its ABSTAIN column, and it has no Stage 2 gate (G2b);
+   `revise`, a prompt that nearly matches an active template module's template: the LLM rewrites
+   the template to cover both prompts, and the old table is compiled with it on the source
+   deployment's samples, certified as the original was and born in shadow (docs/V2_PROPOSAL.md 8.3);
 4. certifies the INT8 candidate's answer threshold on the certify samples (Learn-then-Test,
    scripts/kasc_certify.py) and writes it as `decide_min`. It refuses when no threshold certifies
    error <= epsilon or the rest of the Reality Gate fails, and refuses a recompile that does not
@@ -494,10 +497,14 @@ def served(scratch_dir, name, tensors, exact=False):
 
 
 def read_abi(path):
+    return read_section(path, "kasc.abi")
+
+
+def read_section(path, section):
     from safetensors import safe_open
 
     with safe_open(str(path), "numpy") as artifact:
-        return json.loads(artifact.metadata()["kasc.abi"])
+        return json.loads(artifact.metadata()[section])
 
 
 def abi_for(route_key, template, num_layers, width, schema, classes, decide_min, critical, mode, exact=False,
@@ -787,11 +794,83 @@ def compile_recompile(job, embed, ood_texts, base_receipt):
     return tensors, abi, GATELESS_ROUTER_META, receipt, gates, payload
 
 
+REVISION_CONTRACT = """\
+A module serves one task for several deployments: each deployment's system prompt is an instance of
+the template below, with its own argument values. A new deployment sent a system prompt that is not
+an instance of it. Decide whether the new prompt is the same task with deployment-specific parts
+written differently (a name, a team, a threshold), or a different task (another rule, other labels,
+other meaning).
+- Same task: rewrite the template so that both prompts are instances of it. Keep every argument of
+  the current template with its name and type (the module's decision table reads them by name), and
+  turn each part that differs between the prompts into an argument. Reply with ONE JSON object:
+  {"same_task": true, "prompt_template": {"template": "...", "arguments": [...]}}
+- Different task: reply with {"same_task": false}.
+"""
+
+
+def ask_for_revision(job, current):
+    """The LLM's template covering the source prompt and the near-miss prompt, as raw JSON."""
+    shown = job["examples"][:PROMPT_EXAMPLES]  # the new deployment's traces; `samples` are the source's
+    prompt = "\n".join([
+        "You are kascd's compiler.", REVISION_CONTRACT, "Template format:", ktp.FORMAT, ktp.NAME_RULES,
+        "", f"Current template:\n{json.dumps({k: current[k] for k in ('template', 'arguments')}, indent=1)}",
+        "", f"A deployment it serves (the template was written from it):\n{job['source']['system']}",
+        "", f"The new deployment's system prompt:\n{job['system']}",
+        "", "Requests the new deployment sent (user message -> reply):",
+        *[f"{example_text(e['text'])} -> {json.dumps(e['reply'])}" for e in shown],
+    ])
+    try:
+        answer = kasc_synth.extract_object(kasc_synth.ask(prompt, job["compiler"], job.get("listen", "")))
+    except kasc_synth.Unavailable as reason:
+        raise Refused(f"no revision: {reason}") from None
+    if answer.get("same_task") is not True:
+        raise Refused("the synthesis LLM judged the new prompt a different task")
+    if not isinstance(answer.get("prompt_template"), dict):
+        raise Refused("the revision has no prompt_template object")
+    return answer["prompt_template"]
+
+
+def compile_revise(job, embed, ood_texts, base_receipt):
+    """The old template module's table, compiled with a template the LLM rewrote to cover one more
+    deployment's prompt, on the source deployment's samples (docs/V2_PROPOSAL.md 8.3)."""
+    old_path = Path(job["revises"]["path"])
+    old_abi, old_receipt = read_abi(old_path), read_section(old_path, "kasc.receipt")
+    if old_abi.get("prompt_template") is None or "table" not in old_receipt:
+        raise Refused(f"{job['revises']['name']} is no template table module; nothing to revise")
+    revised = ask_for_revision(job, old_abi["prompt_template"])
+    synthesis = f"revision ({job['compiler'].get('backend')})"
+    try:
+        ktp.compile_template(revised, job["source"]["system"])
+    except ktp.BadTemplate as reason:
+        raise Refused(f"the revised template does not serve the source deployment: {reason}") from None
+    covers = ktp.match(ktp.parse(revised), job["system"])
+    if covers is None:
+        raise Refused("the revised template does not match the new deployment's prompt")
+    spec = {"template": "table", "table": kt.written(old_receipt["table"]), "prompt_template": revised,
+            "critical_outputs": old_abi.get("critical_outputs") or [], "label_map": old_receipt.get("label_map") or {},
+            "reply_format": old_abi.get("reply_format") or "text", "text_field": None}
+    source = job | {"route_key": job["revises"]["source_route_key"], "system": job["source"]["system"],
+                    "response_format": job["source"]["response_format"], "examples": []}
+    fit, certify_set = split_roles(source)
+    texts, replies, _ = consistent(fit)
+    classes = recurring_classes(replies)
+    if classes is None:
+        raise Refused("the source deployment's samples no longer hold two recurring replies")
+    built = build_full(source, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt)
+    tensors, abi, router, receipt, gates, payload = built
+    if receipt["template"] != "table" or abi.get("prompt_template") is None:
+        why = receipt.get("table_refused") or receipt.get("template_refused") or "it did not compile as a template table"
+        raise Refused(f"the revision cannot be served: {why}", gates, payload)
+    receipt |= {"regime": "revise", "revises": job["revises"]["name"], "covers_route_key": job["route_key"],
+                "covers_arguments": covers}
+    return tensors, abi, router, receipt, gates, payload
+
+
 def job_dir(job):
     return Path(job["job_path"]).parent
 
 
-COMPILE_PATHS = {"cold": compile_cold, "full": compile_full, "recompile": compile_recompile}
+COMPILE_PATHS = {"cold": compile_cold, "full": compile_full, "recompile": compile_recompile, "revise": compile_revise}
 
 
 def run(job, embed):
@@ -827,6 +906,7 @@ def run(job, embed):
     return result
 
 
+REVISE_JOB_KEYS = ("revises", "source")
 REQUIRED_JOB_KEYS = ("route_key", "name", "trigger", "examples", "samples", "certify_share", "seen", "round",
                      "compiler", "modules_dir", "archive_dir", "embedder_dir")
 
@@ -847,6 +927,9 @@ def main():
                 raise KeyError(key)
         if job["trigger"] not in COMPILE_PATHS:
             raise ValueError(f"trigger {job['trigger']!r}; expected one of {sorted(COMPILE_PATHS)}")
+        for key in REVISE_JOB_KEYS if job["trigger"] == "revise" else ():
+            if key not in job:
+                raise KeyError(key)
         embed = kb.load_embedder(Path(job["embedder_dir"]))
     except (OSError, ValueError, KeyError, kb.BadInput) as error:
         print(json.dumps({"error": f"bad job {args.job}: {error!r}"}))
