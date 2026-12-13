@@ -2,6 +2,29 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: template revision, built (V2_PROPOSAL 8.3)
+
+Chosen after U2 without asking the maintainer, who asked me to make these calls. Template revision was the one remaining failure U2 showed, and it was already designed in outline (8.1).
+
+**Decisions**
+- *The revision is certified on the source deployment's samples,* not on the new deployment's. A new tenant is then served after 25 shadow agreements instead of 559 samples of its own. U2's smallest tenant sent 480 requests in all, so it could never have certified alone.
+- *Near misses are found by a bag of words over runs of letters and digits,* against active template modules only.
+  - It only nominates candidates; the LLM's judgement and an exact match decide.
+  - Rejected: an exact "one literal span replaced" search, whose cost grows with the span positions of every template. Also rejected: whitespace words, which split "{company}'s" differently from "Acme's".
+- *Old and revised modules coexist.* The most specific template keeps the source deployment on the old module. Archiving it on promotion is left out until a library grows enough to need it.
+- *A refused revision marks the route,* which then takes its normal paths. Otherwise a different task that looks alike would be retried forever.
+- *Revision takes precedence over a route's own full compile,* because it serves the whole family.
+- *`due` takes a `Catalog`* (template route, near template). Closures still implement it, so the existing compiler tests did not change.
+
+**Verified**
+- Python: 54 worker tests. These include a revision certified on the source samples, a template that misses the new prompt, a template that no longer serves the source, and a different task.
+- Rust: 86 unit tests. A one-word near miss scores ≥ 0.9 and another task < 0.5. A near miss goes to the revise path with the source samples, and falls back after a refusal.
+- `tests/e2e_revise.rs` passed 3 of 3:
+  - Acme's literal "refunds desk" template is revised from 3 Globex "returns desk" requests;
+  - the revision is promoted on Globex's traffic;
+  - Globex is answered at $250, Acme by its own module at $100, and Initech's never-seen "claims desk" at $40.
+- Every suite passes; clippy and fmt are clean.
+
 ## 2026-12-13: U2, 8.2 confirmed live; templates are the next obstacle
 
 U2 (research/RESEARCH_LOG.md) re-ran U1's rule routes after 8.2.

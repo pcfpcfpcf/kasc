@@ -6,6 +6,9 @@
 //! The worker certifies every module on samples it never trained on (docs/V2_PROPOSAL.md
 //! section 8), so a full compile waits for `min_samples` of them.
 //!
+//! A prompt route that nearly matches an active template module's template (`Catalog`) is due on
+//! the revise path once it has `REVISE_MIN_TRACES` traces: the worker rewrites the template to
+//! cover it, on the source deployment's samples (docs/V2_PROPOSAL.md 8.3).
 //! A route with no mounted module is due on the cold path (the same request, case and
 //! whitespace folded, answered alike `COLD_REPEATS` times, and not a JSON object) or the full path (`min_samples`
 //! samples, two replies that each recur `MIN_PER_REPLY` times); the worker writes a shadow
@@ -22,16 +25,17 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-use crate::home::{write_atomically, CompilerConfig, Home};
+use crate::home::{write_atomically, CompilerConfig, Home, SynthesisBackend};
 use crate::kasc::{Kasc, Mode, Scope};
 use crate::lifecycle::compact_utc;
+use crate::template::{self, PromptTemplate};
 use crate::trace::now_rfc3339;
 
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(2);
@@ -42,6 +46,11 @@ pub const MAX_TRIES: u32 = 4;
 /// A refusal backs a route off until its traces grow this many times, unless the worker reports a
 /// near miss of the certificate and the smaller growth at which it would pass (`retry_growth`).
 pub const BACKOFF_GROWTH: f64 = 2.0;
+/// A prompt nearly matches a template when its words hold this share of the template's literal
+/// words (`PromptTemplate::word_share`) and it is no instance of it.
+pub const REVISE_MIN_SHARE: f64 = 0.9;
+/// Traces of a near-miss route before it is revised: the LLM sees what it is asked.
+pub const REVISE_MIN_TRACES: usize = 3;
 /// A recompile is due once the route has this many times the traces its module was compiled at.
 pub const RECOMPILE_GROWTH: u64 = 2;
 /// Traces kept per route that are not samples (the active module's declines), newest first.
@@ -104,6 +113,7 @@ pub enum Trigger {
     Cold,
     Full,
     Recompile,
+    Revise,
 }
 
 impl Trigger {
@@ -112,7 +122,65 @@ impl Trigger {
             Trigger::Cold => "cold",
             Trigger::Full => "full",
             Trigger::Recompile => "recompile",
+            Trigger::Revise => "revise",
         }
+    }
+}
+
+/// An active template module whose template a prompt nearly matches (docs/V2_PROPOSAL.md 8.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NearTemplate {
+    pub module: String,
+    pub path: PathBuf,
+    /// The prompt route the module was compiled from: its samples certify the revision.
+    pub source_route_key: String,
+    pub share: f64,
+}
+
+/// What the compiler asks about a prompt route's system prompt and response format: the template
+/// route it is an instance of, and the active template it nearly matches. A plain function answers
+/// the first and never the second.
+pub trait Catalog {
+    fn template_route(&self, system: &str, response_format: &str) -> Option<String>;
+
+    fn near_template(&self, _system: &str, _response_format: &str) -> Option<NearTemplate> {
+        None
+    }
+}
+
+impl<F: Fn(&str, &str) -> Option<String>> Catalog for F {
+    fn template_route(&self, system: &str, response_format: &str) -> Option<String> {
+        self(system, response_format)
+    }
+}
+
+/// The active template modules, to find the one a prompt nearly matches.
+pub struct NearTemplates(Vec<(Arc<PromptTemplate>, NearTemplate)>);
+
+impl NearTemplates {
+    pub fn of<'a>(modules: impl Iterator<Item = (&'a Kasc, Mode)>, modules_dir: &Path) -> NearTemplates {
+        let active = modules.filter(|(module, mode)| *mode == Mode::Active && module.abi.scope == Scope::Route);
+        let near = active.filter_map(|(module, _)| {
+            let template = module.template.clone()?;
+            let source = module.sections.get("kasc.receipt")?["source_route_key"].as_str()?.to_string();
+            let path = modules_dir.join(format!("{}.kasc", module.name));
+            Some((template, NearTemplate { module: module.name.clone(), path, source_route_key: source, share: 0.0 }))
+        });
+        NearTemplates(near.collect())
+    }
+
+    /// The template with the most of its literal words in the prompt, at least `REVISE_MIN_SHARE`
+    /// of them; ties go to the smaller key. For a prompt that is an instance of none.
+    pub fn near(&self, system: &str, response_format: &str) -> Option<NearTemplate> {
+        let normalized = template::normalize(system);
+        let words = template::word_counts(&normalized);
+        self.0
+            .iter()
+            .filter(|(template, _)| template.response_format == response_format)
+            .map(|(template, near)| (template, NearTemplate { share: template.word_share(&words), ..near.clone() }))
+            .filter(|(_, near)| near.share >= REVISE_MIN_SHARE)
+            .max_by(|(a, x), (b, y)| x.share.total_cmp(&y.share).then_with(|| b.key.cmp(&a.key)))
+            .map(|(_, near)| near)
     }
 }
 
@@ -198,6 +266,8 @@ struct Bucket {
     tries: u32,
     retry_at: u64,
     prior_failures: Vec<Value>,
+    /// A revision of this route was refused: it takes the other paths from now on.
+    revise_refused: bool,
     touched: u64,
 }
 
@@ -310,26 +380,34 @@ impl Buckets {
     }
 
     /// The due route with the most traces, if any. `owned` describes the routes that have
-    /// mounted modules; a route not in it has none. `templated` names the template route a
-    /// system prompt and response format belong to: a prompt route that belongs to one is served
-    /// by its module and is not compiled on its own.
+    /// mounted modules; a route not in it has none. `catalog` names the template route a system
+    /// prompt and response format belong to: a prompt route that belongs to one is served by its
+    /// module and is not compiled on its own. A prompt route that nearly matches an active
+    /// template is due on the revise path instead of its own (docs/V2_PROPOSAL.md 8.3).
     pub fn due(
         &mut self,
         owned: &HashMap<String, RouteModule>,
-        templated: &dyn Fn(&str, &str) -> Option<String>,
+        catalog: &dyn Catalog,
         min_samples: usize,
     ) -> Option<(String, Trigger)> {
+        let source_samples: HashMap<String, usize> =
+            self.routes.iter().map(|(key, bucket)| (key.clone(), bucket.samples.len())).collect();
         let mut best: Option<(u64, String, Trigger)> = None;
         for (key, bucket) in &mut self.routes {
             if bucket.seen == bucket.checked {
                 continue;
             }
+            let response_format = bucket.response_format.as_deref().unwrap_or("");
             // Not marked checked either: once that template's module goes, this route is due again.
-            if !owned.contains_key(key)
-                && templated(&bucket.system, bucket.response_format.as_deref().unwrap_or("")).is_some()
-            {
+            if !owned.contains_key(key) && catalog.template_route(&bucket.system, response_format).is_some() {
                 continue;
             }
+            let revisable = !owned.contains_key(key)
+                && !bucket.revise_refused
+                && bucket.traces().count() >= REVISE_MIN_TRACES
+                && catalog
+                    .near_template(&bucket.system, response_format)
+                    .is_some_and(|near| source_samples.get(&near.source_route_key).is_some_and(|&n| n >= min_samples));
             // Not marked checked: once the route's module changes, it must be looked at again.
             let recompile = match owned.get(key) {
                 None => false,
@@ -345,6 +423,7 @@ impl Buckets {
                 continue;
             }
             let trigger = match (bucket.trigger(min_samples), recompile) {
+                _ if revisable => Trigger::Revise,
                 (Some(Trigger::Full), true) => Trigger::Recompile,
                 (Some(trigger), false) => trigger,
                 _ => {
@@ -361,8 +440,15 @@ impl Buckets {
     }
 
     /// The worker job for `route_key`, for the worker to read from a file. `replacing` is the
-    /// route's module for a recompile.
-    pub fn job(&self, route_key: &str, trigger: Trigger, replacing: Option<&RouteModule>) -> Option<Value> {
+    /// route's module for a recompile; `revising` the template module a revision rewrites, whose
+    /// source route's samples it certifies on (the route's own traces are the LLM's examples).
+    pub fn job(
+        &self,
+        route_key: &str,
+        trigger: Trigger,
+        replacing: Option<&RouteModule>,
+        revising: Option<&NearTemplate>,
+    ) -> Option<Value> {
         let bucket = self.routes.get(route_key)?;
         let mut ood: Vec<&str> = Vec::new();
         let mut seen = std::collections::HashSet::new();
@@ -396,6 +482,13 @@ impl Buckets {
             job["round"] = json!(round + 1);
             job["replaces"] = json!({"name": name, "path": path});
         }
+        if let (Trigger::Revise, Some(near)) = (trigger, revising) {
+            let source = self.routes.get(&near.source_route_key)?;
+            job["revises"] = json!({"name": near.module, "path": near.path, "source_route_key": near.source_route_key});
+            job["source"] = json!({"system": source.system, "response_format": source.response_format});
+            job["examples"] = json!(bucket.traces().map(Example::to_json).collect::<Vec<_>>());
+            job["samples"] = json!(source.samples.iter().map(Example::to_json).collect::<Vec<_>>());
+        }
         Some(job)
     }
 
@@ -411,6 +504,11 @@ impl Buckets {
         }
         bucket.prior_failures.push(failure);
         (bucket.tries, bucket.retry_at)
+    }
+
+    /// A revision of this route was refused: it takes the other paths from now on.
+    pub fn revision_refused(&mut self, route_key: &str) {
+        self.routes.entry(route_key.to_string()).or_default().revise_refused = true;
     }
 
     /// A module was compiled and mounted: the route starts its next round with every try.
@@ -431,6 +529,12 @@ impl Buckets {
             self.bytes -= dropped;
         }
         backoff
+    }
+
+    /// The active template `route_key`'s system prompt nearly matches, if any.
+    fn near(&self, route_key: &str, catalog: &dyn Catalog) -> Option<NearTemplate> {
+        let bucket = self.routes.get(route_key)?;
+        catalog.near_template(&bucket.system, bucket.response_format.as_deref().unwrap_or(""))
     }
 
     pub fn route_count(&self) -> usize {
@@ -537,19 +641,23 @@ impl Compiler {
         Compiler { settings, buckets: Mutex::default(), tail: Mutex::new(tail), stats: Mutex::default() }
     }
 
-    /// Reads new trace lines; returns the next due route and its job, if any. `templated` as in
+    /// Reads new trace lines; returns the next due route and its job, if any. `catalog` as in
     /// `Buckets::due`.
     pub fn poll(
         &self,
         owned: &HashMap<String, RouteModule>,
-        templated: &dyn Fn(&str, &str) -> Option<String>,
+        catalog: &dyn Catalog,
     ) -> Option<(String, Trigger, Value)> {
         let mut buckets = self.buckets.lock().unwrap();
         if let Err(error) = self.tail.lock().unwrap().read_into(&mut buckets) {
             eprintln!("kascd: compiler: cannot read {}: {error}", self.settings.home.trace_log().display());
         }
-        let (route_key, trigger) = buckets.due(owned, templated, self.settings.min_samples)?;
-        let job = buckets.job(&route_key, trigger, owned.get(&route_key))?;
+        let (route_key, trigger) = buckets.due(owned, catalog, self.settings.min_samples)?;
+        let revising = match trigger {
+            Trigger::Revise => buckets.near(&route_key, catalog),
+            _ => None,
+        };
+        let job = buckets.job(&route_key, trigger, owned.get(&route_key), revising.as_ref())?;
         Some((route_key, trigger, job))
     }
 
@@ -688,7 +796,12 @@ impl Compiler {
             failure["template"] = json!(template);
         }
         let growth = detail["retry_growth"].as_f64();
-        let (tries, retry_at) = self.buckets.lock().unwrap().failed(route_key, failure, growth);
+        let mut buckets = self.buckets.lock().unwrap();
+        if trigger == Trigger::Revise {
+            buckets.revision_refused(route_key);
+        }
+        let (tries, retry_at) = buckets.failed(route_key, failure, growth);
+        drop(buckets);
         let mut receipt = json!({
             "route_key": route_key,
             "module": name,
@@ -728,6 +841,11 @@ impl Compiler {
     pub fn archived(&self, route_key: &str, reason: &str) {
         let (tries, retry_at) = self.buckets.lock().unwrap().archived(route_key, reason);
         eprintln!("kascd: compiler: {route_key} archived; {}", retry_message(tries, retry_at));
+    }
+
+    /// Whether a synthesis LLM is configured to revise templates (the analytic backend asks none).
+    pub fn revises(&self) -> bool {
+        self.settings.config.backend != SynthesisBackend::Analytic
     }
 
     pub fn describe(&self) -> Value {
@@ -789,10 +907,38 @@ mod tests {
     }
 
     fn traced(status: &str, route: &str, text: &str, reply: &str, sample: Value) -> String {
-        json!({"timestamp": "2026-12-06T10:00:00.000Z", "status": status, "route_key": route, "system": "s",
+        in_system("s", status, route, text, reply, sample)
+    }
+
+    fn in_system(system: &str, status: &str, route: &str, text: &str, reply: &str, sample: Value) -> String {
+        json!({"timestamp": "2026-12-06T10:00:00.000Z", "status": status, "route_key": route, "system": system,
                "user_text": text, "upstream_status": 200, "upstream_response": reply, "request_messages": [],
                "sample": sample})
         .to_string()
+    }
+
+    /// Prompt `S` is an instance of a mounted template; every other prompt nearly matches it.
+    struct Revising {
+        near: NearTemplate,
+    }
+
+    impl Catalog for Revising {
+        fn template_route(&self, system: &str, _: &str) -> Option<String> {
+            (system == "S").then(|| "template:t".to_string())
+        }
+
+        fn near_template(&self, system: &str, _: &str) -> Option<NearTemplate> {
+            (system != "S").then(|| self.near.clone())
+        }
+    }
+
+    fn near_a() -> NearTemplate {
+        NearTemplate {
+            module: "rk-aaaaaaaaaaaa.int8".into(),
+            path: PathBuf::from("/m/rk-aaaaaaaaaaaa.int8.kasc"),
+            source_route_key: A.into(),
+            share: 0.95,
+        }
     }
 
     fn none() -> HashMap<String, RouteModule> {
@@ -918,14 +1064,14 @@ mod tests {
         let templated =
             |system: &str, format: &str| (system == "s" && format.is_empty()).then(|| "template:t".to_string());
         assert_eq!(buckets.due(&none(), &templated, MIN).map(|d| d.0), Some(B.to_string()), "B has its own format");
-        assert_eq!(buckets.job(B, Trigger::Cold, None).unwrap()["response_format"], r#"{"type":"json_object"}"#);
+        assert_eq!(buckets.job(B, Trigger::Cold, None, None).unwrap()["response_format"], r#"{"type":"json_object"}"#);
         assert_eq!(buckets.due(&owned(B, RouteModule::Pending), &templated, MIN), None, "A is the template's");
         assert_eq!(
             buckets.due(&owned(B, RouteModule::Pending), &no_template, MIN).map(|d| d.0),
             Some(A.to_string()),
             "due again without it"
         );
-        assert_eq!(buckets.job(A, Trigger::Cold, None).unwrap()["response_format"], Value::Null);
+        assert_eq!(buckets.job(A, Trigger::Cold, None, None).unwrap()["response_format"], Value::Null);
     }
 
     #[test]
@@ -941,7 +1087,7 @@ mod tests {
         }
         buckets.observe(&declined(A, "new last", "P3"));
         assert_eq!(buckets.due(&active, &no_template, MIN), Some((A.to_string(), Trigger::Recompile)));
-        let job = buckets.job(A, Trigger::Recompile, active.get(A)).unwrap();
+        let job = buckets.job(A, Trigger::Recompile, active.get(A), None).unwrap();
         assert_eq!((job["name"].as_str(), job["round"].as_u64()), (Some("rk-aaaaaaaaaaaa.r1.int8"), Some(1)));
         assert_eq!(job["replaces"], json!({"name": "rk-aaaaaaaaaaaa.int8", "path": "/m/rk-aaaaaaaaaaaa.int8.kasc"}));
         assert_eq!((job["samples"].as_array().unwrap().len(), job["examples"].as_array().unwrap().len()), (MIN, MIN));
@@ -1009,6 +1155,45 @@ mod tests {
     }
 
     #[test]
+    fn a_near_miss_is_revised_on_the_source_samples_until_a_revision_is_refused() {
+        let catalog = Revising { near: near_a() };
+        let mut buckets = Buckets::default();
+        for i in 0..MIN {
+            buckets.observe(&in_system("S", "MISS", A, &format!("s{i}"), "a", json!(1.0)));
+        }
+        for i in 1..REVISE_MIN_TRACES {
+            buckets.observe(&in_system("N", "MISS", B, &format!("n{i}"), "a", json!(1.0)));
+        }
+        assert_eq!(buckets.due(&none(), &catalog, MIN), None, "A is the template's; B has too few traces to show");
+        buckets.observe(&in_system("N", "MISS", B, "n0", "a", json!(1.0)));
+        assert_eq!(buckets.due(&none(), &catalog, MIN), Some((B.to_string(), Trigger::Revise)));
+        let job = buckets.job(B, Trigger::Revise, None, Some(&near_a())).unwrap();
+        assert_eq!(
+            (job["revises"]["name"].as_str(), job["revises"]["source_route_key"].as_str()),
+            (Some(near_a().module.as_str()), Some(A))
+        );
+        assert_eq!((job["system"].as_str(), job["source"]["system"].as_str()), (Some("N"), Some("S")));
+        assert_eq!(job["samples"].as_array().unwrap().len(), MIN, "certified on the source deployment's samples");
+        assert_eq!(job["examples"].as_array().unwrap().len(), REVISE_MIN_TRACES, "the near miss's own traces, shown");
+
+        // Refused once, the route waits like any refusal and then takes its own paths.
+        buckets.revision_refused(B);
+        buckets.failed(B, json!({"reason": "a different task"}), None);
+        for _ in 0..REVISE_MIN_TRACES {
+            buckets.observe(&in_system("N", "MISS", B, "same question", "a", json!(1.0)));
+        }
+        assert_eq!(buckets.due(&none(), &catalog, MIN), Some((B.to_string(), Trigger::Cold)));
+
+        // Without enough source samples to certify on, there is no revision.
+        let mut thin = Buckets::default();
+        thin.observe(&in_system("S", "MISS", A, "s", "a", json!(1.0)));
+        for i in 0..REVISE_MIN_TRACES {
+            thin.observe(&in_system("N", "MISS", B, &format!("n{i}"), "a", json!(1.0)));
+        }
+        assert_eq!(thin.due(&none(), &catalog, MIN), None);
+    }
+
+    #[test]
     fn a_failure_backs_off_until_the_trace_count_doubles_and_stops_after_max_tries() {
         let mut buckets = Buckets::default();
         for _ in 0..3 {
@@ -1029,7 +1214,7 @@ mod tests {
             buckets.observe(&line(A, "q", "a"));
         }
         assert_eq!(buckets.due(&none(), &no_template, MIN), None, "gave up after {MAX_TRIES} tries");
-        let job = buckets.job(A, Trigger::Cold, None).unwrap();
+        let job = buckets.job(A, Trigger::Cold, None, None).unwrap();
         assert_eq!(job["prior_failures"].as_array().unwrap().len(), MAX_PRIOR_FAILURES);
         buckets.compiled(A);
         assert!(buckets.due(&none(), &no_template, MIN).is_some(), "a mounted module starts the route's tries over");
@@ -1051,7 +1236,7 @@ mod tests {
         assert_eq!(buckets.due(&none(), &no_template, MIN), None);
         buckets.observe(&line(A, "refund window?", "14 days"));
         assert_eq!(buckets.due(&none(), &no_template, MIN), Some((A.to_string(), Trigger::Cold)));
-        let job = buckets.job(A, Trigger::Cold, None).unwrap();
+        let job = buckets.job(A, Trigger::Cold, None, None).unwrap();
         assert!(job["samples"].as_array().unwrap().iter().all(|e| e["reply"] == "14 days"));
         assert!(job["prior_failures"][0]["reason"].as_str().unwrap().starts_with("archived after mounting"));
     }
@@ -1090,7 +1275,7 @@ mod tests {
             buckets.observe(&line(A, "q", "a"));
         }
         buckets.observe(&line(B, "write a poem", "roses"));
-        let job = buckets.job(A, Trigger::Cold, None).unwrap();
+        let job = buckets.job(A, Trigger::Cold, None, None).unwrap();
         assert_eq!((job["name"].as_str(), job["round"].as_u64()), (Some("rk-aaaaaaaaaaaa.int8"), Some(0)));
         assert_eq!(job["ood_texts"], json!(["write a poem"]));
         assert_eq!((job["samples"].as_array().unwrap().len(), job["certify_share"].as_f64()), (3, Some(CERTIFY_SHARE)));

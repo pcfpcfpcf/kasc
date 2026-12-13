@@ -14,7 +14,7 @@
 //! literal span is its anchor, and only the templates whose anchor occurs in the prompt are
 //! matched in full.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -108,6 +108,8 @@ pub struct PromptTemplate {
     anchor: String,
     /// Characters of literal text: the more, the more specific the template.
     literal_chars: usize,
+    /// The literal text's words (`words`), each with its count: what a near miss shares.
+    literal_words: HashMap<String, usize>,
 }
 
 impl PromptTemplate {
@@ -175,6 +177,10 @@ impl PromptTemplate {
         });
         let key = format!("{KEY_PREFIX}{}", hex_sha256(canonical.to_string().as_bytes()));
         let literal_chars = literals.iter().map(|l| l.chars().count()).sum();
+        let mut literal_words: HashMap<String, usize> = HashMap::new();
+        for word in literals.iter().flat_map(|l| words(l)) {
+            *literal_words.entry(word.to_string()).or_default() += 1;
+        }
         Ok(PromptTemplate {
             key,
             arguments,
@@ -183,7 +189,21 @@ impl PromptTemplate {
             groups,
             anchor,
             literal_chars,
+            literal_words,
         })
+    }
+
+    /// The share of this template's literal words that a prompt holds, both counted as bags of
+    /// `words`: near 1 for a prompt that differs from an instance in a word or two
+    /// (docs/V2_PROPOSAL.md 8.3). `prompt_words` comes from `word_counts`.
+    pub fn word_share(&self, prompt_words: &HashMap<&str, usize>) -> f64 {
+        let total: usize = self.literal_words.values().sum();
+        let shared: usize = self
+            .literal_words
+            .iter()
+            .map(|(word, &n)| n.min(prompt_words.get(word.as_str()).copied().unwrap_or(0)))
+            .sum();
+        shared as f64 / total.max(1) as f64
     }
 
     /// The arguments of a normalised prompt, or `None` when it is not an instance.
@@ -264,6 +284,21 @@ fn on_grid(text: &str, step: f64) -> Option<f64> {
     let value: f64 = text.replace(',', "").parse().ok()?;
     let steps = value / step;
     ((steps - steps.round()).abs() <= ON_GRID && steps.abs() <= MAX_STEPS).then_some(value)
+}
+
+/// A text's words: runs of letters and digits. Punctuation joined to a placeholder in a template
+/// ("{company}'s", "${limit},") then splits the same way as in the prompt.
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
+}
+
+/// Each of a text's `words` with its count.
+pub fn word_counts(text: &str) -> HashMap<&str, usize> {
+    let mut counts = HashMap::new();
+    for word in words(text) {
+        *counts.entry(word).or_default() += 1;
+    }
+    counts
 }
 
 fn hex_sha256(bytes: &[u8]) -> String {
@@ -372,6 +407,23 @@ mod tests {
     fn refunds_for(company: &str, task: &str) -> Value {
         json!({"template": format!("You work for {{company}}'s team at {company}. {task} Reply REVIEW above ${{limit}}."),
                "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 1}]})
+    }
+
+    #[test]
+    fn a_prompt_that_differs_in_one_word_nearly_matches_and_another_task_does_not() {
+        let desk = PromptTemplate::parse(&json!({
+            "template": "You work for {company}'s refunds desk. Reply REVIEW for refunds over ${limit}, else reply APPROVE.",
+            "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 1}],
+            "response_format": ""}))
+        .unwrap();
+        let share = |prompt: &str| desk.word_share(&word_counts(&normalize(prompt)));
+        let instance = "You work for Acme's refunds desk. Reply REVIEW for refunds over $100, else reply APPROVE.";
+        assert!(desk.matches(&normalize(instance)).is_some());
+        assert_eq!(share(instance), 1.0);
+        let returns = "You work for Globex's returns desk. Reply REVIEW for refunds over $250, else reply APPROVE.";
+        assert!(desk.matches(&normalize(returns)).is_none());
+        assert!(share(returns) >= 0.9, "{}", share(returns));
+        assert!(share("You set the priority of support tickets. Reply P0, P1 or P2.") < 0.5);
     }
 
     #[test]

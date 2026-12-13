@@ -7,7 +7,8 @@ For the refund route it returns a `table` spec, a decision table over the JSON m
 (REVIEW above 100, else APPROVE). For the refunds desk (tests/e2e_template.rs) it also writes the
 system prompt as a template whose `limit` the table compares the amount with. For the refund
 amounts route (tests/e2e_reply.rs), whose upstream sometimes writes reasoning before its label, it
-declares the reply format `label`. For anything else plain `embed_head`. Each call writes the prompt and the environment it saw to RECORD_DIR, so a test
+declares the reply format `label`. Asked to revise a template (tests/e2e_revise.rs), it makes the
+desk an argument too. For anything else plain `embed_head`. Each call writes the prompt and the environment it saw to RECORD_DIR, so a test
 can check the loop guard stripped kascd's address.
 """
 
@@ -28,6 +29,10 @@ DESK_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1}],
               "rules": [{"if": [{"field": "amount", "op": ">", "argument": "limit"}], "then": "REVIEW"}],
               "otherwise": "APPROVE"}
 
+REVISED_DESK_TEMPLATE = {
+    "template": "You work for {company}'s {desk} desk. Reply REVIEW for refunds over ${limit}, else reply APPROVE.",
+    "arguments": [{"name": "company", "type": "text"}, {"name": "desk", "type": "text"},
+                  {"name": "limit", "type": "number", "step": 1}]}
 AMOUNT_TABLE = {"fields": [{"name": "amount", "type": "number", "step": 1}],
                 "rules": [{"if": [{"field": "amount", "op": ">", "value": 100}], "then": "REVIEW"}],
                 "otherwise": "APPROVE"}
@@ -39,7 +44,9 @@ stamp = f"{time.time_ns()}"
 (record / f"{stamp}.prompt.txt").write_text(prompt)
 (record / f"{stamp}.env.json").write_text(json.dumps(dict(os.environ)))
 
-if "refund amounts" in prompt:
+if "Decide whether the new prompt is the same task" in prompt:
+    spec = {"same_task": True, "prompt_template": REVISED_DESK_TEMPLATE}
+elif "refund amounts" in prompt:
     spec = {"template": "table", "table": AMOUNT_TABLE, "reply_format": "label"}
 elif "refunds desk" in prompt:
     spec = {"template": "table", "table": DESK_TABLE, "prompt_template": DESK_TEMPLATE}

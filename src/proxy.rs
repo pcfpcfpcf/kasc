@@ -25,7 +25,7 @@ use serde_json::{json, Map, Value};
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, Semaphore};
 
-use crate::compiler::{self, Compiler, RouteModule, WorkerOutcome};
+use crate::compiler::{self, Catalog, Compiler, NearTemplate, NearTemplates, RouteModule, WorkerOutcome};
 use crate::embed::Embedder;
 use crate::home::{Home, PidFile};
 use crate::kasc::{Mode, Scope};
@@ -317,6 +317,23 @@ async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
     }
 }
 
+/// The compiler's view of the mounted modules: which template route a prompt belongs to, and,
+/// when a synthesis LLM can revise templates, which active template it nearly matches.
+struct Mounted {
+    registry: Arc<Registry>,
+    near: Option<NearTemplates>,
+}
+
+impl Catalog for Mounted {
+    fn template_route(&self, system: &str, response_format: &str) -> Option<String> {
+        self.registry.template_route(system, response_format)
+    }
+
+    fn near_template(&self, system: &str, response_format: &str) -> Option<NearTemplate> {
+        self.near.as_ref()?.near(system, response_format)
+    }
+}
+
 /// Tails the trace log and compiles one due route at a time. A first module mounts in shadow
 /// through the same path as `/v1/reload`; a recompile mounts active, and then the module it
 /// replaces is archived in one more registry swap.
@@ -328,9 +345,10 @@ async fn compile_loop(state: Arc<AppState>, compiler: Arc<Compiler>) {
         let registry = state.snapshot();
         let owned = RouteModule::of_routes(registry.modules(), &state.modules_dir);
         let polling = compiler.clone();
-        let templated = move |system: &str, response_format: &str| registry.template_route(system, response_format);
+        let near = compiler.revises().then(|| NearTemplates::of(registry.modules(), &state.modules_dir));
+        let catalog = Mounted { registry, near };
         let Ok(Some((route_key, trigger, job))) =
-            tokio::task::spawn_blocking(move || polling.poll(&owned, &templated)).await
+            tokio::task::spawn_blocking(move || polling.poll(&owned, &catalog)).await
         else {
             continue;
         };

@@ -5,6 +5,8 @@ Newest first. Versions follow the `version` in Cargo.toml.
 ## Unreleased (branch `v2`)
 
 ### Added
+- Template revision (docs/V2_PROPOSAL.md 8.3). A prompt that nearly matches an active template module's template is due on the `revise` path once it has 3 traces: its words must hold 90% of the template's literal words, and it must not be an instance. The synthesis LLM judges whether it is the same task and rewrites the template to cover both prompts. The worker compiles the old table with the new template on the source deployment's samples, born in shadow, and the two modules coexist. `tests/e2e_revise.rs` drives it end to end.
+- `kasc_table.written`, a receipt's canonical table written back as a spec, and `kasc_synth.ask`, the transport without spec validation.
 - Reply formats (docs/V2_PROPOSAL.md 8.2). `kasc.abi.reply_format` is `text` (the default, exact as before) or `label`. Under `label` a reply's answer is the reply, or its last line, when that is one of the module's answers. Shadow, critical misses, canaries and certification all compare answers (`src/reply.rs`, `scripts/kasc_reply.py`, one shared fixture).
   - The synthesis LLM declares `label` in the spec, and the worker keeps it only if 90% of fit replies are already a bare label.
   - `tests/e2e_reply.rs` drives it end to end.

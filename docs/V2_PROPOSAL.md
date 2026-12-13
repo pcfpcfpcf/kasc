@@ -832,6 +832,8 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 3. An end-to-end test: Acme's "refunds desk" template is served. Globex's "returns desk" prompt is a near miss. The revision is promoted on Globex's traffic and answers Globex at its own limit, while Acme keeps its own module.
 4. Live, pre-registered (U3): U2's end state resumed, with U2's two unserved tenants sent again.
 
+*Stages 1–3 built 2026-12-13* (docs/LOG.md). A near miss's word share is computed on runs of letters and digits, so punctuation joined to a placeholder ("{company}'s", "${limit},") counts as in the prompt. Splitting on whitespace instead put the test's one-word near miss at 75%.
+
 **Out of scope:**
 - Archiving the old module once the revision is promoted. It still serves its source deployment, and the library grows by one module per revision.
 - Revising a text argument's bounds.
