@@ -1,11 +1,16 @@
-"""Asking Claude through the Message Batches API under a spending cap (G3, R4).
+"""Asking Claude through the Message Batches API under a spending cap (G3, R4, U1).
 
     ok = send(prompts, path, budget, spent, log)   # {custom_id: prompt}; False when the budget stopped it
+    ok = send(prompts, path, budget, spent, log, request=build, chunk=n)   # any request shape
+
+`request(prompt)` builds a request's parameters other than the model; by default the prompt is
+one user message at the synthesis settings (G3, R4).
 
 Every reply is kept in a JSON store at `path`, so building and scoring never ask again, and a run
 stopped while waiting collects its batches before sending anything. A batch is sent only if
 `spent()` plus the batch's worst case (every request using MAX_TOKENS) stays within the budget;
-a request the API failed is sent once more.
+a request the API failed is sent once more. A request's input is bounded by its UTF-8 bytes (a
+token covers at least one byte), so no request is counted through the API.
 """
 
 import json
@@ -21,20 +26,40 @@ MAX_TOKENS = 16_000
 PRICE_IN, PRICE_OUT, BATCH_DISCOUNT = 4.00, 20.00, 0.5
 CHUNK = 40
 POLL_SECONDS = 30
+# Tokens the API adds around a request's text (role markers), on top of the bytes bound.
+FRAMING_TOKENS = 64
 
 
-def api_client():
-    """An Anthropic client with ANTHROPIC_API_KEY from the environment or the repository's .env
-    (git-ignored); the key is never printed."""
-    import anthropic
-
+def api_key():
+    """ANTHROPIC_API_KEY from the environment or the repository's .env (git-ignored); never printed."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         env = REPO / ".env"
         for line in env.read_text().splitlines() if env.exists() else []:
             key, _, value = line.partition("=")
             if key.strip() == "ANTHROPIC_API_KEY":
                 os.environ["ANTHROPIC_API_KEY"] = value.strip().strip("'\"")
-    return anthropic.Anthropic()
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit("no ANTHROPIC_API_KEY in the environment or in .env")
+    return os.environ["ANTHROPIC_API_KEY"]
+
+
+def api_client():
+    """An Anthropic client with the key from `api_key`."""
+    import anthropic
+
+    return anthropic.Anthropic(api_key=api_key())
+
+
+def synthesis_request(prompt):
+    """G3's and R4's request: the prompt as one user message, at the synthesis settings."""
+    return {"max_tokens": MAX_TOKENS, "output_config": {"effort": EFFORT},
+            "messages": [{"role": "user", "content": prompt}]}
+
+
+def input_bound(params):
+    """At least the input tokens of a request: the UTF-8 bytes of its system prompt and messages."""
+    text = json.dumps([params.get("system", ""), params["messages"]], ensure_ascii=False)
+    return len(text.encode("utf-8")) + FRAMING_TOKENS
 
 
 def cost(usage):
@@ -96,9 +121,10 @@ def collect(client, store, batch_id, path, spent, log):
     return retry
 
 
-def send(prompts, path, budget, spent, log):
+def send(prompts, path, budget, spent, log, request=synthesis_request, chunk=CHUNK):
     """Asks for every prompt without a successful reply in the store at `path`, in batches the
-    budget allows. True when every prompt has a reply; False when the budget stopped it."""
+    budget allows (at most `chunk` requests each). True when every prompt has a reply; False when
+    the budget stopped it."""
     from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
     from anthropic.types.messages.batch_create_params import Request
 
@@ -107,27 +133,23 @@ def send(prompts, path, budget, spent, log):
     for batch in store["batches"]:  # a run stopped while waiting: collect before sending anything
         if not batch.get("collected"):
             collect(client, store, batch["id"], path, spent, log)
-    counted = {}  # attempts share a prompt; count each prompt once
-    for prompt in set(prompts.values()):
-        counted[prompt] = client.messages.count_tokens(model=MODEL, messages=[{"role": "user", "content": prompt}])
-    tokens = {custom_id: counted[prompt].input_tokens for custom_id, prompt in prompts.items()}
+    params = {custom_id: request(prompt) for custom_id, prompt in prompts.items()}
     pending = [c for c in prompts if store["replies"].get(c, {}).get("result") != "succeeded"]
     log(f"{len(prompts)} requests, {len(pending)} pending; spent so far ${spent():.2f} of ${budget:.2f}")
     while pending:
-        worst = [(tokens[c] * PRICE_IN + MAX_TOKENS * PRICE_OUT) * BATCH_DISCOUNT / 1e6 for c in pending]
+        worst = [(input_bound(params[c]) * PRICE_IN + params[c]["max_tokens"] * PRICE_OUT) * BATCH_DISCOUNT / 1e6
+                 for c in pending]
         room = budget - spent()
-        take = affordable(worst, room)
+        take = affordable(worst, room, chunk)
         if take == 0:
             log(f"stopping: ${room:.2f} left, under the worst case of one more request (${worst[0]:.2f})")
             return False
-        chunk, pending = pending[:take], pending[take:]
-        params = {c: MessageCreateParamsNonStreaming(
-            model=MODEL, max_tokens=MAX_TOKENS, output_config={"effort": EFFORT},
-            messages=[{"role": "user", "content": prompts[c]}]) for c in chunk}
-        batch = client.messages.batches.create(requests=[Request(custom_id=c, params=params[c]) for c in chunk])
-        store["batches"].append({"id": batch.id, "requests": chunk,
+        sent, pending = pending[:take], pending[take:]
+        requests = [Request(custom_id=c, params=MessageCreateParamsNonStreaming(model=MODEL, **params[c])) for c in sent]
+        batch = client.messages.batches.create(requests=requests)
+        store["batches"].append({"id": batch.id, "requests": sent,
                                  "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
         save_replies(path, store)
-        log(f"batch {batch.id}: {len(chunk)} requests (worst case ${sum(worst[:take]):.2f})")
+        log(f"batch {batch.id}: {len(sent)} requests (worst case ${sum(worst[:take]):.2f})")
         pending += collect(client, store, batch.id, path, spent, log)
     return True
