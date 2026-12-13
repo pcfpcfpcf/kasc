@@ -457,8 +457,8 @@ def spend(records, calls, refs, window=None):
                 with_kascd["compiler"] += call.get("usd", 0.0)
         elif call.get("id") in ids:
             with_kascd[call["kind"]] += call.get("usd", 0.0)
-    route_cost = collections.defaultdict(list)
-    for r in chosen:
+    route_cost = collections.defaultdict(list)  # over the whole run: a window may hold no MISS of a route
+    for r in records:
         if r.get("status") != "HIT" and r.get("usage"):
             route_cost[r["route"]].append(call_cost(r["usage"]))
     counterfactual, estimated = 0.0, 0
