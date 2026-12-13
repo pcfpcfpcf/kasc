@@ -2,6 +2,22 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: U1, kascd live in front of Claude, changes nothing yet
+
+Experiment U1 (research/RESEARCH_LOG.md) ran kascd at its defaults between a six-route application and Claude Opus 5.5, which also wrote the modules. No runtime code changed. These are the findings the runtime has to answer, each waiting for a decision:
+- *Exact-text agreement.*
+  - Claude wrapped the right label in prose in 0.46% of one route's replies (`"Full outage → P0.\n\nP0"`).
+  - A correct decision table was refused for it: 1 such reply in 229 certify samples bounds the error at 2.05%, above ε.
+  - The route then waited for its traces to double, and was served for its last 33 requests only.
+  - Options for the design entry:
+    - a reply format in the route's spec (the label alone) that both the certificate and shadow apply;
+    - counting such replies apart from wrong labels;
+    - leaving it as it is, and documenting that the upstream must answer in a clean format.
+- *Back-off after a near miss.* A refusal whose bound misses ε by a hair still waits for doubled traffic. A sooner retry after a near miss could have served `support_priority` hundreds of requests earlier than request 1,968. By how much is for the design entry to work out.
+- *The cold path on JSON messages.* It built a module from repeated JSON messages, and shadow archived it at 3/15 agreement. No client was harmed, but it cost a back-off. Messages that are JSON objects should probably not take the cold path.
+- *Refused receipts.* They should record the template tried and the spec the LLM wrote. Finding the cause above took the meter's token counts.
+- *Structured outputs.* kascd reads an Anthropic request's response format from `output_format`, the old beta field. The API now takes `output_config.format`, so such requests share a route key with plain ones. U1 sent none.
+
 ## 2026-12-07: template routes
 
 The design (docs/V2_PROPOSAL.md 8.1, entry below) is built: a module compiled from one deployment's traffic serves every deployment of its task, reading each one's thresholds from its own system prompt.

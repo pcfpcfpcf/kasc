@@ -2,6 +2,137 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## U1: kascd live in front of Claude, at its defaults (v2, 2026-12-13)
+
+Question: is kascd, as built, usable between a real application and Claude? Pre-registered in commit `2de6727` and amended before the run in `8a55181` (docs/V2_PROPOSAL.md 7.4). Code: `experiments/u1_live.py`, the application in `experiments/generators/app.py`, the meter in `experiments/meter.py`. Evidence: `experiments/results/u1_requests.jsonl`, `u1_meter.jsonl` and `u1_kascd.json` (commit `e15f48f`), `u1_references.json` and `u1_throughput.json` (`a0d8c2f`). Scores: `u1_live.json`. The run was on commit `8a55181`, clean tree.
+- *Setup:* kascd's release build with every default (ε = 2%, δ = 5%, canary 2%, promotion at 25 shadow observations). The compiler's synthesis backend was `anthropic_api` with Claude Opus 5.5.
+- *Traffic:* a simulated application sent 10,700 requests over six routes through the official `anthropic` SDK, 8 at a time, 1 in 5 streamed. Every request was to `claude-opus-5-5` at its default effort.
+- *References:* Claude answered every HIT again, plus 200 random MISS requests per label route, through the Message Batches API.
+- *Cost:* live **$12.91** (the application's upstream calls $12.51, 9 compiler calls $0.32, 49 canaries $0.08), references $2.69, pilot $0.035. Total **$15.64** of the maintainer's $30 key.
+- *Duration:* 18.5 minutes. No failed attempt, and no request spanned a host sleep.
+
+**Verdict on the pre-registered hypotheses**
+- *H1, no silent damage:* **holds.**
+  - `card_fraud`: kascd and Claude's reference disagree on 0.1% of HITs, against Claude's own 0.0%.
+  - `refund_request`: 0.4% of HITs, against Claude's own 1.0%.
+  - All 6 of these disagreements are Claude writing its reasoning before the same label (`"Attempts 16 ≥ 5 → BLOCK.\n\nBLOCK"`). kascd gave the rule's answer on all 2,503 HITs.
+- *H2, rule routes are served:* **fails,** on one route of three.
+  - `card_fraud` and each of the three refund tenants: 100% of the final third served.
+  - `support_priority`: 4.9% (finding 3).
+- *H3, open-ended traffic is left alone:* **holds.** 0 HITs on `rewrite`.
+- *H4, drop-in:* **holds.** 10,700 requests through the official SDK, 2,123 of them streamed (473 HITs), with no failed attempt.
+- *H5, it pays:* **fails.** Over the final third the live spend was 61% of the counterfactual, against ≤ 50% needed. Over the whole run it was 79% ($12.91 against $16.38).
+- *H6, latency:* **holds.** The client's median HIT took 1.4–1.6 ms on the rule routes, against 0.82–1.19 s for a MISS. kascd's own median was 137–169 µs under live load. The text routes had no HITs.
+- *Decision, as pre-registered:* H2 fails, so the step that blocked it is the next work. That step is certification against exact reply text (finding 3).
+
+**Findings**
+1. **Where it works, it is exact.**
+   - Claude Opus 5.5 wrote a decision table and a prompt template for `card_fraud` and for the refund family from their first ~560 traces. Each certified, went 25/25 in shadow and was promoted.
+   - Their certificates: 0 errors in 228 answered (bound 1.31%) and 1 in 241 (1.95%).
+   - From then on they answered every request of their routes, and all of their canaries (23 and 26) agreed with Claude.
+   - Against the rules, kascd's 2,503 HITs were all correct. Claude's reference replies to the same requests were correct on 99.6–100%.
+2. **A template route served deployments it was never compiled from, live.**
+   - The refund module was compiled from Saltmarsh Co's traffic (damaged items within 96 days, returns within 27, or 64 for gold customers). It answered Fabrikam's (120, 32, 81) and Willow Street's (106, 20, 83) requests at their own limits: 547 HITs, all correct, and every request in their final thirds.
+   - Opus marked company, team and the three day limits as arguments. It also wrote templates for the single-deployment routes, so their keys are `template:` keys too.
+3. **One formatting slip by the upstream held a rule route back for ~1,400 requests.**
+   - On `support_priority`, Claude put its reasoning before the label in 9 of 1,967 replies (0.46%), e.g. `"Full outage → P0.\n\nP0"`, each with the right label.
+   - kascd compares reply text exactly, and its first compile there had 229 certify samples. With one such reply among them, the bound is 2.05%, above ε. Opus's table was therefore refused (`no answer threshold certifies error <= 2.0%`).
+   - The route then backed off until its traces doubled. The second attempt, at 1,812 traces, certified at 1 error in 613 (0.77%) and was promoted at request 1,968 of 2,000.
+   - With 0.46% such replies, the first certificate at 229 samples fails about two times in three. The refund family's certificate (1 in 241, 1.95%) was the same near miss, on the lucky side.
+   - Earlier on the same route, the cold path compiled a module from messages repeated 3 times (the policy's grid repeats some). Shadow archived it at 3/15 agreement before any client saw it. On JSON messages, cosine ≥ 0.96 between embeddings does not mean the same answer.
+4. **Text classification certified nothing at ε = 2%,** as in the live test of 2026-12-06 with qwen.
+   - `voice_router` (18 skills) was refused at 560 and 1,120 traces, and was compiling again when the run ended. `injection_guard` was refused at 561 and 1,122.
+   - Opus chose `embed_head` for both (13- and 30-token replies).
+   - Claude itself matches the datasets' labels on only 92.0% and 95.8% of these requests, and refused 14 guard prompts outright (`stop_reason: refusal`, no text).
+   - Nothing was served, so nothing was wrong, and nothing was saved.
+5. **Compiling is cheap; the cold start is what costs.**
+   - The 9 Opus calls of the compiler cost $0.32, $0.013–0.060 each. A served route then costs its canaries, 2% of its HITs.
+   - Each rule route paid ~560–660 upstream calls before its first HIT, its certificate's samples plus the shadow.
+   - The final third still paid for the two text routes, `rewrite` and most of `support_priority`, hence H5.
+6. **Throughput.** ApacheBench on one rule route's HIT, on this 10-core Mac (load ~2.5), canaries and compiler off, no upstream: **13,693 requests/s** on one connection, **37,787** at 16 and 35,898 at 64, all 30,001 HITs, no failure.
+7. **Observability gap.** A refused compile's receipt names the failing gate, but not the template the worker tried or the spec the LLM wrote. Finding 3 had to be traced through the meter's token counts and Claude's replies.
+
+**What it means:** kascd is usable today for routes that apply a rule to the fields of a JSON message:
+- its answers there were exact, 1.5 ms instead of ~1 s, at tens of thousands of requests per second;
+- the module cost a few cents to write;
+- safety held everywhere: shadow, canaries and refusals kept every wrong module away from clients.
+
+Two things stand in the way of "usable" in general:
+- *(i)* An upstream that occasionally wraps its label in prose turns a correct module into a refused one, because agreement is exact text. That is finding 3, and the decision H2's failure points to.
+- *(ii)* Free-text classification does not certify at 2% within a couple of thousand requests.
+
+Neither caused a wrong answer; both cost savings. The decisions are the maintainer's:
+- how agreement treats a reply that carries the module's label with prose around it;
+- whether a near-miss refusal (bound just above ε) should wait for doubled traffic;
+- the default ε for text routes;
+- recording the spec in refused receipts.
+
+**Caveats:**
+- One run, not replicated.
+- The rule routes' traffic and tenants are synthetic.
+- One model at its default effort.
+- The references were taken later, through the batch API.
+- The host was shared (load 1.6–7.0).
+- The application sent 8 requests at a time, so wall-clock timings are this setup's.
+
+### Tables (generated by `python -m experiments.u1_live --markdown`)
+
+Commit `8a55181`; 10700 of 10700 requests in 18 min; load average 1.6–7.0; 0 requests spanned a host sleep.
+
+| Route | Requests | Served (run) | Served (final third) | First HIT | HIT disagreement | Claude self-disagreement |
+|---|---:|---:|---:|---:|---|---|
+| support_priority | 2000 | 1.7% | 4.9% | 1968 | 0.0% [0.0%, 10.6%] (0/33) | 0.5% [0.0%, 2.8%] (1/200) |
+| card_fraud | 2000 | 69.0% | 100.0% | 622 | 0.1% [0.0%, 0.5%] (2/1379) | 0.0% [0.0%, 1.8%] (0/200) |
+| refund_request | 2400 | 45.5% | 100.0% | 1310 | 0.4% [0.1%, 0.9%] (4/1091) | 1.0% [0.1%, 3.6%] (2/200) |
+| voice_router | 2400 | 0.0% | 0.0% | – | – | 1.5% [0.3%, 4.3%] (3/200) |
+| injection_guard | 1500 | 0.0% | 0.0% | – | – | 0.0% [0.0%, 1.8%] (0/200) |
+| rewrite | 400 | 0.0% | 0.0% | – | – | – |
+| refund_request / Saltmarsh Co | 1200 | 45.3% | 100.0% | 657 | 0.7% [0.2%, 1.9%] (4/544) | 1.9% [0.2%, 6.5%] (2/108) |
+| refund_request / Fabrikam | 720 | 43.9% | 100.0% | 405 | 0.0% [0.0%, 1.2%] (0/316) | 0.0% [0.0%, 6.7%] (0/53) |
+| refund_request / Willow Street | 480 | 48.1% | 100.0% | 250 | 0.0% [0.0%, 1.6%] (0/231) | 0.0% [0.0%, 9.0%] (0/39) |
+
+| Route | Claude live accuracy | kascd HIT accuracy | Claude on the same HITs |
+|---|---|---|---|
+| support_priority | 99.5% [99.1%, 99.8%] (1958/1967) | 100.0% [89.4%, 100.0%] (33/33) | 100.0% [89.4%, 100.0%] (33/33) |
+| card_fraud | 100.0% [99.4%, 100.0%] (621/621) | 100.0% [99.7%, 100.0%] (1379/1379) | 99.9% [99.5%, 100.0%] (1377/1379) |
+| refund_request | 99.9% [99.6%, 100.0%] (1308/1309) | 100.0% [99.7%, 100.0%] (1091/1091) | 99.6% [99.1%, 99.9%] (1087/1091) |
+| voice_router | 92.0% [90.8%, 93.0%] (2207/2400) | – | – |
+| injection_guard | 95.8% [94.7%, 96.8%] (1437/1500) | – | – |
+| refund_request / Saltmarsh Co | 99.8% [99.2%, 100.0%] (655/656) | 100.0% [99.3%, 100.0%] (544/544) | 99.3% [98.1%, 99.8%] (540/544) |
+| refund_request / Fabrikam | 100.0% [99.1%, 100.0%] (404/404) | 100.0% [98.8%, 100.0%] (316/316) | 100.0% [98.8%, 100.0%] (316/316) |
+| refund_request / Willow Street | 100.0% [98.5%, 100.0%] (249/249) | 100.0% [98.4%, 100.0%] (231/231) | 100.0% [98.4%, 100.0%] (231/231) |
+
+| Route | HIT p50 / p99 ms | MISS p50 / p99 ms | kascd HIT p50 µs |
+|---|---|---|---:|
+| support_priority | 1.4 / 3.8 | 891.3 / 2471.9 | 137 |
+| card_fraud | 1.6 / 7.3 | 831.3 / 2071.1 | 146 |
+| refund_request | 1.6 / 5.0 | 825.0 / 2001.6 | 169 |
+| voice_router | – | 1032.9 / 3478.2 | – |
+| injection_guard | – | 1003.4 / 3956.0 | – |
+| rewrite | – | 1194.9 / 2900.1 | – |
+
+| Spend | With kascd | Without (counterfactual) | Ratio |
+|---|---:|---:|---:|
+| run | $12.91 (app $12.51, compiler $0.32, canary $0.08) | $16.38 | 79% |
+| final | $3.34 (app $3.18, canary $0.06, compiler $0.11) | $5.49 | 61% |
+
+References cost $2.69.
+
+| Hypothesis | Holds | Detail |
+|---|---|---|
+| H1 | yes | `{"routes": {"card_fraud": 0.0014503263234227702, "refund_request": -0.006333638863428048}}` |
+| H2 | **no** | `{"served_final": {"support_priority": 0.049475262368815595, "card_fraud": 1.0, "refund_request/Saltmarsh Co": 1.0, "refund_request/Fabrikam": 1.0, "refund_request/Willow Street": 1.0}}` |
+| H3 | yes | `{"hits": 0}` |
+| H4 | yes | `{"unexplained": 0}` |
+| H5 | **no** | `{"ratio": 0.60845645965996}` |
+| H6 | yes | `{"hit_p50_ms": {"support_priority": 1.3742090086452663, "card_fraud": 1.6073330043582246, "refund_request": 1.6329170030076057, "voice_router": null, "injection_guard": null}}` |
+
+| Route | Concurrency | Requests/s | p50 ms | p99 ms | Failed |
+|---|---:|---:|---:|---:|---:|
+| support_priority | 1 | 13693 | 0 | 0 | 0 |
+| support_priority | 16 | 37787 | 0 | 1 | 0 |
+| support_priority | 64 | 35898 | 2 | 4 | 0 |
+
 ## R4: a route's identity as its prompt's template (v2, 2026-12-07)
 
 Question: can a route be identified by its prompt's template, with the prompt's arguments read by the module? That would let one module, written from one deployment of a task, serve deployments of the same task it never saw, each with its own thresholds. Pre-registered in commit `d9b7185` (docs/V2_PROPOSAL.md 7.4) before any synthesis. Code: `experiments/r4_identity.py`, the families in `experiments/generators/families.py`, the matcher in `scripts/kasc_template.py`, and table arguments in `scripts/kasc_table.py`. Replies: `experiments/results/r4_replies.json`, commit `7638668`. Result file: `experiments/results/r4_identity.json`, from that commit, clean tree.

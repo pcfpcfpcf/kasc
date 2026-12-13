@@ -564,6 +564,17 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - **H6** applies to a text route only if it has HITs.
   - **Final-third spend** counts the compiler calls that start while the final third's requests are in flight.
 
+**U1 outcome** (research/RESEARCH_LOG.md): H1, H3, H4 and H6 hold; H2 and H5 fail. $15.64 spent in all.
+- *Exact where it serves:* the 2,503 HITs were all the rule's answer.
+  - Every disagreement with Claude's reference (6) is Claude writing its reasoning before the same label.
+  - The refund template served two tenants it was never compiled from.
+- *H2 fails on `support_priority`:* 0.46% of Claude's replies wrapped the right label in prose.
+  - Agreement is exact text, so one such reply among the first 229 certify samples refused a correct table (bound 2.05%).
+  - The back-off then delayed the route to its last 33 requests.
+- *H5 fails:* final-third spend was 61% of the counterfactual. Neither text route certified at ε = 2%, and `support_priority` was served late.
+- *Throughput:* 37,787 HITs/s on one rule route.
+- *Decision (H2):* how agreement treats a reply that carries the module's label inside prose is the next work, with the back-off after a near-miss refusal. Both need a design entry and the maintainer's choice.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -583,7 +594,7 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude?
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next).
 6. R6, G6, R5.
 
 ### 7.6 Rules
