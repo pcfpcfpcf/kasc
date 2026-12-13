@@ -2,6 +2,31 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: modules are compared on answers, built
+
+V2_PROPOSAL 8.2 is built as designed: worker, kascd, an end-to-end test and an offline check on U1's own traffic.
+
+**Decisions made while building**
+- *A label is one line.* Under `label`, the labels are the route's one-line classes. Found by the worker test: a wrapped reply that recurs verbatim becomes a class of its own, and was then read as a label of itself. Real wrapped replies seldom recur, but Opus's did in U1 (`"Full outage → P0.\n\nP0"`, merged by its own `label_map`).
+- *`certify` keeps its contract.* `certify_with_evidence` also returns the first test's evidence, so G3's and R4's code, which call `certify`, runs unchanged.
+- *A refusal's `attempt` names the module built.* A refused table falls back to `embed_head`, so the attempt records that template and `table_refused`, not only the spec.
+- *Rust reads the format from the ABI into the lifecycle state,* beside `critical_outputs`. `Lifecycle::observe_canary` now takes the answer and the reply and returns the verdict, and the free `agrees` is gone. One place reads replies.
+- *The retry factor is clamped in kascd too.* A growth that is not finite or not above 1 means doubling, and no growth exceeds doubling, so a worker bug cannot hold a route back longer than before.
+
+**Verified**
+- `tests/fixtures/replies.json` (13 cases, two formats) passes in Python and Rust.
+- 52 Python worker tests, 84 Rust unit tests and every e2e suite pass. Clippy and fmt are clean.
+- `tests/e2e_reply.rs` passed 3 runs in a row:
+  - 1 reply in 50 is wrapped;
+  - the table module certifies at its first attempt at ε = 2%;
+  - it goes 25/25 in shadow with a wrapped first observation;
+  - it answers the bare label, and a canary whose reply is wrapped agrees.
+- The offline re-score of U1 (research/RESEARCH_LOG.md): the attempt U1 refused certifies under `label`.
+
+**Not done**
+- A live confirmation, which needs its own pre-registration and spend.
+- `tests/e2e_compile.rs` has the shadow race fixed here in `e2e_reply.rs`: it checks the mode, then sends a request that must be a MISS, while promotion lands asynchronously. It has not failed yet; flagged, not changed.
+
 ## 2026-12-13: modules are compared on answers, designed (V2_PROPOSAL 8.2)
 
 The maintainer chose the first option U1 left open: a route declares its reply format, and kascd compares answers, not reply text. A near-miss refusal retries sooner.

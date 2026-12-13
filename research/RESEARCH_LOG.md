@@ -67,6 +67,16 @@ Neither caused a wrong answer; both cost savings. The decisions are the maintain
 - the default ε for text routes;
 - recording the spec in refused receipts.
 
+**Offline re-score after 8.2** (2026-12-13; `experiments/u1_rescore.py`, `experiments/results/u1_rescore.json`; nothing billed). This is the design's fourth stage, not part of the pre-registration.
+- *Question:* would `support_priority`'s first compile have certified under the reply format 8.2 added?
+- *Samples:* the 561 kascd held at that attempt, extracted from the run's trace log.
+  - The compiler tails the log every 2 s, so its bucket was not cut exactly at the cold module's archive. The reconstruction has 230 certify samples where U1's job had 229.
+- *Spec:* the table and template Claude wrote for the route's second compile, without its `label_map`. The first attempt's spec was not recorded.
+  - The second spec's `label_map` had merged `"Full outage → P0.\n\nP0"` into `P0`: Opus worked around the problem itself, once that wording had recurred 4 times.
+- *As text,* as U1 ran it, the attempt is refused again: 1 of 230 answers wrong, the one wrapped reply, with `retry_growth` 1.5.
+- *As label,* it certifies: 0 of 230 wrong, bound 1.29%, coverage 100%, with 1 reply read from its last line (99.7% of fit replies were bare labels).
+- *What it means:* the compile at the route's request 908 would have produced a certified module, against the one promoted at request 1,968. That is about 1,000 more of its 2,000 requests answerable locally, before shadow. A live run is needed to show it end to end.
+
 **Caveats:**
 - One run, not replicated.
 - The rule routes' traffic and tenants are synthetic.

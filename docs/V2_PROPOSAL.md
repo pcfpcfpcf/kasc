@@ -702,7 +702,7 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - *Revising a template* (R4 finding 2). A prompt route about to compile while its prompt misses a mounted template by one literal span will have its job carry that template and its source prompt. The model is then asked for one template that matches both, and the new module replaces the old when promoted.
 - *Per-deployment canaries.* A deployment whose canaries disagree would be cut off from its template route, without archiving the module every other deployment uses.
 
-### 8.2 Answers, not reply text (designed 2026-12-13, after U1)
+### 8.2 Answers, not reply text (designed and built 2026-12-13, after U1)
 **Principle:** a module is compared with the upstream on the answer a reply gives, read by one rule the route declares, not on the reply's characters. And a refusal that missed ε narrowly is retried as soon as the evidence could suffice.
 
 **Why** (U1, 7.4):
@@ -746,6 +746,10 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 2. kascd: the abi field, the rule in Rust on the same fixture, and shadow, critical and canary comparisons through it. Then the near-miss back-off, the JSON cold-path exclusion and `output_config.format`.
 3. An end-to-end test: a mock upstream wraps 1 reply in 50 in prose. The route's table module still certifies at its first attempt, goes 25/25 in shadow and serves.
 4. Offline, at no cost: U1's `support_priority` traces up to its first attempt, re-certified under `label` with the table Claude wrote for its second, show whether that attempt would have passed. A live confirmation comes after, pre-registered (7.4).
+
+**Built 2026-12-13** (docs/LOG.md), stages 1 to 4:
+- The offline re-score of stage 4 (research/RESEARCH_LOG.md, U1) refuses U1's first `support_priority` attempt as text, 1 of 230 wrong, as U1 did. As label it certifies, 0 of 230 wrong, bound 1.29%.
+- The live confirmation is still to be pre-registered and run.
 
 **Out of scope:**
 - Answers in JSON (`response_format`).
