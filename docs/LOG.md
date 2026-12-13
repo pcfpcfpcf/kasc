@@ -2,6 +2,14 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-13: U3, template revision confirmed live
+
+U3 (research/RESEARCH_LOG.md) resumed U2's end state with 8.3 and sent U2's two unserved tenants again. kascd revised the literal-team template at startup: Opus made `{team}` an argument. The revision was certified on the source tenant's samples and promoted 25/25, and it served both tenants in 100% of their final thirds, with all 811 HITs correct.
+- *Bug found while scoring, in the harness, not kascd:* the compile record mapped modules to routes from the run's own requests only. Fixed in `e800835`, and disclosed in the research log.
+- *Next, as I see it:*
+  - the open case is free-text classification at ε = 2% (U1 finding 4), which no live run has served;
+  - archiving a template module that a promoted revision supersedes (8.3, out of scope) once libraries grow.
+
 ## 2026-12-13: template revision, built (V2_PROPOSAL 8.3)
 
 Chosen after U2 without asking the maintainer, who asked me to make these calls. Template revision was the one remaining failure U2 showed, and it was already designed in outline (8.1).

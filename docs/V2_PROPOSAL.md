@@ -628,6 +628,11 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - The revision is certified on Saltmarsh's samples, so its certificate says nothing about Fabrikam's and Willow Street's limits until shadow and canaries do.
 - *Caveats:* one run, resumed from another, with one model and synthetic tenants. Whether Opus writes a literal team name again is not tested: U2's template is given.
 
+**U3 outcome** (research/RESEARCH_LOG.md): H1–H4 hold. $1.29.
+- The refund template was revised at startup: Opus made `{team}` an argument. The revision was certified on Saltmarsh's samples (0 errors in 266) and promoted 25/25.
+- Fabrikam and Willow Street were served in 100% of their final thirds (U2: 0%). All 811 HITs were correct, and the final third cost 1% of the counterfactual.
+- 8.3 is confirmed live.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -647,7 +652,7 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state.
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state. *Done* (8.3 confirmed).
 6. R6, G6, R5.
 
 ### 7.6 Rules
@@ -850,7 +855,7 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 1. `kasc_table.written` (the inverse of `validate`, which U1's re-score introduced). Then the worker's revise path, and `kasc_synth.ask` (the transport without spec validation).
 2. kascd: the template's literal words, `Registry::near_template`, the revise trigger and job.
 3. An end-to-end test: Acme's "refunds desk" template is served. Globex's "returns desk" prompt is a near miss. The revision is promoted on Globex's traffic and answers Globex at its own limit, while Acme keeps its own module.
-4. Live, pre-registered (U3): U2's end state resumed, with U2's two unserved tenants sent again.
+4. Live, pre-registered (U3): U2's end state resumed, with U2's two unserved tenants sent again. *Done:* H1–H4 hold (research/RESEARCH_LOG.md).
 
 *Stages 1–3 built 2026-12-13* (docs/LOG.md). A near miss's word share is computed on runs of letters and digits, so punctuation joined to a placeholder ("{company}'s", "${limit},") counts as in the prompt. Splitting on whitespace instead put the test's one-word near miss at 75%.
 
