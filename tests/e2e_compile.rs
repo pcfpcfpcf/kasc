@@ -183,16 +183,14 @@ async fn kascd_compiles_shadows_promotes_and_archives_its_own_modules() {
     let compiler = stats(&client, &base).await["compiler"].clone();
     assert_eq!((compiler["refused"].as_u64(), compiler["compiling"].is_null()), (Some(1), true), "{compiler}");
 
-    // 3. Shadow: requests still go upstream and every module answer is compared.
-    for i in 0..60 {
-        let row = module_rows(&client, &base).await.into_iter().find(|r| r["name"] == refund.as_str()).unwrap();
-        if row["mode"] == "active" {
-            break;
-        }
+    // 3. Shadow: requests still go upstream and every module answer is compared. Promotion lands
+    //    after the 25th observation is traced, so exactly 25 requests each are certain to be MISSes.
+    for i in 0..PROMOTION_TRACES as usize {
         let (ticket, amount) = &tickets[i % tickets.len()];
         let reply = send(&client, &url, &[], refund_request(ticket, *amount)).await;
         assert_eq!(reply.status, "MISS", "a shadow module never answers");
-        send(&client, &url, &[], request(POLICY_SYSTEM, WINDOW_QUESTION)).await;
+        let reply = send(&client, &url, &[], request(POLICY_SYSTEM, WINDOW_QUESTION)).await;
+        assert_eq!(reply.status, "MISS", "a shadow module never answers");
     }
     let rows =
         wait_for_modules(&client, &base, "both promoted", |rows| rows.iter().all(|r| r["mode"] == "active")).await;

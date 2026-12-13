@@ -65,7 +65,7 @@ V2_PROPOSAL 8.2 is built as designed: worker, kascd, an end-to-end test and an o
 
 **Not done**
 - A live confirmation, which needs its own pre-registration and spend.
-- `tests/e2e_compile.rs` has the shadow race fixed here in `e2e_reply.rs`: it checks the mode, then sends a request that must be a MISS, while promotion lands asynchronously. It has not failed yet; flagged, not changed.
+- `tests/e2e_compile.rs` has the shadow race fixed here in `e2e_reply.rs`: it checks the mode, then sends a request that must be a MISS, while promotion lands asynchronously. It has not failed yet; flagged, not changed. *Fixed later the same day* in `e2e_compile.rs` and `e2e_template.rs`: each sends exactly 25 shadow requests, then waits for promotion.
 
 ## 2026-12-13: modules are compared on answers, designed (V2_PROPOSAL 8.2)
 

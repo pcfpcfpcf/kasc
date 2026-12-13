@@ -94,12 +94,9 @@ async fn a_module_compiled_from_one_deployment_serves_its_task_at_each_deploymen
     assert!(prompt.contains("Mark as an argument every part of the system prompt"), "the LLM is asked for a template");
     println!("compiled {name} on {route}");
 
-    // 2. Globex, which kascd never compiled, earns the module's promotion in shadow.
-    for case in 0..60 {
-        let row = module_rows(&client, &base).await.into_iter().find(|r| r["name"] == name.as_str()).unwrap();
-        if row["mode"] == "active" {
-            break;
-        }
+    // 2. Globex, which kascd never compiled, earns the module's promotion in shadow. Promotion lands
+    //    after the 25th observation is traced, so exactly 25 requests are certain to be MISSes.
+    for case in 0..PROMOTION_TRACES as usize {
         let amount = AMOUNTS[case % AMOUNTS.len()];
         let reply = send(&client, &url, &[], desk_request("Globex Ltd", 250, 1000 + case, amount)).await;
         assert_eq!(reply.status, "MISS", "a shadow module never answers");
