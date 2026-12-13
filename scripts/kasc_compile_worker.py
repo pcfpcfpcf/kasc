@@ -652,7 +652,12 @@ def build_full(job, spec, synthesis, fit, certify_set, classes, embed, ood_texts
                                                        columns, reading, c.arguments)
     epsilon, delta = job["compiler"]["epsilon"], job["compiler"]["delta"]
     certificate, evidence = certify_with_evidence(tune_scores, tune_choice != c.labels, scores, losses, epsilon, delta)
-    certified = check_certified(certificate, len(certify_set), c.payload, evidence)
+    try:
+        certified = check_certified(certificate, len(certify_set), c.payload, evidence)
+    except Refused as refusal:  # what was built, which a refused table makes differ from the spec
+        refusal.facts["attempt"] = {"template": c.template, "synthesis": synthesis, "synthesis_spec": spec} | \
+            ({"table_refused": refused_table} if refused_table else {})
+        raise
     gates = reality_gates(certified, len(certify_set), x_certify, truth, columns, c.x, c.x_ood, fp32, c.served,
                           certificate.threshold, set(spec["critical_outputs"]), reading)
 
@@ -806,7 +811,7 @@ def run(job, embed):
         log(f"  {'PASS' if g['passed'] else 'FAIL'}  {g['name']:<21} {g['value']}  (needs {g['threshold']})")
     failed = [g for g in gates if not g["passed"]]
     if failed:
-        attempt = {k: receipt[k] for k in ("template", "synthesis", "synthesis_spec") if k in receipt}
+        attempt = {k: receipt[k] for k in ("template", "synthesis", "synthesis_spec", "table_refused") if k in receipt}
         raise Refused(f"Reality Gate failed: {', '.join(g['name'] for g in failed)}", gates, payload,
                       {"attempt": attempt})
     check_not_archived(payload, Path(job["archive_dir"]), gates)

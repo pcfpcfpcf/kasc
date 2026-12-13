@@ -292,7 +292,16 @@ class ReplyFormatTest(SpecTest):
         self.assertEqual((self.wrapped_certify, facts["retry_growth"]), (4, 1.5))
         self.assertEqual((facts["attempt"]["template"], facts["attempt"]["synthesis_spec"]["reply_format"]),
                          ("table", "text"))
+        self.assertNotIn("table_refused", facts["attempt"])
         self.assertIn("4 of 406 answered wrong", str(refused.exception))
+
+    def test_a_refusal_names_the_module_built_not_only_the_one_asked_for(self):
+        unknown_field = {**REVIEW_TABLE, "fields": [{"name": "total", "type": "number", "step": 1}]}
+        with self.assertRaises(worker.Refused) as refused:
+            self.run_with_spec(self.samples, {"template": "table", "table": unknown_field}, compiler=self.STRICT)
+        attempt = refused.exception.facts["attempt"]
+        self.assertEqual((attempt["template"], attempt["synthesis_spec"]["template"]), ("embed_head", "table"))
+        self.assertIn("a condition names one of the fields", attempt["table_refused"])
 
     def test_a_label_declaration_the_replies_do_not_bear_out_is_dropped(self):
         classes = {"REVIEW", "APPROVE", "why\n\nREVIEW"}  # a wrapped reply that recurs is still no label
