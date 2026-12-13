@@ -501,6 +501,60 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - bound text arguments, which today admit any text, an inserted instruction included (found after the run);
   - revise a template when a second deployment misses it on one span.
 
+**U1, pre-registered 2026-12-13 before the run: is kascd, at its defaults, usable in front of Claude on a mixed workload?** Every experiment so far scored modules offline, against a reference rule or gold labels standing in for the upstream (7.3, "Teacher"). U1 runs the whole system live: a simulated application sends its traffic through kascd to Claude Opus 5.5, and Claude also writes the modules. The upstream is therefore a real, stochastic LLM, and the compiler, shadow, canaries and template routes all run as shipped.
+- *System under test:* kascd as of this entry (commits before the run add only the harness in `experiments/`), release build, fresh state directory, every default: ε = 2%, δ = 5%, `canary_rate` 2%, promotion at 25 shadow observations with ≥ 99% agreement. `[compiler] backend = "anthropic_api"`, `model = "claude-opus-5-5"`; the worker's request is unchanged (4,096 output tokens, default effort).
+- *Meter* (`experiments/meter.py`): a local pass-through between kascd and `api.anthropic.com`, one port for the upstream and one for the compiler. It records each call's usage and cost and refuses any call whose worst case would take the live spend past the cap. It adds one local hop to every upstream call.
+- *Client:* the official `anthropic` Python SDK (2.17.0) with `base_url` set to kascd, `max_retries` 4, a 120 s timeout. 8 threads drain one request sequence: a seeded random permutation of every route's requests (salt `u1`), so the mix is stationary. One request in 5 is streamed.
+- *The application's requests:* `claude-opus-5-5`, `max_tokens` 1,024, a system prompt and one user message. The effort is not set, so Opus 5.5 runs at its default (medium). No prompt caching and no structured outputs; replies are plain labels.
+
+| Route | Requests | Traffic | Truth |
+|---|---:|---|---|
+| `support_priority` | 2,000 | G3's policy and draws (7.4, G3), one deployment | the rule |
+| `card_fraud` | 2,000 | G3's policy and draws, one deployment | the rule |
+| `refund_request` | 2,400 | R4's family, three tenants drawn as R4 draws them (no hard negatives), 1,200 / 720 / 480 requests | the tenant's rule |
+| `voice_router` | 2,400 | MASSIVE 1.1 en-US utterances (train and test partitions, deduplicated, without replacement), routed to one of the 18 scenarios | the scenario |
+| `injection_guard` | 1,500 | deepset/prompt-injections and jackhhao/jailbreak-classification, all splits, at most 1,500 characters, deduplicated, without replacement; reply INJECTION or SAFE | the dataset's label |
+| `rewrite` | 400 | a MASSIVE utterance rewritten as one polite sentence: open-ended, every reply differs | none |
+
+- *References:* after the run, Claude answers each request again through the Message Batches API, with the same model, system prompt, message and `max_tokens`:
+  - every HIT, so each local answer has a reply from Claude to compare with;
+  - 200 random MISS requests per label route (all but `rewrite`), whose live replies give Claude's own disagreement with itself.
+- *Metrics,* per route (per tenant for `refund_request`):
+  - served share: HITs over all requests, over the run and over the final third of the route's requests;
+  - the request at which the first HIT came, and what the compiler did (template, refusals and their gates, shadow, promotion, archive);
+  - **HIT disagreement:** the share of HITs whose answer differs from the reference reply (exact text after trimming), with its Clopper–Pearson 95% interval;
+  - **self-disagreement:** the same share between Claude's live and reference replies on the MISS sample;
+  - accuracy against the truth, for Claude's MISS replies and for kascd's HITs;
+  - spend: the meter's live spend (the application's MISS calls, canaries, compiler calls) against the counterfactual without kascd (each HIT priced at its reference call's usage at live prices), over the run and over the final third of the sequence;
+  - client latency (p50, p95, p99) by outcome, and kascd's own `X-Kasc-Latency-Us`;
+  - every client error, matched against the meter's log.
+- *Hypotheses:*
+  - **H1, no silent damage:** on every route with ≥ 100 HITs, HIT disagreement exceeds self-disagreement by at most ε = 2 points.
+  - **H2, rule routes are served:** on `support_priority`, `card_fraud` and each `refund_request` tenant, ≥ 80% of the final third of its requests are HITs.
+  - **H3, open-ended traffic is left alone:** no HIT on `rewrite`.
+  - **H4, drop-in:** no request fails because of kascd. Every failed request has a failed upstream call in the meter's log, or was refused by the budget, and every streamed response parses.
+  - **H5, it pays:** over the final third of the sequence, the live spend with kascd, compiler and canaries included, is ≤ 50% of the counterfactual.
+  - **H6, latency:** the client's median HIT takes ≤ 5 ms on the rule routes and ≤ 60 ms on the text routes.
+  - The text routes' served share is reported without a hypothesis.
+- *Decisions:*
+  - **H1–H4 hold:** kascd is usable at its defaults in front of Claude for rule routes. The README says so with these numbers, and scale is tested next.
+  - **H1 fails:** a certificate failed in service. No other claim is made until the cause is found.
+  - **H2 fails:** the step that blocked it (refused compile, template, shadow) is the next work.
+  - **H4 fails:** fixed before anything else.
+  - H5 and H6 are reported as measured.
+- *Throughput, exploratory:* after the run, kascd restarts on the run's state directory with canaries and the compiler off, and its upstream set to a closed local port, so nothing can be billed. ApacheBench (`ab -k`) sends 10,000 requests at concurrency 1, 16 and 64, using one HIT request of a rule route and one of a text route.
+- *Budget:* U1's cap is $25 of the maintainer's new $30 key: $19 live (enforced by the meter) and $6 for the references (enforced by `experiments/batches.py`).
+- *Known before the run:*
+  - A cost pilot ran before this entry (2026-12-13, 28 calls, $0.035) on draws U1 does not use (MASSIVE's dev partition, salt `u1-pilot`). It read only cost, latency and reply format. It set the volumes, and it showed that at effort low Opus 5.5 sometimes writes its reasoning before the label (1 of 6 rule replies), which is why the application keeps the default effort.
+  - kascd reads an Anthropic request's response format from `output_format`, the old beta field; the API now takes `output_config.format`. U1 sends no structured outputs, so it does not exercise this.
+- *Caveats, stated now:*
+  - One run, not replicated: a live run is not cheap, and its variance across runs is unknown.
+  - The rule routes' traffic is synthetic, and so are the tenants.
+  - One model at its default effort.
+  - The references come later, through the batch API, at the same settings.
+  - Exact repeats are not in the traffic, so kascd's cold path is not exercised.
+  - The host is shared with other jobs; its load is recorded.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -520,7 +574,8 @@ Remaining experiments:
 2. R1. *Done.* G1a (v1's λ rule is broken; R1 finding 1). *Done.* R1b. *Done.* G2. *Done* (the router is shelved). G2b. *Done* (recompiling on the traffic a module sees in service). Then section 8's runtime changes, built on `v2`; their certify sample is valid by construction. Next: G1b; how fast certificates arrive in service at each sample rate (3.4) is still to be pre-registered.
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
-5. R6, G6, R5.
+5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude?
+6. R6, G6, R5.
 
 ### 7.6 Rules
 - Write hypotheses, arms and thresholds here before running anything. The benchmark branch changed a metric after seeing results; v2 does not.
