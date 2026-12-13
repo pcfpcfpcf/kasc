@@ -9,8 +9,10 @@ sampled traces after its cold module was archived at 14:31:41.750Z, which droppe
 `--extract` reads them from the run's git-ignored trace log into the committed
 `experiments/results/u1_first_attempt.json`. The spec is the table and prompt template Claude Opus
 5.5 wrote for the route's second compile, which certified; the first attempt's spec was not
-recorded, the gap 8.2 closes. Its `label_map` is left out, so the two arms differ only in the reply
-format. The compile worker certifies the spec as `text`, as U1 did, and as `label`.
+recorded, the gap 8.2 closes. The receipt keeps the table in kasc_table's canonical form, which is
+written back in the spec's form and checked to parse to the same table. Its `label_map` is left
+out, so the two arms differ only in the reply format. The compile worker certifies the spec as
+`text`, as U1 did, and as `label`.
 """
 
 import argparse
@@ -27,6 +29,7 @@ from experiments.paths import CACHE, RESULTS, compiler_module
 worker = compiler_module("kasc_compile_worker")
 kb = compiler_module("kasc_build")
 synth = compiler_module("kasc_synth")
+kt = compiler_module("kasc_table")
 
 ROUTE = "support_priority"
 MODULE = "modules/rk-fc059ac667c8.int8.kasc"
@@ -54,11 +57,33 @@ def extract():
     print(f"wrote {len(samples)} samples, the last at {samples[-1]['timestamp']}, to {SAMPLES}")
 
 
+def spec_form(table):
+    """A canonical table (kasc_table.validate's output) written as the synthesis LLM writes one."""
+    argument_names = {a["name"] for a in table.get("arguments", [])}
+
+    def condition(cond):
+        subject = "argument" if cond["field"] in argument_names else "field"
+        if "other" in cond:
+            return {"field": cond["field"], "op": cond["op"], "argument": cond["other"]}
+        if cond["op"] in kt.ENUM_OPS:
+            return {subject: cond["field"], cond["op"]: cond["value"]}
+        return {subject: cond["field"], "op": cond["op"], "value": cond["value"]}
+
+    written = {"fields": table["fields"], "otherwise": table["otherwise"],
+               "rules": [{"if": [condition(c) for c in rule["if"]], "then": rule["then"]} for rule in table["rules"]]}
+    if "arguments" in table:
+        written["arguments"] = table["arguments"]
+    classes = {r["then"] for r in table["rules"]} | {table["otherwise"]}
+    if kt.validate(written, classes) != table:
+        raise SystemExit("the receipt's table does not round-trip through kasc_table.validate")
+    return written
+
+
 def second_spec():
     module = json.loads((RESULTS / "u1_kascd.json").read_text())["files"][MODULE]
     abi, receipt = module["kasc.abi"], module["kasc.receipt"]
     template = abi["prompt_template"]
-    return {"template": "table", "table": receipt["table"], "critical_outputs": abi["critical_outputs"],
+    return {"template": "table", "table": spec_form(receipt["table"]), "critical_outputs": abi["critical_outputs"],
             "prompt_template": {"template": template["template"], "arguments": template["arguments"]}}
 
 
@@ -79,10 +104,10 @@ def certify(job_input, spec, reply_format, embed):
             try:
                 result = worker.run(job, embed)
             except worker.Refused as refusal:
-                return {"outcome": "refused", "reason": str(refusal)} | \
+                return {"outcome": "refused", "reason": str(refusal), "template": refusal.facts["attempt"]["template"]} | \
                     {k: v for k, v in refusal.facts.items() if k in ("evidence", "retry_growth")}
         receipt = module_receipt(home / "modules" / f"{result['module']}.kasc")
-        return {"outcome": "certified", "certificate": receipt["certificate"],
+        return {"outcome": "certified", "template": receipt["template"], "certificate": receipt["certificate"],
                 "reply_format": receipt["reply_format"]} | \
             {k: receipt[k] for k in ("bare_label_share", "read_from_last_line") if k in receipt}
 
@@ -99,6 +124,8 @@ def rescore():
     embed = kb.load_embedder(embedder_dir())
     spec = second_spec()
     arms = {fmt: certify(job_input, spec, fmt, embed) for fmt in ("text", "label")}
+    if any(arm.get("template") != "table" for arm in arms.values()):
+        raise SystemExit(f"the table was not compiled in every arm, so nothing here is its certificate: {arms}")
     certify_set = [s for s in job_input["samples"] if worker.is_certify_sample(s, CERTIFY_SHARE)]
     record = {"environment": report.environment(str(embedder_dir())), "route": ROUTE,
               "samples": len(job_input["samples"]), "certify_samples": len(certify_set),
