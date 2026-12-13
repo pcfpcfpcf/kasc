@@ -568,7 +568,8 @@ def score(experiment):
     final_ids = {r["id"] for r in final_part(records)}
     result = {
         "environment": state["environment"], "config": state["config"], "routes": routes,
-        "compiles": compiles(state, requests.values()),
+        # Every prompt of the application: a module's source route may be a tenant this run did not send.
+        "compiles": compiles(state, app.make()),
         "spend": {"run": spend(records, calls, refs), "final": spend(records, calls, refs, final_ids),
                   "by_kind": {k: sum(c.get("usd", 0.0) for c in calls if c["kind"] == k)
                               for k in ("app", "canary", "compiler")},
