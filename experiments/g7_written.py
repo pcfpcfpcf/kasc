@@ -430,6 +430,12 @@ def cell(rows, route, arm, n=PRIMARY_SEEN, mode=PRIMARY_MODE):
                   key=lambda r: r["seed"])
 
 
+def distinct_certificates(rows):
+    """The built rows, each certificate once: a fitted arm certifies on the same samples in both
+    modes, so its equal-mode rows repeat its system-mode ones."""
+    return [r for r in rows if r["built"] and not (r["arm"] in FITTED_ARMS and r["mode"] != PRIMARY_MODE)]
+
+
 def judge(rows):
     verdict = {}
     for route in ROUTES:
@@ -441,7 +447,7 @@ def judge(rows):
             verdict[f"{route}/{arm}"] = {
                 "H1": {"seeds_certified": certified, "needed": H1_MIN_SEEDS, "holds": certified >= H1_MIN_SEEDS},
                 "H2": {"mean_gain": gain, "ci95": half, "needed": H2_MIN_GAIN, "holds": gain >= H2_MIN_GAIN}}
-    violations = {arm: sum(c["significant_violation"] for r in rows if r["arm"] == arm and r["built"]
+    violations = {arm: sum(c["significant_violation"] for r in distinct_certificates(rows) if r["arm"] == arm
                            for c in r["certificates"] if c["certified"]) for arm in ARMS}
     verdict["H3"] = {"significant_violations": violations, "holds": not any(violations.values())}
     return verdict
