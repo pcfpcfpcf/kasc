@@ -633,6 +633,78 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
 - Fabrikam and Willow Street were served in 100% of their final thirds (U2: 0%). All 811 HITs were correct, and the final third cost 1% of the counterfactual.
 - 8.3 is confirmed live.
 
+**G7, pre-registered 2026-12-14 before any synthesis: can a frontier model write the module of a free-text route?**
+- *Why:*
+  - Section 6.1 keeps perception fitted, on two unreviewed preprints, and kascd's fitted perception certified nothing at ε = 2% on U1's two free-text routes.
+  - The maintainer's premise is that a frontier model writes the module (2026-12-14); G3 confirmed it for rules over fields only.
+  - G7 tests writing against fitting on those two routes, against the replies Claude actually gave.
+- *Routes and teacher:*
+  - The routes are U1's `voice_router` (2,400 MASSIVE utterances, 18 skills) and `injection_guard` (1,500 texts, INJECTION or SAFE).
+  - The upstream's replies are the ones Claude Opus 5.5 gave in U1 (`experiments/results/u1_requests.jsonl`); the texts come from `experiments/generators/app.py`.
+  - Every reply counts as given, including 1 empty reply on the router and 14 refusals on the guard. A module's answer to one of those is an error.
+- *Draws:* 5 seeds. Each seed permutes the route's requests.
+  - The first n requests are the traces kascd has seen when it compiles:
+    - n = 559 is primary: it is kascd's `min_samples` at ε = 2%, where U1 first compiled.
+    - n = 1,118 is secondary: U1's second attempt.
+  - The requests after the first n are the test role: 1,841 on the router and 941 on the guard at n = 559.
+  - kascd's own roles split the seen traces: 40% are certify samples (`CERTIFY_SHARE`) and the rest are fit traces.
+  - The writer is shown 64 fit traces whose reply is a class, drawn per seed.
+- *Synthesis:*
+  - Claude Opus 5.5 (`claude-opus-5-5`, effort medium, at most 16,000 output tokens), through the Message Batches API.
+  - One request per route, seed and written arm: 20 requests. Every reply counts: a bad reply is not retried, only a request the API failed.
+  - The prompt is what `ask_for_spec` shows (the system prompt, the classes, the fit traces' reply histogram and the 64 examples). It adds the arm's instructions and one sentence on the objective: kascd answers only above a threshold certified on later traffic at ε = 2%, and the rest goes upstream.
+- *Arms:*
+  - *fit:* what kascd builds today, an `embed_head`: ridge from the bge-base embedding to the classes on the fit traces, λ by leave-one-out, with the Stage 2 background gate.
+  - *examples:*
+    - The model writes 16 to 48 user messages per class.
+    - The compiler embeds them with bge-base and builds a one-layer head. A class's column is the unit vector from the mean of all class means to that class's mean. The Stage 2 gate is kascd's background gate, fitted on the written messages.
+    - No trace sets a weight.
+  - *phrases:*
+    - The model writes phrase features and a decision table over them, in `scripts/kasc_table.py`'s format.
+    - A feature is "yes" when one of its phrases occurs in the message as whole words in order, with case ignored. A rule answering null leaves the request upstream.
+    - The table is compiled into exact layers, and the INT8 network is checked against it, as G3's tables are.
+    - No trace sets a weight.
+  - *fit_centroid* (a control, with no hypothesis): the examples arm's compiler run on the fit traces. It separates who supplies the examples from how they are compiled.
+  - Every module is stored and read back as kascd stores it, with INT8 weights.
+- *Certification:* the compile worker's `certify` (Learn-then-Test, δ = 5%).
+  - Threshold grids:
+    - The written arms take theirs from their outputs on the 64 shown traces, which they are never certified on.
+    - *fit* takes its from leave-one-out outputs on the fit traces, as the worker does.
+    - *fit_centroid* takes its from its in-sample outputs on the fit traces.
+  - *System mode (primary):* each arm certifies on the seen traces it would have in kascd.
+    - *fit* and *fit_centroid* use the certify samples (about 224 at n = 559).
+    - The written arms fit nothing, so they use every seen trace not shown to the model (495 at n = 559).
+  - *Equal mode (secondary):* every arm certifies on the certify samples.
+- *Metrics,* on the test role:
+  - certified coverage at ε = 1, 2 and 5% (primary 2%), test risk and validity;
+  - agreement: the share of test requests the module answers at all (gate open, a rule firing) with Claude's reply.
+  - Also recorded: the written examples copied verbatim from the shown traces, the features and rules written, and the cost per module.
+- *Unit of analysis:* the seed. Means over 5 seeds carry 95% t-intervals. Arms are compared by per-seed paired differences.
+- *Hypotheses,* at ε = 2%, n = 559, system mode. Each written arm is judged on its own, per route:
+  - **H1, a written module certifies on free text:** the arm certifies on ≥ 4 of 5 seeds.
+  - **H2, writing beats fitting:** the arm's mean certified coverage exceeds *fit*'s by ≥ 10 points.
+  - **H3, validity:** no certified arm has a significant violation (7.3).
+- *Decisions:*
+  - **A written arm passes H1 and H2 on a route:** it is adopted for routes of that kind. A design entry (8.4) makes kascd's compiler ask for it on free-text routes, with *fit* as the fallback when it is refused, as a refused table falls back now.
+    - The phrases arm also needs phrase features among kascd's module inputs, in Rust. 8.4 designs that before it is built.
+    - If both arms pass on a route, 8.4 chooses between them on G7's numbers.
+  - **No written arm passes on either route:** 6.1 stands on kascd's own routes and traffic, and free-text perception stays fitted. G7's failures, per arm (rules that misfire, too little coverage, the gate), say what a next attempt needs.
+  - **H3 fails for an arm:** no claim from that arm until the violation is explained.
+- *Budget:* $4.00 for G7, pilot included, of the $5.81 left on the maintainer's key. The runner enforces it as G3's does: a batch is sent only if the spend so far plus the batch's worst case stays within the budget.
+  - *Pilot:* one request per route and written arm, on a pilot draw (a seed outside 0–4). It checks the reply format and the cost, and is not scored.
+  - A change to the prompt or the format after the pilot is an amendment, committed before the main synthesis.
+- *Known before the run:*
+  - In U1, kascd's fitted module was refused on both routes at about 560 and 1,120 traces: no threshold certified ≤ 2%.
+  - On 200 references each, Claude agreed with its own U1 reply on 197 router requests and all 200 guard requests. It agreed with the datasets' labels on 92.0% and 95.8% of the requests.
+  - At ε = 2% and δ = 5%, a certificate needs ≥ 149 answered certify samples even with no error. That is 67% of *fit*'s 224 samples, but 30% of the written arms' 495. System mode therefore gives the written arms more certify samples by design; equal mode measures the modules alone.
+  - Looked at in U1's data before this entry: the reply histograms and the reference agreement above. No module of any arm has been built on it.
+- *Caveats, stated now:*
+  - Two routes and one draw of Claude's replies.
+  - One model at one effort level writes modules for itself as the upstream.
+  - The writer sees 64 traces, and a written module may copy them. It is never certified or tested on them.
+  - bge-base limits *examples*, *fit* and *fit_centroid* alike; *phrases* does not use it.
+  - G7 is offline. A written arm that passes still has to run the live path: the compile trigger, the shadow and the canaries.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -653,7 +725,8 @@ Remaining experiments:
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
 5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state. *Done* (8.3 confirmed).
-6. R6, G6, R5.
+6. G7 next, at the maintainer's request (2026-12-14): does the premise, a frontier model writing the module, hold on free-text routes, where kascd still fits?
+7. R6, G6, R5.
 
 ### 7.6 Rules
 - Write hypotheses, arms and thresholds here before running anything. The benchmark branch changed a metric after seeing results; v2 does not.
