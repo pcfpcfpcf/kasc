@@ -28,6 +28,8 @@ After `scripts/setup.sh` (it creates `.venv` and caches the embedder):
 .venv/bin/python -m experiments.u1_rescore                     # U1 re-scored offline under 8.2 (support_priority's first compile); bills nothing
 .venv/bin/python -m experiments.u1_live --experiment u2 --run  # U2: U1's rule routes again, after 8.2 (spends; capped at $6 live, $3 references)
 .venv/bin/python -m experiments.u1_live --experiment u3 --run  # U3: U2's end state resumed, its unserved tenants sent again, after 8.3 (capped at $3 live, $1.50 references)
+.venv/bin/python -m experiments.g7_written --synthesize       # G7: asks Claude Opus 5.5 to write each free-text module (spends, capped at $4 with the pilot)
+.venv/bin/python -m experiments.g7_written                    # G7; builds and scores from the saved replies, writes experiments/results/g7_written.json
 ```
 
 The first run downloads the pinned datasets into `experiments/.cache/` and embeds them once, which takes a few minutes per dataset. Later runs read the cache.
@@ -57,6 +59,8 @@ The first run downloads the pinned datasets into `experiments/.cache/` and embed
 | `r4_identity.py` | R4: a route's identity as its prompt's template, the arguments read by the module, against the hash, similarity routing and frozen arguments |
 | `u1_live.py` | U1, U2 and U3: kascd at its defaults, live between an application and Claude Opus 5.5, which also writes the modules; the run, Claude's references, the scores, throughput (`--experiment` picks one) |
 | `u1_rescore.py` | U1's `support_priority` first compile, re-certified offline as text and as label (docs/V2_PROPOSAL.md 8.2) |
+| `written.py` | Modules a model writes for a free-text route, with no weight set by a trace: written example messages compiled into a centred class-mean head, and phrase features with a decision table over them (G7) |
+| `g7_written.py` | G7: a frontier model writes the module of U1's free-text routes (examples or phrases), against kascd's fitted `embed_head`, on Claude's U1 replies |
 | `meter.py` | U1's spending meter: a pass-through to the Anthropic API that records every call's cost and refuses calls past a cap |
 | `fake_upstream.py` | A stand-in for the Messages API for U1's dry run and tests: answers from a table, bills nothing |
 | `tree.py` | G3's fitted baseline: a decision tree on traced JSON messages, turned into a decision table |
