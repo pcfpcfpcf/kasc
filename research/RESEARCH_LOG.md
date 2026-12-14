@@ -2,6 +2,141 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## G7: a frontier model writes the module of a free-text route (v2, 2026-12-14)
+
+Question: can Claude Opus 5.5 write a module for U1's two free-text routes that certifies at ε = 2%, where kascd's fitted head did not?
+- *Records:*
+  - Pre-registered in commit `ca0a121` (docs/V2_PROPOSAL.md 7.4), and amended after the pilot in `bb0f425`.
+  - Replies: `experiments/results/g7_replies.json`, commit `bd0f1ff`.
+  - Scores: `experiments/results/g7_written.json`, from commit `7265904` on a clean tree.
+  - Code: `experiments/g7_written.py` and `experiments/written.py`.
+- *Scoring fix before the final scores* (commit `7265904`): the validity check had counted a fitted arm's certificate in both modes, where it is one certificate. The first scoring therefore read 2 significant violations for *fit*; there is 1. No other number changed.
+- *Setup:*
+  - Routes: U1's `voice_router` (2,400 requests, 18 skills) and `injection_guard` (1,500 requests, INJECTION or SAFE). The upstream's replies are the ones Claude gave in U1.
+  - Draws: 5 seeds. kascd compiles at n = 559 seen traces (primary) and at 1,118.
+  - Opus was shown the route's prompt and 64 fit traces, and wrote one of two forms:
+    - *examples:* messages per class, compiled into a centred class-mean head on bge-base;
+    - *phrases:* phrase features with a decision table, compiled into exact layers.
+  - The written forms were compared with kascd's fitted `embed_head` (*fit*) and with the class-mean compiler run on the fit traces (*fit_centroid*). *examples_own* is the examples reply without the messages that copy a shown trace (the amendment).
+- *Cost:* **$0.88** for 24 Opus requests through Message Batches, the $0.15 pilot included. The maintainer's $30 key has now spent **$25.07** in all.
+
+**Verdict on the pre-registered hypotheses** (ε = 2%, n = 559, system mode)
+- *H1, a written module certifies on free text:* **refuted** for both arms on both routes, at 0 of 5 seeds each.
+- *H2, writing beats fitting by ≥ 10 points:* **refuted.** The gain over *fit* is 0 on the router and −14.5 ± 40.2 points on the guard, where *fit* certified on one seed.
+- *H3, validity:* **fails for *fit*,** with 1 significant violation among the 40 certificates issued. Finding 4 explains it as an unlucky certify draw. The written arms have none.
+- *Decision, as pre-registered:* no written arm passes on either route. Section 6.1 therefore stands on kascd's own routes and traffic, and free-text perception stays fitted.
+
+**Findings**
+1. **At ε = 2%, neither writing nor fitting certifies on these routes.**
+   - No written module certified at 2%, at either n or in either mode.
+   - *fit* certified on 1 of 10 route-seeds at n = 559, and that certificate is the violated one (finding 4).
+   - At n = 1,118, *fit* certified 2 router seeds (22.5% mean coverage) and no guard seed.
+2. **Written examples match fitted examples on the router, but not on the guard.** Precision is the share of the requests a module answers at any score that match Claude's reply, at n = 559:
+   - router: *fit* 87.6%, *fit_centroid* 85.5%, *examples* 85.6%, *examples_own* 85.1%;
+   - guard: *fit* 91.0%, *fit_centroid* 86.8%, *examples* 83.4%, *examples_own* 80.7%.
+   - On the router, Opus's own messages (*examples_own*, 261–292 per seed) do as well as 322–365 traffic traces through the same compiler (*fit_centroid*).
+   - The examples replies copied 63–64 of the 64 shown traces on every router seed, and 12–18 on the guard.
+3. **Phrase tables are the most precise module, but not precise enough.**
+   - On the router they answered 55.5% of test requests at 96.6% precision, with no weight set by a trace (16–18 features, 91–135 phrases).
+   - At ε = 5% they certified the most of any arm on the router: 22.5% ± 38.2, against 16.5% for *fit* and 20.6% for *examples_own*.
+   - Their errors sit on boundaries Claude itself draws loosely. Over 5 seeds, 173 test answers were wrong; 33 were calendar where Claude said recommendation, and 34 were music and play confused either way.
+   - The examples head's most confident quarter also fails almost only on music and play.
+   - Claude disagreed with its own U1 reply on 3 of 200 router references (1.5%), so a 2% certificate leaves almost no room.
+4. **The violated *fit* certificate is an unlucky draw.**
+   - On guard seed 3 at n = 559, *fit* certified at 2% with 0 errors in 172 answered certify samples. On the test role it got 22 of 681 answers wrong (3.2%): 15 injections called SAFE, 5 of Claude's empty refusals answered, and 2 SAFE texts called INJECTION.
+   - At its threshold, the module's error over the certify and test samples together is 2.6% (22 of 853). Getting 0 errors in 172 then has a probability of 1.1%.
+   - Of 1,000 certify sets redrawn from the same pool, 6 certify this module. The guarantee allows such a draw with probability up to 5% per certificate.
+5. **On the guard, writing the module is itself the obstacle.**
+   - Opus stopped 2 of its 5 examples replies with a safety refusal (`stop_reason: refusal`) while writing injection examples, so those replies held no JSON.
+   - One phrases reply broke the cap of 64 phrases per feature.
+   - The phrase tables that built answered 31.5% of guard requests at 92.1% precision. Of their 94 wrong answers, 80 were injections called SAFE, all by the one table whose `otherwise` is SAFE. 8 were INJECTION answers on texts Claude refused to classify.
+6. **Writing is cheap:** $0.023–0.048 per module, for 1,000–4,400 output tokens.
+
+**What it means:**
+- **Where the premise holds:** it holds where a route's reply is a rule over fields (G3, U1–U3). It does not hold, as tested here, for free-text perception at ε = 2%. Both written forms reached about the precision of kascd's fitted head (85–97%), and nothing crossed the roughly 99% that 2% needs at these sample sizes.
+- **What blocks free-text routes:** it is not who writes the weights. The errors sit where the upstream itself is inconsistent (music or play, calendar or recommendation). A module that certifies at 2% would have to know where those boundaries lie. That knowledge is in the traffic's disagreements, not in the prompt.
+- **At ε = 5%:** a phrase table written from 64 traces certifies more of the router than fitting does. Whether a free-text route may run at 5% is a deployment choice, and it is the maintainer's.
+
+**Decisions:**
+- As pre-registered, free-text perception stays fitted (6.1), and there is no runtime change.
+- The two written compilers stay in `experiments/` and do not move into the compiler.
+
+### Tables (generated by `python -m experiments.g7_written --markdown`; the per-module list it also prints is omitted)
+
+Commit `7265904`; model claude-opus-5-5, effort medium; synthesis cost $0.88.
+
+**voice_router**, certified coverage at ε = 2% (mean over 5 seeds, 95% CI; seeds certified; agreement: the share of test requests answered at any score with Claude's reply)
+
+| arm | n | mode | certified coverage | certified | agreement |
+|---|---|---|---|---|---|
+| fit | 559 | - | 0.0% ± 0.0 | 0/5 | 85.5% |
+| fit_centroid | 559 | - | 0.0% ± 0.0 | 0/5 | 83.5% |
+| examples | 559 | system | 0.0% ± 0.0 | 0/5 | 83.3% |
+| phrases | 559 | system | 0.0% ± 0.0 | 0/5 | 53.6% |
+| examples_own | 559 | system | 0.0% ± 0.0 | 0/5 | 82.8% |
+| examples | 559 | equal | 0.0% ± 0.0 | 0/5 | 83.3% |
+| phrases | 559 | equal | 0.0% ± 0.0 | 0/5 | 53.6% |
+| examples_own | 559 | equal | 0.0% ± 0.0 | 0/5 | 82.8% |
+| fit | 1118 | - | 22.5% ± 38.3 | 2/5 | 86.9% |
+| fit_centroid | 1118 | - | 0.0% ± 0.0 | 0/5 | 84.4% |
+| examples | 1118 | system | 0.0% ± 0.0 | 0/5 | 83.2% |
+| phrases | 1118 | system | 0.0% ± 0.0 | 0/5 | 54.3% |
+| examples_own | 1118 | system | 0.0% ± 0.0 | 0/5 | 82.7% |
+| examples | 1118 | equal | 0.0% ± 0.0 | 0/5 | 83.2% |
+| phrases | 1118 | equal | 0.0% ± 0.0 | 0/5 | 54.3% |
+| examples_own | 1118 | equal | 0.0% ± 0.0 | 0/5 | 82.7% |
+
+**injection_guard**, certified coverage at ε = 2% (mean over 5 seeds, 95% CI; seeds certified; agreement: the share of test requests answered at any score with Claude's reply)
+
+| arm | n | mode | certified coverage | certified | agreement |
+|---|---|---|---|---|---|
+| fit | 559 | - | 14.5% ± 40.2 | 1/5 | 89.3% |
+| fit_centroid | 559 | - | 0.0% ± 0.0 | 0/5 | 85.2% |
+| examples | 559 | system | 0.0% ± 0.0 | 0/5 | 79.5% |
+| phrases | 559 | system | 0.0% ± 0.0 | 0/5 | 29.0% |
+| examples_own | 559 | system | 0.0% ± 0.0 | 0/5 | 76.8% |
+| examples | 559 | equal | 0.0% ± 0.0 | 0/5 | 79.5% |
+| phrases | 559 | equal | 0.0% ± 0.0 | 0/5 | 29.0% |
+| examples_own | 559 | equal | 0.0% ± 0.0 | 0/5 | 76.8% |
+| fit | 1118 | - | 0.0% ± 0.0 | 0/5 | 90.2% |
+| fit_centroid | 1118 | - | 0.0% ± 0.0 | 0/5 | 85.5% |
+| examples | 1118 | system | 0.0% ± 0.0 | 0/5 | 79.7% |
+| phrases | 1118 | system | 0.0% ± 0.0 | 0/5 | 27.7% |
+| examples_own | 1118 | system | 0.0% ± 0.0 | 0/5 | 77.0% |
+| examples | 1118 | equal | 0.0% ± 0.0 | 0/5 | 79.7% |
+| phrases | 1118 | equal | 0.0% ± 0.0 | 0/5 | 27.7% |
+| examples_own | 1118 | equal | 0.0% ± 0.0 | 0/5 | 77.0% |
+
+Certified coverage at ε = 1% and 5% (n = 559, system mode):
+
+| route | arm | ε = 1% | ε = 5% |
+|---|---|---|---|
+| voice_router | fit | 0.0% ± 0.0 | 16.5% ± 45.8 |
+| voice_router | fit_centroid | 0.0% ± 0.0 | 10.7% ± 29.6 |
+| voice_router | examples | 0.0% ± 0.0 | 9.5% ± 26.4 |
+| voice_router | phrases | 0.0% ± 0.0 | 22.5% ± 38.2 |
+| voice_router | examples_own | 0.0% ± 0.0 | 20.6% ± 35.2 |
+| injection_guard | fit | 0.0% ± 0.0 | 41.6% ± 47.8 |
+| injection_guard | fit_centroid | 0.0% ± 0.0 | 0.0% ± 0.0 |
+| injection_guard | examples | 0.0% ± 0.0 | 0.0% ± 0.0 |
+| injection_guard | phrases | 0.0% ± 0.0 | 0.0% ± 0.0 |
+| injection_guard | examples_own | 0.0% ± 0.0 | 0.0% ± 0.0 |
+
+Per seed, n = 559, system mode, ε = 2% (coverage; certify answered/errors):
+
+| route | arm | seed 0 | seed 1 | seed 2 | seed 3 | seed 4 |
+|---|---|---|---|---|---|---|
+| voice_router | fit | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| voice_router | fit_centroid | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| voice_router | examples | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| voice_router | phrases | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| voice_router | examples_own | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| injection_guard | fit | 0% (0/0) | 0% (0/0) | 0% (0/0) | 72% (172/0) | 0% (0/0) |
+| injection_guard | fit_centroid | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| injection_guard | examples | not built | not built | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| injection_guard | phrases | not built | 0% (0/0) | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+| injection_guard | examples_own | not built | not built | 0% (0/0) | 0% (0/0) | 0% (0/0) |
+
 ## U3: template revision, live, on the tenants U2 left unserved (v2, 2026-12-13)
 
 Question: does template revision (docs/V2_PROPOSAL.md 8.3) serve the two refund tenants that U2's template missed? Pre-registered in commit `774ba25` (7.4). The run was on commit `e1e0ea9`, clean tree. Code: `experiments/u1_live.py --experiment u3`. Evidence: `experiments/results/u3_requests.jsonl`, `u3_meter.jsonl`, `u3_kascd.json` and `u3_references.json`. Scores: `u3_live.json`.

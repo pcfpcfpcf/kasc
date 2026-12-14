@@ -7,7 +7,7 @@ Status: **in progress on branch `v2`** (2026-12-02). Covers the router and modul
 **Where the bets stand (2026-12-06, after R1, G1a, R1b, G2, G2b and G3; research/RESEARCH_LOG.md):**
 - *Bet 1 (the router):* refuted. Given the same later traffic, recompiling the route's module certifies more than any router fitted on it (G2).
 - *Bet 2 (certified thresholds):* holds. Of 1,800 certificates across five experiments, 6 were significantly violated, all from 3 unlucky draws, as chance predicts.
-- *Bet 3 (perception and policy):* the policy half holds. A frontier model writes a decision table, a compiler emits exact weights, and the check proves them equal: 52 of 52 compiled tables were exact, and tables beat fitting by 77–87 points at 64 traces (G3). Shared perception (G1b, G4) and critical outputs (G5) are untested.
+- *Bet 3 (perception and policy):* the policy half holds. A frontier model writes a decision table, a compiler emits exact weights, and the check proves them equal: 52 of 52 compiled tables were exact, and tables beat fitting by 77–87 points at 64 traces (G3). Shared perception (G1b, G4) and critical outputs (G5) are untested. Written perception does not certify free-text routes at ε = 2%, and nor does fitting (G7).
 - *Bet 4 (no merging):* holds. One flat module per route beat a per-domain library (R1).
 
 The principle that survives: one module per route, answering only above a certified threshold, and recompiled on the replies to what it declines (prose replies teach its ABSTAIN column; G2b).
@@ -183,7 +183,7 @@ G1 compares five learners:
 - kNN;
 - ridge on a fixed random-feature expansion (RanPAC).
 
-All are closed form and fit in one or two `.kasc` layers. kNN is a stored-prototype layer, like the cold path. The λ grid extends toward zero, because with few samples in 768 dimensions the best penalty can be zero (Kobak et al. 2020). Perception stays data-fitted: in both 2026 comparisons the review found, LLM-written perceptual weights lost to fitted ones (digit classifiers 50% vs 82%; medical CNNs AUC 0.719 vs 0.828; unreviewed preprints).
+All are closed form and fit in one or two `.kasc` layers. kNN is a stored-prototype layer, like the cold path. The λ grid extends toward zero, because with few samples in 768 dimensions the best penalty can be zero (Kobak et al. 2020). Perception stays data-fitted: in both 2026 comparisons the review found, LLM-written perceptual weights lost to fitted ones (digit classifiers 50% vs 82%; medical CNNs AUC 0.719 vs 0.828; unreviewed preprints). G7 (2026-12-14) tested it on kascd's own free-text routes. Modules Claude Opus 5.5 wrote (example messages, or phrase tables) matched the fitted head's precision but certified nothing at ε = 2%, and neither did the fitted head.
 
 ### 6.2 Policy: programmed and checked
 - **The LLM writes a decision table** (conditions on fields and latent classes, mapped to answers in priority order), not Python that emits weights. The LLM writes code but never weights.
@@ -711,6 +711,14 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - *What the pilot showed:* the router's examples reply copied 63 of the 64 shown traces into its 339 messages, and the guard's copied 23 of them into 72. Copying is allowed, so the examples arm stays as registered. But it then mixes the model's writing with traces it was shown.
   - *Added:* an exploratory arm, *examples_own*. It is the examples arm's module compiled from the same reply without the messages that copy a shown trace (case and whitespace folded). It is certified and scored like the written arms and reported without a hypothesis. A reply whose messages for some class are all copies builds no examples_own module.
 
+**G7 outcome** (research/RESEARCH_LOG.md): H1 and H2 refuted for both written arms on both routes; H3 fails for *fit*. $0.88.
+- *Results:*
+  - No written module certified at ε = 2%. *fit* certified on 1 of 10 route-seeds at n = 559, and that certificate was violated: an unlucky draw (0 errors in 172 certify answers, 2.6% true error).
+  - Written and fitted modules reach about the same precision with Claude: 85–87% on the router for embedding heads, 96.6% for phrase tables over 55.5% of requests. Their errors sit where Claude itself is loose (music or play, calendar or recommendation).
+  - At ε = 5%, phrase tables certify the most of the router (22.5%, against 16.5% for *fit*).
+  - On the guard, Opus refused 2 of 5 requests to write injection examples.
+- *Decision:* 6.1 stands on kascd's routes, and free-text perception stays fitted. No runtime change.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -731,7 +739,7 @@ Remaining experiments:
 3. G3 first, at the maintainer's request (weight-space programming is the project's edge, 2026-12-06); then G5 and G4 (D1–D3 brought over from the benchmark branch).
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
 5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state. *Done* (8.3 confirmed).
-6. G7 next, at the maintainer's request (2026-12-14): does the premise, a frontier model writing the module, hold on free-text routes, where kascd still fits?
+6. G7 next, at the maintainer's request (2026-12-14): does the premise, a frontier model writing the module, hold on free-text routes, where kascd still fits? *Done* (refuted at ε = 2%; fitting fails there too).
 7. R6, G6, R5.
 
 ### 7.6 Rules

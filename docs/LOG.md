@@ -2,6 +2,16 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-14: G7, free-text perception stays fitted
+
+The maintainer asked whether kascd had dropped its premise, a frontier model writing the module, by fitting free-text routes. G7 (research/RESEARCH_LOG.md) tested it offline on U1's two free-text routes against Claude's own U1 replies. Opus wrote each module in one of two forms: example messages per class (compiled into a class-mean head), or phrase features with a decision table (compiled into exact layers). No trace set a weight.
+- *Result:*
+  - No written module certified at ε = 2%; kascd's fitted head certified 1 of 10 route-seeds, by an unlucky draw.
+  - Precision was about the same either way, and the errors sit where Claude itself is loose.
+  - A phrase table certified more of the router than fitting at ε = 5%.
+- *Decision, as pre-registered:* free-text perception stays fitted, with no runtime change. The written compilers stay in `experiments/`.
+- *Next, as I see it:* the premise does hold for rules over fields (G3, U1–U3). There, the open gap is the cold start: each rule route paid about 560–660 upstream calls before its first HIT (U1 finding 5), because the full path waits for `min_samples` samples, 40% of them for certifying. A table written from the first 64 traces fits nothing, so all later traces could certify it, and 149 clean answers suffice at ε = 2%. Compiling a written module from a route's first traces (G3's open item) would cut that wait to about 250 requests: 64 shown, about 160 to certify and 25 in shadow.
+
 ## 2026-12-13: U3, template revision confirmed live
 
 U3 (research/RESEARCH_LOG.md) resumed U2's end state with 8.3 and sent U2's two unserved tenants again. kascd revised the literal-team template at startup: Opus made `{team}` an argument. The revision was certified on the source tenant's samples and promoted 25/25, and it served both tenants in 100% of their final thirds, with all 811 HITs correct.
