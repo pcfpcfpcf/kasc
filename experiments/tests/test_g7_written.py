@@ -142,6 +142,18 @@ class Modules(unittest.TestCase):
         self.assertTrue(certificate["certified"])
         self.assertGreater(row["agreement"], 0.95)
 
+    def test_examples_own_drops_the_messages_that_copy_a_shown_trace(self):
+        copies = {c: [self.route.texts[i] for i in self.d.shown if self.route.replies[i] == c] for c in CLASSES}
+        own = {c: [t.format(k) for t in TOPICS[c] for k in range(1000, 1004)] for c in CLASSES}
+        raw = {"examples": {c: copies[c] + own[c] for c in CLASSES}}
+        full = g7.examples_module(self.route, self.x, self.d, raw, fake_embed, self.background)
+        mine = g7.examples_module(self.route, self.x, self.d, raw, fake_embed, self.background, own=True)
+        self.assertEqual(full.facts["copied_from_shown"], g7.PROMPT_EXAMPLES)
+        self.assertEqual(mine.facts["written"], {c: 12 for c in CLASSES})
+        only_copies = g7.examples_module(self.route, self.x, self.d, {"examples": copies}, fake_embed,
+                                         self.background, own=True)
+        self.assertIn("copies a shown trace", only_copies.error)
+
     def test_examples_for_the_wrong_classes_do_not_certify(self):
         shifted = {c: [t.format(k) for t in TOPICS[CLASSES[(i + 1) % 3]] for k in range(6)]
                    for i, c in enumerate(CLASSES)}

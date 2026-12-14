@@ -704,6 +704,12 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - The writer sees 64 traces, and a written module may copy them. It is never certified or tested on them.
   - bge-base limits *examples*, *fit* and *fit_centroid* alike; *phrases* does not use it.
   - G7 is offline. A written arm that passes still has to run the live path: the compile trigger, the shadow and the canaries.
+- *Amendment, 2026-12-14, after the pilot and before the main synthesis:*
+  - *The pilot:*
+    - All four replies built into modules, for $0.15 in all (4,046, 2,310, 3,144 and 1,676 output tokens). The main 20 requests should therefore cost about $0.75. The prompt and formats are unchanged.
+    - As pre-registered, the pilot's modules were not certified or scored.
+  - *What the pilot showed:* the router's examples reply copied 63 of the 64 shown traces into its 339 messages, and the guard's copied 23 of them into 72. Copying is allowed, so the examples arm stays as registered. But it then mixes the model's writing with traces it was shown.
+  - *Added:* an exploratory arm, *examples_own*. It is the examples arm's module compiled from the same reply without the messages that copy a shown trace (case and whitespace folded). It is certified and scored like the written arms and reported without a hypothesis. A reply whose messages for some class are all copies builds no examples_own module.
 
 Remaining experiments:
 

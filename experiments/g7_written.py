@@ -11,7 +11,8 @@ and the rest of the route is the test role. Claude Opus 5.5 is shown what `ask_f
   examples      16-48 user messages per class; the centred means of their embeddings are the head
   phrases       phrase features and a decision table over them, compiled into exact layers
 
-against what kascd fits today, and a control:
+and, added before the main synthesis (amendment), examples_own: the examples reply without the
+messages that copy a shown trace. They are compared against what kascd fits today, and a control:
 
   fit           embed_head: ridge on the fit traces' embeddings, lambda by leave-one-out, Stage 2 gate
   fit_centroid  the examples arm's compiler on the fit traces
@@ -64,7 +65,11 @@ CERTIFY_SHARE = 0.4  # src/compiler.rs
 PROMPT_EXAMPLES = worker.PROMPT_EXAMPLES
 FITTED_ARMS = ("fit", "fit_centroid")
 WRITTEN_ARMS = ("examples", "phrases")
-ARMS = FITTED_ARMS + WRITTEN_ARMS
+# Added before the main synthesis (amendment, docs/V2_PROPOSAL.md 7.4): the examples reply without
+# the messages that copy a shown trace. Reported without a hypothesis.
+EXPLORATORY_ARMS = ("examples_own",)
+MODEL_ARMS = WRITTEN_ARMS + EXPLORATORY_ARMS
+ARMS = FITTED_ARMS + MODEL_ARMS
 MODES = ("system", "equal")
 PRIMARY_MODE = "system"
 EPSILONS = (0.01, 0.02, 0.05)
@@ -162,7 +167,7 @@ def draw(route, seed):
 def roles(d, n, mode, arm):
     """(certify rows, test rows) of an arm: what it would certify on in kascd (system mode), or
     the certify samples for every arm (equal mode)."""
-    if arm in WRITTEN_ARMS and mode == "system":
+    if arm in MODEL_ARMS and mode == "system":
         return d.unshown(n), d.test(n)
     return d.certify_samples(n), d.test(n)
 
@@ -260,18 +265,25 @@ def fit_centroid_module(route, x, rows, classes, background_mean):
     return module
 
 
-def examples_module(route, x, d, raw, embed, background_mean):
+def examples_module(route, x, d, raw, embed, background_mean, own=False):
+    """The written messages' centroid head; its grid from the shown traces. `own`: only the
+    messages that copy no shown trace (case and whitespace folded)."""
     try:
         examples = written.read_examples(raw, d.classes)
     except written.Unwritten as reason:
         return Module(f"examples refused: {reason}")
+    shown = {worker.fold(route.texts[i]) for i in d.shown}
+    copied = sum(worker.fold(m) in shown for c in d.classes for m in examples[c])
+    if own:
+        examples = {c: [m for m in examples[c] if worker.fold(m) not in shown] for c in d.classes}
+        empty = [c for c in d.classes if not examples[c]]
+        if empty:
+            return Module(f"examples_own: every message of {empty} copies a shown trace")
     texts = [m for c in d.classes for m in examples[c]]
     labels = np.array([i for i, c in enumerate(d.classes) for _ in examples[c]])
     module = centroid_module(route, x, np.asarray(embed(texts), dtype=np.float64), labels, d.classes,
                              background_mean, d.shown)
-    shown = {worker.fold(route.texts[i]) for i in d.shown}
-    module.facts |= {"written": {c: len(examples[c]) for c in d.classes},
-                     "copied_from_shown": sum(worker.fold(t) in shown for t in texts)}
+    module.facts |= {"written": {c: len(examples[c]) for c in d.classes}, "copied_from_shown": copied}
     return module
 
 
@@ -297,14 +309,15 @@ def phrases_module(route, d, raw):
 
 
 def written_module(arm, route, x, d, record, embed, background_mean):
+    """`arm`'s module from the model's reply; examples_own reads the examples arm's reply."""
     if record is None or record.get("result") != "succeeded":
         return Module("no reply" if record is None else f"request {record.get('result')}")
     try:
         raw = synth.extract_object(record["text"])
     except synth.Unavailable as reason:
         return Module(f"reply refused: {reason}")
-    if arm == "examples":
-        return examples_module(route, x, d, raw, embed, background_mean)
+    if arm in ("examples", "examples_own"):
+        return examples_module(route, x, d, raw, embed, background_mean, own=arm == "examples_own")
     return phrases_module(route, d, raw)
 
 
@@ -346,9 +359,10 @@ def usage_facts(record):
 
 def build_written(route, x, d, store, seed, embedder, background_mean):
     out = {}
-    for arm in WRITTEN_ARMS:
-        record = store["replies"].get(key(route.name, arm, seed))
-        out[arm] = (written_module(arm, route, x, d, record, embedder.embed, background_mean), usage_facts(record))
+    for arm in MODEL_ARMS:
+        record = store["replies"].get(key(route.name, "examples" if arm == "examples_own" else arm, seed))
+        module = written_module(arm, route, x, d, record, embedder.embed, background_mean)
+        out[arm] = (module, usage_facts(record) if arm in WRITTEN_ARMS else {})  # examples_own costs nothing more
     return out
 
 
@@ -469,8 +483,8 @@ def markdown(record):
         print("| arm | n | mode | certified coverage | certified | agreement |")
         print("|---|---|---|---|---|---|")
         for s in summary:
-            if s["route"] == route and s["epsilon"] == PRIMARY_EPSILON and (s["mode"] == PRIMARY_MODE or s["arm"] in WRITTEN_ARMS):
-                print(f"| {s['arm']} | {s['n']} | {s['mode'] if s['arm'] in WRITTEN_ARMS else '-'} | "
+            if s["route"] == route and s["epsilon"] == PRIMARY_EPSILON and (s["mode"] == PRIMARY_MODE or s["arm"] in MODEL_ARMS):
+                print(f"| {s['arm']} | {s['n']} | {s['mode'] if s['arm'] in MODEL_ARMS else '-'} | "
                       f"{percent(s['coverage']['mean'], s['coverage']['ci95'])} | {s['certified']}/{s['seeds']} | "
                       f"{percent(s['agreement'], None)} |")
         print()
@@ -496,7 +510,7 @@ def markdown(record):
             print(f"| {route} | {arm} | " + " | ".join(cells) + " |")
     print("\nWritten modules (per seed):\n")
     for r in rows:
-        if r["arm"] in WRITTEN_ARMS and r["n"] == PRIMARY_SEEN and r["mode"] == PRIMARY_MODE:
+        if r["arm"] in MODEL_ARMS and r["n"] == PRIMARY_SEEN and r["mode"] == PRIMARY_MODE:
             what = r["error"] if not r["built"] else json.dumps(r["facts"], sort_keys=True)
             print(f"- {r['route']} {r['arm']} seed {r['seed']}: {what}; ${r.get('cost_usd', 0):.3f}")
     v = record["verdict"]
