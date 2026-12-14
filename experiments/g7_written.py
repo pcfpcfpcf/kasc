@@ -485,7 +485,7 @@ def markdown(record):
           f"{record['config']['model']}, effort {record['config']['effort']}; synthesis cost ${record['spend_usd']:.2f}.\n")
     for route in ROUTES:
         print(f"**{route}**, certified coverage at ε = {PRIMARY_EPSILON:.0%} (mean over {len(SEEDS)} seeds, 95% CI; "
-              "seeds certified; agreement with Claude where the module answers at all)\n")
+              "seeds certified; agreement: the share of test requests answered at any score with Claude's reply)\n")
         print("| arm | n | mode | certified coverage | certified | agreement |")
         print("|---|---|---|---|---|---|")
         for s in summary:
