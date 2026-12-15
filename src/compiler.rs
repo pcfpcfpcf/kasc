@@ -6,9 +6,10 @@
 //! The worker certifies every module on samples it never trained on (docs/V2_PROPOSAL.md
 //! section 8), so a full compile waits for `min_samples` of them.
 //!
-//! A prompt route that nearly matches an active template module's template (`Catalog`) is due on
-//! the revise path once it has `REVISE_MIN_TRACES` traces: the worker rewrites the template to
-//! cover it, on the source deployment's samples (docs/V2_PROPOSAL.md 8.3).
+//! A prompt route whose system prompt is close in meaning to an active template module's source
+//! prompt (`Catalog`, the embedder's cosine) is due on the revise path once it has
+//! `REVISE_MIN_TRACES` traces: the worker writes a template that covers it, read by the old table
+//! and certified on the source deployment's samples (docs/V2_PROPOSAL.md 8.3, 8.4).
 //! A route with no mounted module is due on the cold path (the same request, case and
 //! whitespace folded, answered alike `COLD_REPEATS` times, and not a JSON object) or the full path (`min_samples`
 //! samples, two replies that each recur `MIN_PER_REPLY` times); the worker writes a shadow
@@ -25,7 +26,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -35,7 +36,6 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use crate::home::{write_atomically, CompilerConfig, Home, SynthesisBackend};
 use crate::kasc::{Kasc, Mode, Scope};
 use crate::lifecycle::compact_utc;
-use crate::template::{self, PromptTemplate};
 use crate::trace::now_rfc3339;
 
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(2);
@@ -46,11 +46,12 @@ pub const MAX_TRIES: u32 = 4;
 /// A refusal backs a route off until its traces grow this many times, unless the worker reports a
 /// near miss of the certificate and the smaller growth at which it would pass (`retry_growth`).
 pub const BACKOFF_GROWTH: f64 = 2.0;
-/// A prompt nearly matches a template when its words hold this share of the template's literal
-/// words (`PromptTemplate::word_share`) and it is no instance of it.
-pub const REVISE_MIN_SHARE: f64 = 0.9;
-/// Traces of a near-miss route before it is revised: the LLM sees what it is asked.
-pub const REVISE_MIN_TRACES: usize = 3;
+/// A prompt route is nominated for the active template module whose source prompt is closest to
+/// its own by the embedder's cosine, if at least this close (R7's tau, docs/V2_PROPOSAL.md 8.4).
+pub const REVISE_MIN_COSINE: f64 = 0.8456;
+/// Traces of a nominated route before it is revised: the LLM sees them, and the module it writes
+/// must agree with every one it answers.
+pub const REVISE_MIN_TRACES: usize = 8;
 /// A recompile is due once the route has this many times the traces its module was compiled at.
 pub const RECOMPILE_GROWTH: u64 = 2;
 /// Traces kept per route that are not samples (the active module's declines), newest first.
@@ -127,23 +128,31 @@ impl Trigger {
     }
 }
 
-/// An active template module whose template a prompt nearly matches (docs/V2_PROPOSAL.md 8.3).
+/// An active template module a prompt route may be revised into or adopted by
+/// (docs/V2_PROPOSAL.md 8.3, 8.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct NearTemplate {
     pub module: String,
     pub path: PathBuf,
     /// The prompt route the module was compiled from: its samples certify the revision.
     pub source_route_key: String,
-    pub share: f64,
+    /// The embedder's cosine between the route's system prompt and the source route's; 0 until a
+    /// route is nominated.
+    pub cosine: f64,
 }
 
-/// What the compiler asks about a prompt route's system prompt and response format: the template
-/// route it is an instance of, and the active template it nearly matches. A plain function answers
-/// the first and never the second.
+/// What the compiler asks about prompts: the template route a system prompt and response format
+/// are an instance of, the active template modules of a response format, and a system prompt's
+/// embedding. A plain function answers the first, and has no templates and no embedder.
 pub trait Catalog {
     fn template_route(&self, system: &str, response_format: &str) -> Option<String>;
 
-    fn near_template(&self, _system: &str, _response_format: &str) -> Option<NearTemplate> {
+    fn templates(&self, _response_format: &str) -> Vec<NearTemplate> {
+        Vec::new()
+    }
+
+    /// The embedder's unit vector for `text`, or None.
+    fn embed(&self, _text: &str) -> Option<Vec<f32>> {
         None
     }
 }
@@ -154,33 +163,24 @@ impl<F: Fn(&str, &str) -> Option<String>> Catalog for F {
     }
 }
 
-/// The active template modules, to find the one a prompt nearly matches.
-pub struct NearTemplates(Vec<(Arc<PromptTemplate>, NearTemplate)>);
+/// The active template modules, with the response format each was written for.
+pub struct NearTemplates(Vec<(String, NearTemplate)>);
 
 impl NearTemplates {
     pub fn of<'a>(modules: impl Iterator<Item = (&'a Kasc, Mode)>, modules_dir: &Path) -> NearTemplates {
         let active = modules.filter(|(module, mode)| *mode == Mode::Active && module.abi.scope == Scope::Route);
         let near = active.filter_map(|(module, _)| {
-            let template = module.template.clone()?;
+            let format = module.template.as_ref()?.response_format.clone();
             let source = module.sections.get("kasc.receipt")?["source_route_key"].as_str()?.to_string();
             let path = modules_dir.join(format!("{}.kasc", module.name));
-            Some((template, NearTemplate { module: module.name.clone(), path, source_route_key: source, share: 0.0 }))
+            Some((format, NearTemplate { module: module.name.clone(), path, source_route_key: source, cosine: 0.0 }))
         });
         NearTemplates(near.collect())
     }
 
-    /// The template with the most of its literal words in the prompt, at least `REVISE_MIN_SHARE`
-    /// of them; ties go to the smaller key. For a prompt that is an instance of none.
-    pub fn near(&self, system: &str, response_format: &str) -> Option<NearTemplate> {
-        let normalized = template::normalize(system);
-        let words = template::word_counts(&normalized);
-        self.0
-            .iter()
-            .filter(|(template, _)| template.response_format == response_format)
-            .map(|(template, near)| (template, NearTemplate { share: template.word_share(&words), ..near.clone() }))
-            .filter(|(_, near)| near.share >= REVISE_MIN_SHARE)
-            .max_by(|(a, x), (b, y)| x.share.total_cmp(&y.share).then_with(|| b.key.cmp(&a.key)))
-            .map(|(_, near)| near)
+    /// The modules whose template keeps `response_format`.
+    pub fn of_format(&self, response_format: &str) -> Vec<NearTemplate> {
+        self.0.iter().filter(|(format, _)| format == response_format).map(|(_, near)| near.clone()).collect()
     }
 }
 
@@ -268,10 +268,16 @@ struct Bucket {
     prior_failures: Vec<Value>,
     /// A revision of this route was refused: it takes the other paths from now on.
     revise_refused: bool,
+    /// The embedder's vector of `system`, computed once a template module could adopt the route.
+    embedding: Option<Vec<f32>>,
     touched: u64,
 }
 
 impl Bucket {
+    fn format(&self) -> &str {
+        self.response_format.as_deref().unwrap_or("")
+    }
+
     fn traces(&self) -> impl Iterator<Item = &Example> {
         self.examples.iter().chain(&self.samples)
     }
@@ -322,6 +328,8 @@ pub struct Buckets {
     routes: HashMap<String, Bucket>,
     bytes: usize,
     clock: u64,
+    /// What `due` last nominated each candidate prompt route for (`nominate`).
+    nominated: HashMap<String, NearTemplate>,
 }
 
 impl Buckets {
@@ -382,32 +390,25 @@ impl Buckets {
     /// The due route with the most traces, if any. `owned` describes the routes that have
     /// mounted modules; a route not in it has none. `catalog` names the template route a system
     /// prompt and response format belong to: a prompt route that belongs to one is served by its
-    /// module and is not compiled on its own. A prompt route that nearly matches an active
-    /// template is due on the revise path instead of its own (docs/V2_PROPOSAL.md 8.3).
+    /// module and is not compiled on its own. A prompt route nominated for an active template
+    /// module is due on the revise path instead of its own (docs/V2_PROPOSAL.md 8.3, 8.4).
     pub fn due(
         &mut self,
         owned: &HashMap<String, RouteModule>,
         catalog: &dyn Catalog,
         min_samples: usize,
     ) -> Option<(String, Trigger)> {
-        let source_samples: HashMap<String, usize> =
-            self.routes.iter().map(|(key, bucket)| (key.clone(), bucket.samples.len())).collect();
+        self.nominated = self.nominate(owned, catalog, min_samples);
         let mut best: Option<(u64, String, Trigger)> = None;
         for (key, bucket) in &mut self.routes {
             if bucket.seen == bucket.checked {
                 continue;
             }
-            let response_format = bucket.response_format.as_deref().unwrap_or("");
             // Not marked checked either: once that template's module goes, this route is due again.
-            if !owned.contains_key(key) && catalog.template_route(&bucket.system, response_format).is_some() {
+            if !owned.contains_key(key) && catalog.template_route(&bucket.system, bucket.format()).is_some() {
                 continue;
             }
-            let revisable = !owned.contains_key(key)
-                && !bucket.revise_refused
-                && bucket.traces().count() >= REVISE_MIN_TRACES
-                && catalog
-                    .near_template(&bucket.system, response_format)
-                    .is_some_and(|near| source_samples.get(&near.source_route_key).is_some_and(|&n| n >= min_samples));
+            let revisable = self.nominated.contains_key(key);
             // Not marked checked: once the route's module changes, it must be looked at again.
             let recompile = match owned.get(key) {
                 None => false,
@@ -531,15 +532,82 @@ impl Buckets {
         backoff
     }
 
-    /// The active template `route_key`'s system prompt nearly matches, if any.
-    fn near(&self, route_key: &str, catalog: &dyn Catalog) -> Option<NearTemplate> {
-        let bucket = self.routes.get(route_key)?;
-        catalog.near_template(&bucket.system, bucket.response_format.as_deref().unwrap_or(""))
+    /// Each candidate prompt route's nomination: the active template module whose source prompt
+    /// is closest to the route's own by the embedder's cosine, if at least `REVISE_MIN_COSINE`,
+    /// with the source route still holding `min_samples` samples to certify on. A candidate has no
+    /// module, is no instance of a template, has `REVISE_MIN_TRACES` traces and no refused revision
+    /// (docs/V2_PROPOSAL.md 8.4). Ties go to the smaller module name.
+    fn nominate(
+        &mut self,
+        owned: &HashMap<String, RouteModule>,
+        catalog: &dyn Catalog,
+        min_samples: usize,
+    ) -> HashMap<String, NearTemplate> {
+        let candidates: Vec<(String, String)> = self
+            .routes
+            .iter()
+            .filter(|(key, bucket)| {
+                bucket.seen != bucket.checked
+                    && !owned.contains_key(*key)
+                    && !bucket.revise_refused
+                    && bucket.traces().count() >= REVISE_MIN_TRACES
+                    && catalog.template_route(&bucket.system, bucket.format()).is_none()
+            })
+            .map(|(key, bucket)| (key.clone(), bucket.format().to_string()))
+            .collect();
+        let mut nominated = HashMap::new();
+        for (key, format) in candidates {
+            let templates: Vec<NearTemplate> = catalog
+                .templates(&format)
+                .into_iter()
+                .filter(|near| {
+                    near.source_route_key != key
+                        && self.routes.get(&near.source_route_key).is_some_and(|s| s.samples.len() >= min_samples)
+                })
+                .collect();
+            if templates.is_empty() {
+                continue;
+            }
+            let Some(route) = self.embedding(&key, catalog) else { continue };
+            let mut scored = Vec::new();
+            for near in templates {
+                if let Some(source) = self.embedding(&near.source_route_key, catalog) {
+                    scored.push(NearTemplate { cosine: cosine(&route, &source), ..near });
+                }
+            }
+            let best = scored
+                .into_iter()
+                .filter(|near| near.cosine >= REVISE_MIN_COSINE)
+                .max_by(|a, b| a.cosine.total_cmp(&b.cosine).then_with(|| b.module.cmp(&a.module)));
+            if let Some(best) = best {
+                nominated.insert(key, best);
+            }
+        }
+        nominated
+    }
+
+    /// The embedder's vector of `route_key`'s system prompt, computed once.
+    fn embedding(&mut self, route_key: &str, catalog: &dyn Catalog) -> Option<Vec<f32>> {
+        let bucket = self.routes.get_mut(route_key)?;
+        if bucket.embedding.is_none() {
+            bucket.embedding = catalog.embed(&bucket.system);
+        }
+        bucket.embedding.clone()
+    }
+
+    /// The template module `due` last nominated `route_key` for.
+    fn nomination(&self, route_key: &str) -> Option<NearTemplate> {
+        self.nominated.get(route_key).cloned()
     }
 
     pub fn route_count(&self) -> usize {
         self.routes.len()
     }
+}
+
+/// The cosine of two unit vectors.
+fn cosine(a: &[f32], b: &[f32]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| f64::from(*x) * f64::from(*y)).sum()
 }
 
 fn fold(text: &str) -> String {
@@ -654,7 +722,7 @@ impl Compiler {
         }
         let (route_key, trigger) = buckets.due(owned, catalog, self.settings.min_samples)?;
         let revising = match trigger {
-            Trigger::Revise => buckets.near(&route_key, catalog),
+            Trigger::Revise => buckets.nomination(&route_key),
             _ => None,
         };
         let job = buckets.job(&route_key, trigger, owned.get(&route_key), revising.as_ref())?;
@@ -895,6 +963,7 @@ mod tests {
     const MIN: usize = 20;
     const A: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const C: &str = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
 
     /// A MISS on a route no module reads: a sample at probability 1.
     fn line(route: &str, text: &str, reply: &str) -> String {
@@ -917,7 +986,8 @@ mod tests {
         .to_string()
     }
 
-    /// Prompt `S` is an instance of a mounted template; every other prompt nearly matches it.
+    /// Prompt `S` is an instance of the mounted template `near`, written from route A. Prompt `N`
+    /// says the same task in other words (cosine 0.9 with `S`); prompt `F` is far from it (0.5).
     struct Revising {
         near: NearTemplate,
     }
@@ -927,8 +997,17 @@ mod tests {
             (system == "S").then(|| "template:t".to_string())
         }
 
-        fn near_template(&self, system: &str, _: &str) -> Option<NearTemplate> {
-            (system != "S").then(|| self.near.clone())
+        fn templates(&self, _: &str) -> Vec<NearTemplate> {
+            vec![NearTemplate { cosine: 0.0, ..self.near.clone() }]
+        }
+
+        fn embed(&self, text: &str) -> Option<Vec<f32>> {
+            let along = match text {
+                "S" => 1.0f32,
+                "N" => 0.9,
+                _ => 0.5,
+            };
+            Some(vec![along, (1.0 - along * along).sqrt()])
         }
     }
 
@@ -937,7 +1016,7 @@ mod tests {
             module: "rk-aaaaaaaaaaaa.int8".into(),
             path: PathBuf::from("/m/rk-aaaaaaaaaaaa.int8.kasc"),
             source_route_key: A.into(),
-            share: 0.95,
+            cosine: 0.9,
         }
     }
 
@@ -1191,6 +1270,34 @@ mod tests {
             thin.observe(&in_system("N", "MISS", B, &format!("n{i}"), "a", json!(1.0)));
         }
         assert_eq!(thin.due(&none(), &catalog, MIN), None);
+    }
+
+    #[test]
+    fn a_route_is_nominated_by_the_cosine_of_its_prompt_and_only_above_the_floor() {
+        let catalog = Revising { near: near_a() };
+        let mut buckets = Buckets::default();
+        for i in 0..MIN {
+            buckets.observe(&in_system("S", "MISS", A, &format!("s{i}"), "a", json!(1.0)));
+        }
+        for i in 0..REVISE_MIN_TRACES {
+            buckets.observe(&in_system("N", "MISS", B, &format!("n{i}"), "a", json!(1.0)));
+            buckets.observe(&in_system("F", "MISS", C, &format!("f{i}"), "a", json!(1.0)));
+        }
+        assert_eq!(buckets.due(&none(), &catalog, MIN), Some((B.to_string(), Trigger::Revise)));
+        let nominated = buckets.nomination(B).expect("B says S's task in other words");
+        assert!((nominated.cosine - 0.9).abs() < 1e-6 && nominated.cosine >= REVISE_MIN_COSINE);
+        assert_eq!(nominated.source_route_key, A);
+        assert_eq!(buckets.nomination(C), None, "F is 0.5 from S, below the floor");
+        assert_eq!(buckets.nomination(A), None, "A is the template's own route");
+        assert!(buckets.routes[C].embedding.is_some() && buckets.routes[A].embedding.is_some(), "each embedded once");
+
+        // With no templates of its response format, nothing is embedded.
+        let mut plain = Buckets::default();
+        for i in 0..REVISE_MIN_TRACES {
+            plain.observe(&in_system("N", "MISS", B, &format!("n{i}"), "a", json!(1.0)));
+        }
+        assert_eq!(plain.due(&none(), &no_template, MIN), None);
+        assert!(plain.routes[B].embedding.is_none());
     }
 
     #[test]

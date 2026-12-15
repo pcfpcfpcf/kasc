@@ -624,8 +624,13 @@ def reply_reading(spec, replies, classes):
     return kr.Reading("label", frozenset(labels)), facts
 
 
-def build_full(job, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt):
-    template, template_refused = route_template(job, spec)
+def build_full(job, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt, template=None):
+    """The spec's module, certified on `certify_set`. `template`: a prompt template the caller has
+    already checked (a revision or an adoption), whose `seen` values are the arguments of every
+    fit and certify sample; else the spec's own, checked against the route's prompt."""
+    template_refused = None
+    if template is None:
+        template, template_refused = route_template(job, spec)
     reading, reply_facts = reply_reading(spec, [e["reply"] for e in fit], classes)
     if reading.format == "label":  # fit on answers: a wrapped reply teaches its label
         fit = [e | {"reply": reading.answer(e["reply"])} for e in fit if reading.answer(e["reply"]) is not None]
@@ -861,39 +866,68 @@ def ask_for_revision(job, current, reads):
     return read_revision(answer)
 
 
+def traces_disagreeing(abi, tensors, examples, arguments, embed):
+    """(answered, disagreeing): the module on a deployment's traces, at its prompt's argument
+    values and its certified threshold, each answer read against the reply as certification reads
+    it (kasc_reply)."""
+    texts, replies = [e["text"] for e in examples], [e["reply"] for e in examples]
+    x, rows = module_inputs(texts, abi["input_schema"], embed, arguments)
+    if not rows:
+        return 0, 0
+    decisions = kb.decide(x, tensors, abi["decide_min"])
+    reading = kr.Reading(abi.get("reply_format") or "text", answer_labels(abi))
+    given = [(abi["output_columns"][d], replies[i]) for d, i in zip(decisions, rows) if d != abi["abstain_index"]]
+    return len(given), sum(not reading.agrees(answer, reply) for answer, reply in given)
+
+
 def compile_revise(job, embed, ood_texts, base_receipt):
-    """The old template module's table, compiled with a template the LLM rewrote to cover one more
-    deployment's prompt, on the source deployment's samples (docs/V2_PROPOSAL.md 8.3)."""
+    """The old template module's table under a template the LLM wrote for a near-miss prompt
+    (docs/V2_PROPOSAL.md 8.3, 8.4): a revision when the template also matches the source prompt,
+    an adoption when it matches the new prompt alone. Either is compiled and certified on the
+    source deployment's samples, at the source prompt's argument values, and must agree with every
+    trace of the new deployment that it answers."""
     old_path = Path(job["revises"]["path"])
     old_abi, old_receipt = read_abi(old_path), read_section(old_path, "kasc.receipt")
     if old_abi.get("prompt_template") is None or "table" not in old_receipt:
         raise Refused(f"{job['revises']['name']} is no template table module; nothing to revise")
-    revised = ask_for_revision(job, old_abi["prompt_template"], table_reads(old_receipt["table"]))
-    synthesis = f"revision ({job['compiler'].get('backend')})"
+    current, source_system = old_abi["prompt_template"], job["source"]["system"]
+    source_values = ktp.match(ktp.parse(current), source_system)
+    if source_values is None:
+        raise Refused("the current template no longer matches the source deployment's prompt")
+    reads = table_reads(old_receipt["table"])
+    raw = ask_for_revision(job, current, reads)
     try:
-        ktp.compile_template(revised, job["source"]["system"])
+        new = ktp.compile_template(raw, job["system"])
     except ktp.BadTemplate as reason:
-        raise Refused(f"the revised template does not serve the source deployment: {reason}") from None
-    covers = ktp.match(ktp.parse(revised), job["system"])
-    if covers is None:
-        raise Refused("the revised template does not match the new deployment's prompt")
-    spec = {"template": "table", "table": kt.written(old_receipt["table"]), "prompt_template": revised,
+        raise Refused(f"the new template does not match the new deployment's prompt: {reason}") from None
+    table_arguments_kept(new, current, reads)
+    if ktp.match(new, source_system) is not None:  # one template for both prompts, each at its own values
+        regime, bridge = "revise", ktp.compile_template(raw, source_system)
+    else:  # the new prompt alone: the source samples read the source's values of the arguments both declare
+        regime, bridge = "adopt", ktp.parse(raw)
+        bridge.seen = new.seen | {name: value for name, value in source_values.items() if name in bridge.arguments}
+    synthesis = f"revision ({job['compiler'].get('backend')})"
+    spec = {"template": "table", "table": kt.written(old_receipt["table"]), "prompt_template": raw,
             "critical_outputs": old_abi.get("critical_outputs") or [], "label_map": old_receipt.get("label_map") or {},
             "reply_format": old_abi.get("reply_format") or "text", "text_field": None}
-    source = job | {"route_key": job["revises"]["source_route_key"], "system": job["source"]["system"],
+    source = job | {"route_key": job["revises"]["source_route_key"], "system": source_system,
                     "response_format": job["source"]["response_format"], "examples": []}
     fit, certify_set = split_roles(source)
     texts, replies, _ = consistent(fit)
     classes = recurring_classes(replies)
     if classes is None:
         raise Refused("the source deployment's samples no longer hold two recurring replies")
-    built = build_full(source, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt)
+    built = build_full(source, spec, synthesis, fit, certify_set, classes, embed, ood_texts, base_receipt, bridge)
     tensors, abi, router, receipt, gates, payload = built
     if receipt["template"] != "table" or abi.get("prompt_template") is None:
         why = receipt.get("table_refused") or receipt.get("template_refused") or "it did not compile as a template table"
-        raise Refused(f"the revision cannot be served: {why}", gates, payload)
-    receipt |= {"regime": "revise", "revises": job["revises"]["name"], "covers_route_key": job["route_key"],
-                "covers_arguments": covers}
+        raise Refused(f"the {'revision' if regime == 'revise' else 'adoption'} cannot be served: {why}", gates, payload)
+    answered, disagreeing = traces_disagreeing(abi, tensors, job["examples"], new.seen, embed)
+    if disagreeing:
+        raise Refused(f"the module disagrees with {disagreeing} of the {answered} traces of the new deployment it "
+                      f"answers", gates, payload)
+    receipt |= {"regime": regime, "revises": job["revises"]["name"], "covers_route_key": job["route_key"],
+                "covers_arguments": new.seen, "covers_traces": {"answered": answered, "disagreeing": 0}}
     return tensors, abi, router, receipt, gates, payload
 
 

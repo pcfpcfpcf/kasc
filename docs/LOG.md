@@ -2,6 +2,23 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-15: adoption by meaning, built (V2_PROPOSAL 8.4)
+
+Built as designed in `4abd132`, after R7.
+- *What changed:*
+  - The background compiler nominates a prompt route for the active template module whose source prompt is closest to its own by kascd's embedder (cosine ≥ 0.8456). Each prompt is embedded once, and only when a template of its response format exists.
+  - The word share is gone (`PromptTemplate::word_share`, `words`, `word_counts`), and `REVISE_MIN_TRACES` went from 3 to 8.
+  - The worker's revise job builds a revision or an adoption. Either must agree with every trace of the new deployment it answers.
+- *Verified:*
+  - Worker tests: an adoption is certified on the source samples at the source's limit and serves the new deployment at its own limit; a module that disagrees with the new deployment's traces is refused.
+  - A compiler unit test: nomination by cosine, the floor, and each embedding computed once.
+  - `e2e_revise`: the one-word near miss is now nominated by the real embedder, at cosine 0.877.
+  - `e2e_adopt`, new: a reworded desk prompt (cosine 0.855) is adopted, promoted on its own traffic and served at its own limit, while the source keeps its module.
+- *Found while building:* τ, measured on R7's long policy prompts, is too strict for short ones.
+  - Five rewordings of the one-sentence desk prompt scored 0.77–0.83 against it. Rewordings of a 60-word version scored 0.82–0.86.
+  - Such a route takes the normal path and compiles on its own samples. That costs savings, not answers.
+  - R7 found the top template always right and no other family above 0.821. The next step is to measure, pre-registered, either a floor that depends on prompt length or one LLM request per new route about its top template.
+
 ## 2026-12-15: R7, reworded prompts nominated by meaning
 
 The maintainer asked for the near-miss trigger to work by meaning, with the LLM still deciding. Today a prompt is nominated for revision only if it holds 90% of a template's literal words. R7 (research/RESEARCH_LOG.md) tested that change offline on R4's 18 families, with two Opus-written rewordings each.

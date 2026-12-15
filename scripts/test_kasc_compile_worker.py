@@ -379,6 +379,10 @@ def desk_variant(company, desk, limit):
     return f"You work for {company}'s {desk} desk. Reply REVIEW for refunds over ${limit}, else reply APPROVE."
 
 
+REWORDED_TEMPLATE = {"template": "Refund requests at {company}: anything above ${limit} needs REVIEW; reply APPROVE "
+                                 "otherwise.",
+                     "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 1}]}
+REWORDED_GLOBEX = REWORDED_TEMPLATE["template"].replace("{company}", "Globex").replace("{limit}", "250")
 REVISED_TEMPLATE = {"template": desk_variant("{company}", "{desk}", "{limit}"),
                     "arguments": [{"name": "company", "type": "text"}, {"name": "desk", "type": "text"},
                                   {"name": "limit", "type": "number", "step": 1}]}
@@ -395,8 +399,9 @@ class ReviseTest(SpecTest):
         self.old = self.run_with_spec(self.source, spec, system=desk_prompt("Acme", 100), response_format=None)["module"]
         self.globex = desk_variant("Globex", "returns", 250)
 
-    def revise(self, answer):
-        job = self.home.job("revise", self.source, desk_traffic(5, 250), name="rk-cdcd.int8", system=self.globex,
+    def revise(self, answer, system=None, traffic=None):
+        job = self.home.job("revise", self.source, traffic or desk_traffic(5, 250), name="rk-cdcd.int8",
+                            system=system or self.globex,
                             revises={"name": self.old, "path": str(self.home.module(self.old)[0]),
                                      "source_route_key": ROUTE},
                             source={"system": desk_prompt("Acme", 100), "response_format": None})
@@ -435,7 +440,36 @@ class ReviseTest(SpecTest):
                          "arguments": REVISED_TEMPLATE["arguments"][:2]}
         with self.assertRaises(worker.Refused) as refused:
             self.revise({"same_task": True, "prompt_template": dropped_limit})
-        self.assertIn("does not serve the source deployment", str(refused.exception), "Acme's prompt says 100")
+        self.assertIn("does not declare the table's argument limit", str(refused.exception), "250 is literal")
+
+    def test_a_reworded_prompt_is_adopted_certified_at_the_source_values_and_served_at_its_own(self):
+        result = self.revise({"same_task": True, "prompt_template": REWORDED_TEMPLATE}, system=REWORDED_GLOBEX)
+        self.assertEqual((result["module"], result["mode"], result["regime"]), ("rk-cdcd.int8", "shadow", "adopt"))
+        self.assertIn('The decision table reads these arguments: ["limit"]', self.prompts[-1])
+        _, abi, tensors = self.home.module("rk-cdcd.int8")
+        adopted = ktp.parse(abi["prompt_template"])
+        self.assertEqual(ktp.match(adopted, REWORDED_GLOBEX), {"company": "Globex", "limit": 250.0})
+        self.assertIsNone(ktp.match(adopted, desk_prompt("Acme", 100)), "an adoption serves the new wording only")
+        receipt = self.home.receipt("rk-cdcd.int8")
+        self.assertEqual((receipt["regime"], receipt["revises"], receipt["covers_traces"]),
+                         ("adopt", self.old, {"answered": 5, "disagreeing": 0}))
+        self.assertEqual((receipt["source_arguments"]["limit"], receipt["certificate"]["errors"]), (100.0, 0),
+                         "certified on Acme's samples at Acme's own limit")
+        self.assertEqual(receipt["table"], self.home.receipt(self.old)["table"], "the old table, unchanged")
+        traffic = desk_traffic(200, 250)
+        x, _ = worker.module_inputs([t["text"] for t in traffic], abi["input_schema"], fake_embed, {"limit": 250.0})
+        given = [abi["output_columns"][d] for d in kb.decide(x, tensors, abi["decide_min"])]
+        self.assertEqual(given, [t["reply"] for t in traffic])
+
+    def test_a_template_whose_module_disagrees_with_the_new_deployments_traces_is_refused(self):
+        swap = {"REVIEW": "APPROVE", "APPROVE": "REVIEW"}
+        swapped = {**REWORDED_TEMPLATE, "template": REWORDED_TEMPLATE["template"].replace("REVIEW", "§").replace(
+            "APPROVE", "REVIEW").replace("§", "APPROVE")}
+        system = swapped["template"].replace("{company}", "Globex").replace("{limit}", "250")
+        traffic = [t | {"reply": swap[t["reply"]]} for t in desk_traffic(5, 250)]
+        with self.assertRaises(worker.Refused) as refused:
+            self.revise({"same_task": True, "prompt_template": swapped}, system=system, traffic=traffic)
+        self.assertIn("disagrees with 5 of the 5 traces of the new deployment", str(refused.exception))
 
     def test_a_new_template_must_declare_the_arguments_the_table_reads_as_they_were(self):
         reworded = "Refund requests at {company}: anything above ${limit} needs REVIEW; reply APPROVE otherwise."

@@ -137,7 +137,7 @@ A sample's role is fixed by a hash: 40% **certify**, the rest **fit**. No module
 | cold | no module; one request (case and whitespace folded, not a JSON object) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
 | full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of two templates, chosen by the synthesis backend (below), built from the fit samples |
 | recompile | one active `embed_head` module kascd compiled, and the route's traces have doubled since | an `embed_head` fitted on the fit samples plus the declines. Replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate |
-| revise | no module; the prompt nearly matches an active template (its words hold 90% of the template's literal words) and has 3 traces | the template rewritten by the synthesis LLM to cover both prompts, with the old table, certified on the source deployment's samples ([docs/V2_PROPOSAL.md](docs/V2_PROPOSAL.md) 8.3). Never with the analytic backend |
+| revise | no module; no instance of a template; the embedder puts the prompt within cosine 0.8456 of an active template module's source prompt; 8 traces | a template the synthesis LLM writes for the new prompt, covering both prompts when one template can (a revision) or the new prompt alone (an adoption), read by the old table, certified on the source deployment's samples and checked against the new prompt's traces ([docs/V2_PROPOSAL.md](docs/V2_PROPOSAL.md) 8.3, 8.4). Never with the analytic backend |
 
 | Template | What it is |
 |---|---|

@@ -1087,6 +1087,10 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - A new prompt that does not state an argument the table reads: the adoption is refused.
 - Nominating more than one template per route.
 
+*Built 2026-12-15* (docs/LOG.md). The worker tests, a compiler unit test, `e2e_revise` (the one-word near miss, now nominated at cosine 0.877) and the new `e2e_adopt` (a reworded desk prompt at 0.855, adopted, promoted and served at its own limit) pass.
+- *Found while building:* τ is too strict for short prompts. Rewordings of a one-sentence prompt score 0.77–0.83 against it, so they take the normal path.
+- *Next:* a pre-registered measurement of a floor that depends on prompt length, or of one LLM request per new route about its top template. In R7 the top template was always the right one.
+
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
 - Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.

@@ -3,7 +3,8 @@
 //! Claude Opus 5.5 left a team name literal in experiment U2. Globex's "returns desk" prompt is then
 //! a near miss:
 //! 1. Acme's traffic compiles the template module; it is promoted on Acme's traffic.
-//! 2. Three Globex requests make Globex's prompt route due on the revise path. The worker asks for a
+//! 2. Eight Globex requests make Globex's prompt route due on the revise path: the embedder puts
+//!    its prompt close to Acme's (docs/V2_PROPOSAL.md 8.4). The worker asks for a
 //!    template covering both prompts and compiles the old table with it on Acme's samples, in
 //!    shadow; nothing is compiled from Globex's own samples.
 //! 3. The revision is promoted on Globex's traffic and answers Globex at its own limit, while Acme
@@ -23,7 +24,7 @@ const SAMPLES_TO_CERTIFY: usize = 240;
 const COMPILE_TIMEOUT: Duration = Duration::from_secs(240);
 const PROMOTION_TRACES: usize = 25;
 /// `compiler::REVISE_MIN_TRACES`.
-const REVISE_MIN_TRACES: usize = 3;
+const REVISE_MIN_TRACES: usize = 8;
 const AMOUNTS: [u32; 12] = [12, 35, 39, 41, 49, 80, 95, 130, 160, 220, 310, 480];
 
 fn desk_prompt(company: &str, desk: &str, limit: u32) -> String {

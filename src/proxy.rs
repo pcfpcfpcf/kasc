@@ -318,10 +318,12 @@ async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
 }
 
 /// The compiler's view of the mounted modules: which template route a prompt belongs to, and,
-/// when a synthesis LLM can revise templates, which active template it nearly matches.
+/// when a synthesis LLM can revise templates, the active template modules and the embedder that
+/// nominates a prompt route for one (docs/V2_PROPOSAL.md 8.4).
 struct Mounted {
     registry: Arc<Registry>,
     near: Option<NearTemplates>,
+    embedder: Arc<Embedder>,
 }
 
 impl Catalog for Mounted {
@@ -329,8 +331,15 @@ impl Catalog for Mounted {
         self.registry.template_route(system, response_format)
     }
 
-    fn near_template(&self, system: &str, response_format: &str) -> Option<NearTemplate> {
-        self.near.as_ref()?.near(system, response_format)
+    fn templates(&self, response_format: &str) -> Vec<NearTemplate> {
+        self.near.as_ref().map_or_else(Vec::new, |near| near.of_format(response_format))
+    }
+
+    fn embed(&self, text: &str) -> Option<Vec<f32>> {
+        self.embedder
+            .embed(text)
+            .map_err(|error| eprintln!("kascd: compiler: cannot embed a system prompt: {error}"))
+            .ok()
     }
 }
 
@@ -346,7 +355,7 @@ async fn compile_loop(state: Arc<AppState>, compiler: Arc<Compiler>) {
         let owned = RouteModule::of_routes(registry.modules(), &state.modules_dir);
         let polling = compiler.clone();
         let near = compiler.revises().then(|| NearTemplates::of(registry.modules(), &state.modules_dir));
-        let catalog = Mounted { registry, near };
+        let catalog = Mounted { registry, near, embedder: state.embedder.clone() };
         let Ok(Some((route_key, trigger, job))) =
             tokio::task::spawn_blocking(move || polling.poll(&owned, &catalog)).await
         else {
