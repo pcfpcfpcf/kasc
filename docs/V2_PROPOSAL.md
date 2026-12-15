@@ -719,6 +719,75 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - On the guard, Opus refused 2 of 5 requests to write injection examples.
 - *Decision:* 6.1 stands on kascd's routes, and free-text perception stays fitted. No runtime change.
 
+**R7, pre-registered 2026-12-15 before any synthesis: can a reworded deployment of a served task be nominated by meaning and served by the table that serves the task?**
+- *Why:*
+  - 8.3 nominates a prompt for revision only when it holds ≥ 90% of a template's literal words. A deployment that states the same task in its own words is never nominated: another team's prompt for the same rule, or a deployment that edits its own prompt. It waits for `min_samples` (559 at ε = 2%) and is compiled from scratch.
+  - R4 left this case untested ("a reworded prompt is a new family").
+  - The maintainer asked for it on 2026-12-14: flag reworded prompts by meaning, with the LLM still deciding.
+  - A revision cannot cover a rewording, because one template's literal text cannot match two wordings. R7 therefore tests an *adoption*: the LLM writes a template for the new prompt alone, declaring the arguments the old table reads, and the old table serves it.
+- *Families and source modules:*
+  - R4's 18 families. Each family's active module is its first R4 attempt whose template matched every in-family test request: attempt 0, except *checkout_discount* (attempt 1).
+  - No *warranty_claim* attempt did, because all three kept "claims team" literal. Its attempt 0 is used: its table and number arguments are sound.
+  - A module's source prompt is R4's seen deployment S.
+- *Rewordings:*
+  - Claude Opus 5.5 writes two rewordings of each family's prompt template (its G3 prompt with the threshold placeholders), in one request per family:
+    - *restructured:* the same instructions in a new order and new sentences, for example as numbered checks;
+    - *rewritten:* the prompt another company's engineer would write for the same rule, in its own voice and order.
+  - Each must keep the message's field names and the reply labels verbatim, and each threshold placeholder as often as the original. It names the deployer with `{company}` at least once, uses no other braces, and keeps the same rule: the same comparisons, strict or not, and the same precedence.
+  - Code checks the placeholders, labels and field names, and that the text formats. A rewording that fails is dropped and reported.
+  - Each rewording's word share against its family's template is reported. One at ≥ 90% is a near miss that 8.3 already nominates, and is reported as such.
+- *Reworded deployments:* each rewording is a family of its own, with the old rule.
+  - Tenants are drawn as in R4 (salt `r7`), with 10% hard negatives that swap two labels. There is no preamble, because the rewording names the company.
+  - *The new deployment N* is a fresh tenant. Its first 8 messages are its traces, shown to the model and checked; 400 more are its *seen* role.
+  - *Tune* 400, *certify* 400 and *test* 2,000 requests come from fresh tenants, one message each, as in R4. The reply is the tenant's rule (the teacher, 7.3).
+- *Nomination arms* (no synthesis). They run over the first 200 test tenants' prompts of each rewording, against the 18 active templates:
+  - *words* (kascd today): the template with the largest word share, if it is ≥ 90% (8.3's rule), for a prompt that is no instance of any template.
+  - *cosine:* the template whose source prompt has the largest bge-base cosine with the prompt, if that cosine is ≥ τ, for a prompt that is no instance.
+    - τ is set on the tune half of the families (sorted by name, every other one from the first): the 5th percentile of in-family prompts' cosine with their own family's source prompt. The test half is the other nine families.
+  - Also reported: how often a prompt's top template is another family at ≥ τ once its own family is removed. That is how often a new task would cost one LLM request.
+- *Adoption* (synthesis): the worker's revise prompt, changed by this entry, as kascd would send it. It shows N's prompt, its 8 traces, the source prompt and the old template.
+  - The changed contract asks whether the new prompt is the same task whatever its wording. If so, the LLM writes a template that the new prompt is an instance of, covering both prompts if one template can.
+  - *Requests,* 72 in all:
+    - 36 positive: each rewording's N against its own family;
+    - 18 label-swapped: each family's *rewritten* N, with two labels swapped in its prompt and its traces' replies, against its own family;
+    - 18 other-task: each family's *rewritten* N against the other family with the highest cosine.
+  - *Checks,* each by code, in order:
+    1. the LLM judged it the same task;
+    2. the template compiles against N's prompt (8.1's rules);
+    3. it declares every argument the old table reads, with the same type and step or values;
+    4. the old table, at N's argument values, agrees with every trace of N that it answers.
+  - A reply that passes all four is *adopted*. Otherwise the step that refused it is recorded.
+  - An adopted module is the old table and network with the new template. It is certified by Learn-then-Test on the rewording's certify role, with its grid from the tune role, at ε = 1, 2 and 5% and δ = 5%. It is scored on the test role, as R4 scores templates.
+- *Synthesis:* Opus 5.5, effort medium, at most 8,000 output tokens per request, through the Message Batches API. Every reply counts; only a request the API failed is sent again.
+- *Hypotheses:*
+  - **H1, meaning nominates rewordings:** on the test half, *cosine* nominates the own family for ≥ 90% of in-family reworded prompts.
+  - **H2, an existing table serves a rewording:** ≥ 29 of the 36 positive requests (80%) are adopted, and their module certifies ≥ 90% of the rewording's in-family test requests at ε = 2%.
+  - **H3, adoption admits no other task:** at most 1 of the 36 negative requests is adopted, and adopted modules' hard-negative error share is ≤ 1%, pooled.
+  - **H4, meaning covers what words nominate:** on R4's own test traffic (the first 200 tenants per family), *cosine* nominates the same template for ≥ 99% of the prompts *words* nominates.
+  - Every certified module: no significant violation (7.3).
+  - *words* on rewordings is reported without a hypothesis.
+- *Decisions:*
+  - **H1–H3 hold:** a design entry (8.4), then the build:
+    - kascd's compiler nominates by cosine, in place of words if H4 holds and beside them if not;
+    - the revise job accepts an adoption with the four checks, and a revision also passes the trace check;
+    - the trigger waits for 8 traces;
+    - an end-to-end test comes before any live run, which is pre-registered on its own.
+  - **H1 fails:** the embedding cannot nominate. The next design asks the LLM about each new route against its top few templates, at one request per route, measured before building.
+  - **H2 fails:** the refusals by step say what the contract or the checks lack. No runtime change.
+  - **H3 fails:** an adopted module needs a sequential test against the upstream on the new deployment's traffic before shadow, designed before building.
+- *Budget:* $2.50 for R7, pilot included, of the $4.93 left on the maintainer's key. A batch is sent only if R7's spend plus the batch's worst case stays within it.
+  - *Pilot:* G3's two pilot policies as families, with R4's pilot modules: one rewording request each, then their adoption requests. It checks the formats and the cost, and is not scored.
+  - A change after the pilot is an amendment, committed before the main synthesis.
+- *Known before the run:*
+  - R4's results per family, which choose the source modules above.
+  - Today's contract asks for one template covering both prompts, so it would refuse every rewording by construction. It is not an arm.
+  - Nothing has been embedded or synthesized for R7.
+- *Caveats, stated now:*
+  - The same model writes the rewordings and judges them.
+  - Rewordings keep the message's field names by instruction. A deployment that renames fields needs a field map, which is out of scope.
+  - The replies follow the old rule, so a rewording that changes the rule by accident is still answered by it. R7 measures nomination, judgement and argument reading, not whether the upstream answers a rewording as it answers the source. Shadow and canaries measure that live.
+  - Synthetic tenants, and one model at one effort level.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -740,7 +809,8 @@ Remaining experiments:
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
 5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state. *Done* (8.3 confirmed).
 6. G7 next, at the maintainer's request (2026-12-14): does the premise, a frontier model writing the module, hold on free-text routes, where kascd still fits? *Done* (refuted at ε = 2%; fitting fails there too).
-7. R6, G6, R5.
+7. R7 next, at the maintainer's request (2026-12-14): nominate reworded prompts by meaning, with the LLM still deciding.
+8. R6, G6, R5.
 
 ### 7.6 Rules
 - Write hypotheses, arms and thresholds here before running anything. The benchmark branch changed a metric after seeing results; v2 does not.
