@@ -1045,6 +1045,48 @@ With the router shelved, `src/router.rs` keeps Stage 0 (the route hash) and Stag
 - Revising more than one template at once.
 - Revising prompt-route modules, which have no template.
 
+### 8.4 Adoption by meaning (designed and built 2026-12-15, after R7)
+**Principle:** a prompt route is nominated for revision by the meaning of its system prompt, not by its words. When the synthesis LLM judges it the same task worded differently, it writes a template for the new prompt alone, declaring the arguments the old table reads. The old table then serves the new deployment: an *adoption*.
+
+**Why** (R7, 7.4):
+- 8.3's word share nominated none of 36 rewordings: they hold 51–75% of their template's literal words.
+- The bge-base cosine between the new prompt and the template's source prompt ranked the right family first for every one.
+- The old tables served all 36 at 100% certified, and no label swap or other task was adopted.
+
+**Nominating** (kascd, background compiler):
+- A prompt route is a candidate when it has no module, is no instance of any template, has `REVISE_MIN_TRACES` (8) traces, and no revision of it was refused.
+- kascd embeds the route's system prompt and each active template module's source prompt with its own embedder, once per route.
+  - It nominates the template whose source prompt is closest by cosine, if that cosine is at least `REVISE_MIN_COSINE` and the source route still holds `min_samples` samples.
+  - `REVISE_MIN_COSINE` is 0.8456, R7's τ. Ties go to the smaller module name.
+- This replaces the word share: in R7, cosine nominated all 514 prompts the word share did (H4).
+- It only nominates; the LLM's judgement and the exact checks decide.
+
+**The revise job** (worker, `compile_revise`), for revisions and adoptions alike:
+- *The prompt* lists the arguments the old table reads, and asks for a template that the new prompt is an instance of, covering both prompts if one template can (R7's amended contract).
+- *Checks,* in order:
+  1. the LLM judged it the same task;
+  2. the template matches the new prompt (8.1's rules);
+  3. it declares each argument the table reads, with the same type and step or values.
+- *A revision* (the template also matches the source prompt) is built as in 8.3.
+- *An adoption* (it does not):
+  - the old table is compiled with the new template's arguments;
+  - it is certified on the source deployment's samples, where the arguments both templates declare take the source prompt's values;
+  - its ABI carries the new template.
+- *The trace check:* either kind must agree with every trace of the new deployment it answers, or it is refused. In R7 this caught the one label swap the LLM judged the same task.
+- *The receipt:* `regime` is `revise` or `adopt`. Both record `revises`, `covers_route_key`, `covers_arguments` and `source_arguments`.
+
+**Serving,** as in 8.3:
+- the module is born in shadow, under the new template's route;
+- it is promoted on the new deployment's own traffic, then canaried;
+- the old module keeps serving the source deployment.
+
+**Known before building:** τ was set on Opus-written rewordings. Real deployments that sit below it take the normal path and compile on their own samples, so a miss costs savings, not answers.
+
+**Out of scope:**
+- A message whose field names differ from the source's (it would need a field map).
+- A new prompt that does not state an argument the table reads: the adoption is refused.
+- Nominating more than one template per route.
+
 ## 9. Out of scope
 - The daemon, packaging and multi-node, beyond macOS support (7.0).
 - Lifecycle plumbing. Replacing the 25/25 promotion rule with a sequential test (Waudby-Smith & Ramdas 2020) is a lifecycle change for the infrastructure iteration.
