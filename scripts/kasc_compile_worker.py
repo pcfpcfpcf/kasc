@@ -802,21 +802,30 @@ the same rule over the same message fields, with the same reply labels, and only
 parts set differently (a name, a team, a threshold). Another rule, other labels, or labels that mean
 something else make it a different task.
 - Same task: write a template that the new prompt is an instance of; if one template can have both
-  prompts as instances, write that one. Keep every argument of the current template with its name
-  and type (the module's decision table reads them by name), and make each part a deployment sets
-  for itself an argument. Reply with ONE JSON object:
+  prompts as instances, write that one. Keep each argument the module's decision table reads (listed
+  below) with its name and type, because the table reads them by name, and make each other part a
+  deployment sets for itself an argument. Declare only the arguments your template places: the
+  current template's other arguments, such as names, need not stay. Reply with ONE JSON object:
   {"same_task": true, "prompt_template": {"template": "...", "arguments": [...]}}
 - Different task: reply with {"same_task": false}.
 """
 
 
-def revision_prompt(job, current):
-    """What the synthesis LLM is asked about a near-miss route: the current template, the deployment
-    it was written from, and the new deployment's prompt and traces (`job["examples"]`)."""
+def table_reads(table):
+    """The arguments a validated decision table's rules read, sorted: a table may declare more."""
+    declared = {a["name"] for a in table.get("arguments") or []}
+    return sorted({c.get("other") or c["field"] for rule in table["rules"] for c in rule["if"]} & declared)
+
+
+def revision_prompt(job, current, reads):
+    """What the synthesis LLM is asked about a near-miss route: the current template and the
+    arguments its table `reads`, the deployment it was written from, and the new deployment's
+    prompt and traces (`job["examples"]`)."""
     shown = job["examples"][:PROMPT_EXAMPLES]  # the new deployment's traces; `samples` are the source's
     return "\n".join([
         "You are kascd's compiler.", REVISION_CONTRACT, "Template format:", ktp.FORMAT, ktp.NAME_RULES,
         "", f"Current template:\n{json.dumps({k: current[k] for k in ('template', 'arguments')}, indent=1)}",
+        f"The decision table reads these arguments: {json.dumps(reads)}",
         "", f"A deployment it serves (the template was written from it):\n{job['source']['system']}",
         "", f"The new deployment's system prompt:\n{job['system']}",
         "", "Requests the new deployment sent (user message -> reply):",
@@ -834,18 +843,18 @@ def read_revision(answer):
     return answer["prompt_template"]
 
 
-def table_arguments_kept(template, current):
-    """Refused unless `template` (parsed) declares every argument the current template's table reads,
-    its number and enum arguments, with the same type and step or values."""
+def table_arguments_kept(template, current, reads):
+    """Refused unless `template` (parsed) declares each argument the table `reads` as the current
+    template declares it: the same type, and the same step or values."""
     for spec in ktp.parse(current).module_arguments:
-        if template.arguments.get(spec["name"]) != spec:
+        if spec["name"] in reads and template.arguments.get(spec["name"]) != spec:
             raise Refused(f"the new template does not declare the table's argument {spec['name']} as {spec}")
 
 
-def ask_for_revision(job, current):
+def ask_for_revision(job, current, reads):
     """The LLM's template covering the near-miss prompt, as raw JSON."""
     try:
-        answer = kasc_synth.extract_object(kasc_synth.ask(revision_prompt(job, current), job["compiler"],
+        answer = kasc_synth.extract_object(kasc_synth.ask(revision_prompt(job, current, reads), job["compiler"],
                                                           job.get("listen", "")))
     except kasc_synth.Unavailable as reason:
         raise Refused(f"no revision: {reason}") from None
@@ -859,7 +868,7 @@ def compile_revise(job, embed, ood_texts, base_receipt):
     old_abi, old_receipt = read_abi(old_path), read_section(old_path, "kasc.receipt")
     if old_abi.get("prompt_template") is None or "table" not in old_receipt:
         raise Refused(f"{job['revises']['name']} is no template table module; nothing to revise")
-    revised = ask_for_revision(job, old_abi["prompt_template"])
+    revised = ask_for_revision(job, old_abi["prompt_template"], table_reads(old_receipt["table"]))
     synthesis = f"revision ({job['compiler'].get('backend')})"
     try:
         ktp.compile_template(revised, job["source"]["system"])

@@ -441,14 +441,18 @@ class ReviseTest(SpecTest):
         reworded = "Refund requests at {company}: anything above ${limit} needs REVIEW; reply APPROVE otherwise."
         limit = {"name": "limit", "type": "number", "step": 1}
         kept = ktp.parse({"template": reworded, "arguments": [{"name": "company", "type": "text"}, limit]})
-        worker.table_arguments_kept(kept, DESK_TEMPLATE)  # the text argument is not read, so it may differ
+        worker.table_arguments_kept(kept, DESK_TEMPLATE, ["limit"])  # the text argument is not read
         for changed in ({**limit, "step": 5}, {**limit, "name": "cap"}, {"name": "limit", "type": "text"}):
             template = {"template": reworded.replace("{limit}", "{" + changed["name"] + "}"),
                         "arguments": [{"name": "company", "type": "text"}, changed]}
             with self.assertRaises(worker.Refused, msg=changed):
-                worker.table_arguments_kept(ktp.parse(template), DESK_TEMPLATE)
-        self.assertIn("whatever its wording", worker.revision_prompt(
-            {"examples": [], "source": {"system": desk_prompt("Acme", 100)}, "system": reworded}, DESK_TEMPLATE))
+                worker.table_arguments_kept(ktp.parse(template), DESK_TEMPLATE, ["limit"])
+            worker.table_arguments_kept(ktp.parse(template), DESK_TEMPLATE, [])  # declared, never read
+        self.assertEqual(worker.table_reads(self.home.receipt(self.old)["table"]), ["limit"])
+        prompt = worker.revision_prompt({"examples": [], "source": {"system": desk_prompt("Acme", 100)},
+                                         "system": reworded}, DESK_TEMPLATE, ["limit"])
+        self.assertIn("whatever its wording", prompt)
+        self.assertIn('The decision table reads these arguments: ["limit"]', prompt)
 
 
 class RecompileTest(unittest.TestCase):

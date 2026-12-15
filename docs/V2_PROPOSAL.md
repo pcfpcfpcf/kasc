@@ -787,6 +787,17 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
   - Rewordings keep the message's field names by instruction. A deployment that renames fields needs a field map, which is out of scope.
   - The replies follow the old rule, so a rewording that changes the rule by accident is still answered by it. R7 measures nomination, judgement and argument reading, not whether the upstream answers a rewording as it answers the source. Shadow and canaries measure that live.
   - Synthetic tenants, and one model at one effort level.
+- *Amendment, 2026-12-15, after the pilot and before the main synthesis:*
+  - *The pilot* ($0.10):
+    - All four rewordings were usable, and all four negative requests were refused at the LLM's judgement.
+    - One of four positive requests was adopted. The other three were refused at the template step, all for one cause in the contract: it asked the LLM to keep every argument of the current template.
+    - Opus kept the source's `{team}`, which the rewordings do not have, and parking's `{free_minutes}`, which one rewording writes as "half an hour". Once it forced `{team}` into the text ("{team}password").
+  - *Also found:* check 3 is registered on the arguments the old table *reads*, but the harness checked every number and enum argument the old template declares. Parking's table declares `free_minutes`, and no rule reads it.
+  - *Changed:*
+    - The contract asks the LLM to keep each argument the table reads, which the prompt now lists, and to declare only the arguments its template places. The current template's other arguments, such as names, need not stay.
+    - Check 3 checks the arguments the table's rules read, as registered.
+    - An argument the table declares and never reads takes the source's value. It changes no answer, and a test checks that.
+  - *A second pilot* runs on the same two pilot families with fresh requests, to check the change. Neither pilot is scored, and both count against the budget.
 
 Remaining experiments:
 

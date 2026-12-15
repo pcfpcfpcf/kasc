@@ -74,6 +74,8 @@ H3_MAX_ADOPTED, H3_MAX_HARD_ERRORS = 1, 0.01
 H4_MIN_SHARE = 0.99
 REPLIES = RESULTS / "r7_replies.json"
 PILOT_REPLIES = CACHE / "r7" / "pilot_replies.json"
+# The first pilot's replies, before the amendment (docs/V2_PROPOSAL.md R7): kept, never scored.
+FIRST_PILOT_REPLIES = CACHE / "r7" / "first_pilot_replies.json"
 RESULT_NAME = "r7_reworded"
 WORD = re.compile(r"[^\W_]+")
 
@@ -197,6 +199,13 @@ class Source:
     table: dict
     served: dict
     literal: Counter  # the template's literal words, as kascd counts them for a near miss
+    reads: list  # the arguments the table's rules read; it may declare more
+
+    def arguments(self, values):
+        """The table's argument values for a prompt a new template matched (None: not served): its
+        own, and the source's for an argument the table declares and never reads, which changes no
+        answer (V2_PROPOSAL R7, amendment)."""
+        return None if values is None else {**self.template.seen, **values}
 
 
 def literal_words(template):
@@ -219,7 +228,7 @@ def load_sources(families, pilot):
         template, table, served = r4.source_module(
             store["replies"][f"{family.name}__template__{attempt}"]["text"], family, traffic)
         sources[family.name] = Source(family, attempt, traffic["compile"][0].prompt, template, table, served,
-                                      literal_words(template))
+                                      literal_words(template), worker.table_reads(table))
     return sources
 
 
@@ -359,7 +368,7 @@ def cases_of(sources, worded, catalogue):
 def adoption_prompt(case):
     job = {"system": case.traces[0].prompt, "source": {"system": case.source.prompt},
            "examples": [{"text": r.text, "reply": r.reply} for r in case.traces]}
-    return worker.revision_prompt(job, case.source.template.to_json())
+    return worker.revision_prompt(job, case.source.template.to_json(), case.source.reads)
 
 
 @dataclass
@@ -385,11 +394,11 @@ def adopt(text, case):
         return Adoption("template", str(reason))
     covers = ktp.match(template, case.source.prompt) is not None
     try:
-        worker.table_arguments_kept(template, case.source.template.to_json())
+        worker.table_arguments_kept(template, case.source.template.to_json(), case.source.reads)
     except worker.Refused as reason:
         return Adoption("arguments", str(reason), template, covers)
     score = r4.table_scorer(case.source.table, case.source.served, case.source.family, {"compile": case.traces},
-                            lambda r: template.seen)
+                            lambda r: case.source.arguments(template.seen))
     _, answers = score("compile")
     given = [(a, r.reply) for a, r in zip(answers, case.traces) if a is not None]
     wrong = sum(a != reply for a, reply in given)
@@ -402,7 +411,7 @@ def adopted_row(adoption, case, traffic):
     """R4's row for an adopted module on the rewording's traffic, and its template's match rate."""
     matched = {r.prompt: ktp.match(adoption.template, r.prompt) for role in r4.ROLES for r in traffic[role]}
     score = r4.table_scorer(case.source.table, case.source.served, case.source.family, traffic,
-                            lambda r: matched[r.prompt])
+                            lambda r: case.source.arguments(matched[r.prompt]))
     row = r4.evaluate(score, traffic)
     row["match_rate"] = float(np.mean([matched[r.prompt] is not None for r in traffic["test"] if not r.hard]))
     return row
@@ -413,7 +422,7 @@ def adopted_row(adoption, case, traffic):
 
 def spent():
     """What R7's synthesis has cost so far, pilot included."""
-    return spent_in((PILOT_REPLIES, REPLIES))
+    return spent_in((FIRST_PILOT_REPLIES, PILOT_REPLIES, REPLIES))
 
 
 def request(prompt):
@@ -516,7 +525,7 @@ def pilot():
                                                    "traces_answered", "cost_usd", "stop_reason")}))
         if row.get("template"):
             print("  ", row["template"]["template"])
-    log(f"pilot spend ${spent_in((PILOT_REPLIES,)):.4f}")
+    log(f"pilot spend ${spent_in((PILOT_REPLIES,)):.4f}; R7 so far ${spent():.4f}")
 
 
 # --- Judgement and report ------------------------------------------------------------------------

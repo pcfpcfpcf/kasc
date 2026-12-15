@@ -46,7 +46,7 @@ class R7Test(unittest.TestCase):
         traffic = F.make(PASSWORD)
         template, table, served = r4.source_module(json.dumps(SOURCE_REPLY), PASSWORD, traffic)
         cls.source = R7.Source(PASSWORD, 0, traffic["compile"][0].prompt, template, table, served,
-                               R7.literal_words(template))
+                               R7.literal_words(template), r4.worker.table_reads(table))
         cls.reworded = R7.read_rewordings(PASSWORD, {"result": "succeeded", "text": reply(
             {"restructured": REWORDED, "rewritten": REWORDED})})["rewritten"][0]
         cls.traffic = R7.traffic_of(cls.reworded, "rewritten")
@@ -117,6 +117,18 @@ class R7Test(unittest.TestCase):
         self.assertTrue(certificate["certified"])
         self.assertGreaterEqual(certificate["coverage"], R7.H2_MIN_COVERAGE)
         self.assertEqual((certificate["errors"], certificate["hard_errors"]), (0, 0))
+
+    def test_an_argument_the_table_declares_and_never_reads_changes_no_answer(self):
+        self.assertEqual(self.source.reads, ["min_len", "strong_len"])
+        table = r4.kt.validate(SOURCE_REPLY["table"] | {"arguments": LENGTHS + [{"name": "unread", "type": "number",
+                                                                                  "step": 1}]}, PASSWORD.classes)
+        self.assertEqual(r4.worker.table_reads(table), ["min_len", "strong_len"])
+        served = r4.serve(r4.kt.tensors(table, PASSWORD.classes))
+        messages = [r.message | {"min_len": 8.0, "strong_len": 12.0} for r in self.traffic["test"][:300]]
+        outputs = [r4.kt.outputs(r4.kt.encode(table, [m | {"unread": u} for m in messages]), served) for u in (0, 7, 900)]
+        self.assertTrue(all(np.array_equal(outputs[0], o) for o in outputs[1:]))
+        self.assertEqual(self.source.arguments({"min_len": 6.0}), self.source.template.seen | {"min_len": 6.0})
+        self.assertIsNone(self.source.arguments(None))
 
     def test_a_prompt_is_nominated_for_its_top_template_unless_it_is_an_instance_or_below_the_floor(self):
         values = np.array([[0.2, 0.9], [0.95, 0.1], [0.5, 0.4]])
