@@ -797,21 +797,24 @@ def compile_recompile(job, embed, ood_texts, base_receipt):
 REVISION_CONTRACT = """\
 A module serves one task for several deployments: each deployment's system prompt is an instance of
 the template below, with its own argument values. A new deployment sent a system prompt that is not
-an instance of it. Decide whether the new prompt is the same task with deployment-specific parts
-written differently (a name, a team, a threshold), or a different task (another rule, other labels,
-other meaning).
-- Same task: rewrite the template so that both prompts are instances of it. Keep every argument of
-  the current template with its name and type (the module's decision table reads them by name), and
-  turn each part that differs between the prompts into an argument. Reply with ONE JSON object:
+an instance of it. Decide whether the new prompt is the same task, whatever its wording and order:
+the same rule over the same message fields, with the same reply labels, and only deployment-specific
+parts set differently (a name, a team, a threshold). Another rule, other labels, or labels that mean
+something else make it a different task.
+- Same task: write a template that the new prompt is an instance of; if one template can have both
+  prompts as instances, write that one. Keep every argument of the current template with its name
+  and type (the module's decision table reads them by name), and make each part a deployment sets
+  for itself an argument. Reply with ONE JSON object:
   {"same_task": true, "prompt_template": {"template": "...", "arguments": [...]}}
 - Different task: reply with {"same_task": false}.
 """
 
 
-def ask_for_revision(job, current):
-    """The LLM's template covering the source prompt and the near-miss prompt, as raw JSON."""
+def revision_prompt(job, current):
+    """What the synthesis LLM is asked about a near-miss route: the current template, the deployment
+    it was written from, and the new deployment's prompt and traces (`job["examples"]`)."""
     shown = job["examples"][:PROMPT_EXAMPLES]  # the new deployment's traces; `samples` are the source's
-    prompt = "\n".join([
+    return "\n".join([
         "You are kascd's compiler.", REVISION_CONTRACT, "Template format:", ktp.FORMAT, ktp.NAME_RULES,
         "", f"Current template:\n{json.dumps({k: current[k] for k in ('template', 'arguments')}, indent=1)}",
         "", f"A deployment it serves (the template was written from it):\n{job['source']['system']}",
@@ -819,15 +822,34 @@ def ask_for_revision(job, current):
         "", "Requests the new deployment sent (user message -> reply):",
         *[f"{example_text(e['text'])} -> {json.dumps(e['reply'])}" for e in shown],
     ])
-    try:
-        answer = kasc_synth.extract_object(kasc_synth.ask(prompt, job["compiler"], job.get("listen", "")))
-    except kasc_synth.Unavailable as reason:
-        raise Refused(f"no revision: {reason}") from None
+
+
+def read_revision(answer):
+    """The raw template of the LLM's answer to `revision_prompt`; Refused when it judged the new
+    prompt a different task or wrote no template."""
     if answer.get("same_task") is not True:
         raise Refused("the synthesis LLM judged the new prompt a different task")
     if not isinstance(answer.get("prompt_template"), dict):
         raise Refused("the revision has no prompt_template object")
     return answer["prompt_template"]
+
+
+def table_arguments_kept(template, current):
+    """Refused unless `template` (parsed) declares every argument the current template's table reads,
+    its number and enum arguments, with the same type and step or values."""
+    for spec in ktp.parse(current).module_arguments:
+        if template.arguments.get(spec["name"]) != spec:
+            raise Refused(f"the new template does not declare the table's argument {spec['name']} as {spec}")
+
+
+def ask_for_revision(job, current):
+    """The LLM's template covering the near-miss prompt, as raw JSON."""
+    try:
+        answer = kasc_synth.extract_object(kasc_synth.ask(revision_prompt(job, current), job["compiler"],
+                                                          job.get("listen", "")))
+    except kasc_synth.Unavailable as reason:
+        raise Refused(f"no revision: {reason}") from None
+    return read_revision(answer)
 
 
 def compile_revise(job, embed, ood_texts, base_receipt):

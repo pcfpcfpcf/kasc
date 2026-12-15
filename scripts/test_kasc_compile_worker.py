@@ -437,6 +437,19 @@ class ReviseTest(SpecTest):
             self.revise({"same_task": True, "prompt_template": dropped_limit})
         self.assertIn("does not serve the source deployment", str(refused.exception), "Acme's prompt says 100")
 
+    def test_a_new_template_must_declare_the_arguments_the_table_reads_as_they_were(self):
+        reworded = "Refund requests at {company}: anything above ${limit} needs REVIEW; reply APPROVE otherwise."
+        limit = {"name": "limit", "type": "number", "step": 1}
+        kept = ktp.parse({"template": reworded, "arguments": [{"name": "company", "type": "text"}, limit]})
+        worker.table_arguments_kept(kept, DESK_TEMPLATE)  # the text argument is not read, so it may differ
+        for changed in ({**limit, "step": 5}, {**limit, "name": "cap"}, {"name": "limit", "type": "text"}):
+            template = {"template": reworded.replace("{limit}", "{" + changed["name"] + "}"),
+                        "arguments": [{"name": "company", "type": "text"}, changed]}
+            with self.assertRaises(worker.Refused, msg=changed):
+                worker.table_arguments_kept(ktp.parse(template), DESK_TEMPLATE)
+        self.assertIn("whatever its wording", worker.revision_prompt(
+            {"examples": [], "source": {"system": desk_prompt("Acme", 100)}, "system": reworded}, DESK_TEMPLATE))
+
 
 class RecompileTest(unittest.TestCase):
     """Round 0 knows refunds and invoices; later traffic adds logins and prose it never saw."""

@@ -136,9 +136,9 @@ class Refused(Exception):
     """A template reply that builds no module; the message says why."""
 
 
-def template_modules(text, family, traffic):
-    """The template arm's and the frozen arm's scorers from one reply: {arm: role -> (scores,
-    answers)}, plus a description of what was built. Raises Refused."""
+def source_module(text, family, traffic):
+    """The template, its table and the network serving it, from one reply, checked as R4 checks
+    them on the compile role. Raises Refused."""
     try:
         raw = synth.extract_object(text)
     except synth.Unavailable as reason:
@@ -163,26 +163,38 @@ def template_modules(text, family, traffic):
     wrong = kt.mismatches(table, served, family.classes, kt.probes(table, observed))
     if wrong:
         raise Refused(f"check: the network disagrees with the table on {len(wrong)} probes")
-    matched = {role: [ktp.match(template, r.prompt) for r in traffic[role]] for role in ROLES}
+    return template, table, served
 
-    def scorer(frozen):
-        def score(role):
-            requests = traffic[role]
-            fits = np.array([values is not None and table_fits(table, r.message)
-                             for r, values in zip(requests, matched[role])])
-            rows = [r.message | (template.seen if frozen else values)
-                    for r, values, ok in zip(requests, matched[role], fits) if ok]
-            outputs = kt.outputs(kt.encode(table, rows), served) if rows else np.zeros((0, len(family.classes) + 1))
-            return scored(outputs, fits, list(family.classes))
-        return score
 
+def table_scorer(table, served, family, traffic, values_of):
+    """role -> (scores, answers): the table on each request's message and the argument values
+    `values_of(request)` gives, None where the request is not served."""
+    def score(role):
+        requests = traffic[role]
+        values = [values_of(r) for r in requests]
+        fits = np.array([v is not None and table_fits(table, r.message) for r, v in zip(requests, values)])
+        rows = [r.message | v for r, v, ok in zip(requests, values, fits) if ok]
+        outputs = kt.outputs(kt.encode(table, rows), served) if rows else np.zeros((0, len(family.classes) + 1))
+        return scored(outputs, fits, list(family.classes))
+    return score
+
+
+def template_modules(text, family, traffic):
+    """The template arm's and the frozen arm's scorers from one reply: {arm: role -> (scores,
+    answers)}, plus a description of what was built. Raises Refused."""
+    template, table, served = source_module(text, family, traffic)
+    matched = {r.prompt: ktp.match(template, r.prompt) for role in ROLES for r in traffic[role]}
+    scorers = {
+        "template": table_scorer(table, served, family, traffic, lambda r: matched[r.prompt]),
+        "template_frozen": table_scorer(table, served, family, traffic,
+                                        lambda r: None if matched[r.prompt] is None else template.seen),
+    }
     kinds = Counter(spec["type"] for spec in template.arguments.values())
     detail = {"arguments": dict(kinds), "rules": len(table["rules"]),
               "reads_arguments": sorted({c.get("other") or c["field"] for rule in table["rules"] for c in rule["if"]}
                                         & set(a["name"] for a in template.module_arguments)),
-              "match_rate": float(np.mean([v is not None for v, r in zip(matched["test"], traffic["test"])
-                                           if not r.hard]))}
-    return {"template": scorer(False), "template_frozen": scorer(True)}, detail, template
+              "match_rate": float(np.mean([matched[r.prompt] is not None for r in traffic["test"] if not r.hard]))}
+    return scorers, detail, template
 
 
 def reference_scorer(family, traffic, score_of):

@@ -61,6 +61,9 @@ class Family:
     template: str
     args: tuple
     rule: Callable
+    # False for a template that names the deployment itself with {company} or {team} (R7's
+    # rewordings); R4's templates get PREAMBLE in front.
+    preamble: bool = True
 
     @property
     def name(self):
@@ -90,9 +93,10 @@ class Deployment:
     swap: tuple | None = None
 
     def prompt(self, family, preamble=True):
-        text = family.template.format(**{a.name: written(self.values[a.name], family.step(a), a.commas)
+        text = family.template.format(company=self.company, team=self.team,
+                                      **{a.name: written(self.values[a.name], family.step(a), a.commas)
                                          for a in family.args})
-        if preamble:
+        if preamble and family.preamble:
             text = PREAMBLE.format(company=self.company, team=self.team) + text
         return swapped(text, self.swap) if self.swap else text
 
