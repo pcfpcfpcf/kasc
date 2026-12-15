@@ -2,6 +2,82 @@
 
 Question under test: can a `.kasc` module be **written, not trained** (weight-space programming, WSP), and still be accurate, calibrated, quantizable, and runnable with zero Python? Principle: *perception is fit in closed form, policy is hand-written weights, and the module abstains when unsure.* Newest first.
 
+## R7: reworded deployments, nominated by meaning and served by the old table (v2, 2026-12-15)
+
+Question: when a deployment states a served task in its own words, can kascd find the module serving that task by the prompt's embedding? And can it serve the new deployment with that module's table, under a template the LLM writes for the new prompt?
+- *Records:*
+  - Pre-registered in commit `c22a29a` (docs/V2_PROPOSAL.md 7.4). Harness in `a390716`, amended after the pilot in `a928002`.
+  - Replies: `experiments/results/r7_replies.json`, commit `fb4a202`.
+  - Scores: `experiments/results/r7_reworded.json`, from commit `fb4a202` on a clean tree (committed in `5eb8609`).
+  - Code: `experiments/r7_reworded.py`. The revise prompt and its checks are the compile worker's: `revision_prompt`, `read_revision`, `table_reads` and `table_arguments_kept`.
+- *Setup:*
+  - R4's 18 families, each served by its first R4 module whose template matched every in-family tenant. *warranty_claim* has no such module, so it uses attempt 0, which kept "claims team" literal.
+  - Opus wrote two rewordings of each family's prompt: *restructured* and *rewritten*. All 36 passed the code checks.
+  - Each rewording was deployed by fresh tenants with R4's role sizes, 10% of them with two labels swapped. Its new deployment N sent 8 traces.
+  - The nomination arms ran over 7,200 tenant prompts, 6,449 of them in-family. There were 72 adoption requests: 36 positive, 18 label-swapped and 18 other-task.
+- *Amendment and pilots:*
+  - The first pilot adopted 1 of 4 positive requests. The contract asked Opus to keep every argument of the current template, so it kept the source's `{team}` and an unread `{free_minutes}` that the rewordings do not state.
+  - The amendment lists the arguments the table reads and asks for those only. Check 3 was also brought back to the registered rule: the arguments the table *reads*, not every one it declares.
+  - The second pilot adopted 4 of 4 positives and refused 4 of 4 negatives.
+- *Cost:* **$0.96** in all:
+  - the two pilots, $0.18;
+  - 18 rewording requests, $0.18;
+  - 72 adoption requests, $0.61 ($0.0085 each, at most 1,124 output tokens).
+  - The maintainer's $30 key has now spent **$26.03**.
+
+**Verdict on the pre-registered hypotheses**
+- *H1, meaning nominates rewordings:* **confirmed.** *cosine* nominated the own family for 92.9% of the test half's in-family prompts (95.0% on the tune half). τ = 0.8456 was set on the tune half.
+- *H2, an existing table serves a rewording:* **confirmed.** 36 of 36 positive requests were adopted, and every module certified 100% of its rewording's in-family test requests at ε = 2%.
+- *H3, adoption admits no other task:* **confirmed.** 0 of 36 negative requests were adopted. The adopted modules answered none of their 7,182 hard-negative test requests.
+- *H4, meaning covers what words nominate:* **confirmed.** On R4's own traffic, *cosine* nominated the same template for 514 of the 514 prompts *words* nominates.
+- *Validity:* no significant violation among 108 certificates.
+- *Decision, as pre-registered:* a design entry (8.4), then the build. H4 holds, so cosine nominates in place of words.
+
+**Findings**
+1. **The embedding ranks right; the floor decides recall.**
+   - For every one of the 6,449 in-family reworded prompts, the own family's source prompt was the closest of the 18.
+   - Own-family cosine: median 0.877, minimum 0.793. Best other family: median 0.721, maximum 0.821. No other family ever cleared τ.
+   - Every miss fell below τ, and the misses cluster in a few rewordings: *moderation_queue rewritten* was nominated for 2% of its tenants (median cosine 0.818), *overtime_pay restructured* for 41%, *access_request rewritten* for 75% and *hotel_upgrade restructured* for 80%. Every other rewording was at ≥ 92%.
+   - On the test half, *rewritten* scored 88.4% and *restructured* 97.4%.
+   - A deployment that is missed takes the normal path and is compiled from its own samples. A miss costs savings, not correctness.
+2. **Shared words never nominate a rewording.** A rewording holds 51–75% of its template's literal words (median 65.9%), against the 90% that kascd's near-miss rule needs.
+3. **Every positive was an adoption, never a revision.** None of the 36 templates matched the source prompt as well. Under 8.3's contract, which asks for one template covering both prompts, every rewording would have been refused by construction. Each adopted module matched 100% of its rewording's in-family tenants, with 0 errors in 64,818 answered test requests.
+4. **Opus is the main guard, and the trace check catches what it misses.**
+   - Opus refused all 18 other-task requests and 17 of the 18 label swaps.
+   - It judged the 18th, *card_fraud rewritten* with two labels swapped, to be the same task. The trace check refused it: the old table disagreed with 6 of the 8 traces.
+5. **The pilot's contract flaw would also have hit runtime revisions.** Asking the LLM to keep every argument of the current template makes it keep names and unread arguments that a new prompt does not state. The amended contract applies to revisions and adoptions alike.
+
+**What it means:**
+- A deployment that rewords a served task can be served after 8 traces and a shadow period, instead of waiting for 559 samples of its own and a full compile. kascd's shared-word rule found none of these deployments.
+- The threshold trades LLM requests for recall, not safety: the top template was always the right one.
+- *Caveats, as registered:*
+  - The same model wrote the rewordings and judged them.
+  - The replies follow the old rule, so R7 does not show that the upstream answers a rewording as it answers the source; shadow and canaries check that live.
+  - Rewordings kept the message's field names.
+
+**Decisions:**
+- 8.4, as pre-registered: kascd nominates by cosine in place of words; the revise job accepts an adoption under the four checks, and a revision also passes the trace check; the trigger waits for 8 traces.
+- τ starts at 0.8456, the value measured here.
+
+### Tables (generated by `python -m experiments.r7_reworded --markdown`; its 36-row per-module table is summarised in finding 3)
+
+Commit `fb4a202`; model claude-opus-5-5, effort medium; synthesis cost $0.96. 36 of 36 rewordings usable. τ = 0.8456 (5th percentile of the tune half's own-family cosine).
+
+| Nomination | tune half | test half | restructured (test) | rewritten (test) |
+|---|---|---|---|---|
+| cosine ≥ τ, own family first | 95.0 | 92.9 | 97.4 | 88.4 |
+| words ≥ 90% (kascd today) | 0.0 | 0.0 | | |
+
+In-family reworded prompts: 6449. Own-family cosine: median 0.877, min 0.793. Best other family: median 0.721, max 0.821. Own-family word share: median 65.9%, max 75.3%. With the own family removed, another clears τ for 0.0%.
+
+H4 on R4's own traffic: words nominate 514 of 3600 prompts; cosine nominates the same template for 514 (100.00%).
+
+| Adoption requests | requests | adopted | covering both prompts | refused, by step |
+|---|---|---|---|---|
+| positive | 36 | 36 | 0 | — |
+| swapped | 18 | 0 | 0 | judgement 17, traces 1 |
+| other_task | 18 | 0 | 0 | judgement 18 |
+
 ## G7: a frontier model writes the module of a free-text route (v2, 2026-12-14)
 
 Question: can Claude Opus 5.5 write a module for U1's two free-text routes that certifies at ε = 2%, where kascd's fitted head did not?

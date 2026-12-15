@@ -2,6 +2,17 @@
 
 Decisions for the root `kascd` crate, newest first. Research decisions live in research/RESEARCH_LOG.md.
 
+## 2026-12-15: R7, reworded prompts nominated by meaning
+
+The maintainer asked for the near-miss trigger to work by meaning, with the LLM still deciding. Today a prompt is nominated for revision only if it holds 90% of a template's literal words. R7 (research/RESEARCH_LOG.md) tested that change offline on R4's 18 families, with two Opus-written rewordings each.
+- *Result:*
+  - Shared words nominated no rewording.
+  - The bge-base cosine between a new prompt and a template's source prompt put the right family first every time, and nominated 92.9% of held-out reworded prompts at τ = 0.8456.
+  - All 36 rewordings were served by their family's existing table under a template Opus wrote for the new prompt. Each one certified 100%.
+  - None of 36 label swaps or other tasks got through: Opus refused 35, and the old table's disagreement with the new deployment's traces refused the last one.
+- *Decision, as pre-registered:* design 8.4, then build it. kascd nominates by cosine in place of words, and the revise job also accepts an *adoption*: a template for the new prompt alone, read by the old table, behind four exact checks.
+- *Interim state:* the worker's revise prompt already asks the R7 question (commit `a928002`), but `compile_revise` still requires the source prompt to match, so an adoption is refused at runtime until 8.4 is built.
+
 ## 2026-12-14: G7, free-text perception stays fitted
 
 The maintainer asked whether kascd had dropped its premise, a frontier model writing the module, by fitting free-text routes. G7 (research/RESEARCH_LOG.md) tested it offline on U1's two free-text routes against Claude's own U1 replies. Opus wrote each module in one of two forms: example messages per class (compiled into a class-mean head), or phrase features with a decision table (compiled into exact layers). No trace set a weight.

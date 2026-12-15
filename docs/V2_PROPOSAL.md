@@ -799,6 +799,18 @@ The hypothesis thresholds are proposals. Change them before a run, never after.
     - An argument the table declares and never reads takes the source's value. It changes no answer, and a test checks that.
   - *A second pilot* runs on the same two pilot families with fresh requests, to check the change. Neither pilot is scored, and both count against the budget.
 
+**R7 outcome** (research/RESEARCH_LOG.md): H1–H4 hold, with no certificate violated (108). $0.96.
+- *Nomination:*
+  - For every in-family reworded prompt, the own family's source prompt was the closest by cosine. At τ = 0.8456, *cosine* nominated 92.9% of the test half's prompts and 95.0% of the tune half's.
+  - Every miss fell below τ, and no other family ever cleared it (highest 0.821).
+  - *words* nominated none: a rewording holds 51–75% of its template's literal words.
+  - On R4's own traffic, *cosine* nominated the same template for all 514 prompts *words* nominates.
+- *Adoption:*
+  - All 36 positive requests were adopted. Each module certified 100% of its rewording's in-family test requests at ε = 1, 2 and 5%, and answered none of 7,182 hard negatives.
+  - None of the templates covered both prompts, so a revision under 8.3 would have refused every rewording.
+  - Of the 36 negatives, Opus refused 35. The trace check refused the 36th, a label swap that Opus judged the same task.
+- *Decision:* 8.4, then the build, as pre-registered. H4 holds, so cosine replaces words.
+
 Remaining experiments:
 
 | ID | Question | Arms | Hypothesis | Decision |
@@ -820,7 +832,7 @@ Remaining experiments:
 4. R4 next, at the maintainer's request (2026-12-07): route identity is the claim a paper needs most, and the hash assumes it. *Done* (template identity confirmed); next, its design entry.
 5. U1 next, at the maintainer's request (2026-12-13): is the current version usable, live, in front of Claude? *Done* (usable for rule routes; finding 3 is next). Then U2, at the maintainer's request (2026-12-13): 8.2, live on U1's rule routes. *Done* (8.2 works; a template draw that keeps a tenant's team name literal is next). Then 8.3 (template revision), built, and U3 live on U2's end state. *Done* (8.3 confirmed).
 6. G7 next, at the maintainer's request (2026-12-14): does the premise, a frontier model writing the module, hold on free-text routes, where kascd still fits? *Done* (refuted at ε = 2%; fitting fails there too).
-7. R7 next, at the maintainer's request (2026-12-14): nominate reworded prompts by meaning, with the LLM still deciding.
+7. R7 next, at the maintainer's request (2026-12-14): nominate reworded prompts by meaning, with the LLM still deciding. *Done* (H1–H4 hold); 8.4 is next.
 8. R6, G6, R5.
 
 ### 7.6 Rules
