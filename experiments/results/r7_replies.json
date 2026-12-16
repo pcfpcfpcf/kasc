@@ -1,0 +1,1301 @@
+{
+ "batches": [
+  {
+   "collected": true,
+   "created_utc": "2026-12-15T14:17:08Z",
+   "id": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "requests": [
+    "loan_precheck__reword",
+    "refund_request__reword",
+    "card_fraud__reword",
+    "support_priority__reword",
+    "claim_routing__reword",
+    "shipping_method__reword",
+    "age_rating__reword",
+    "overtime_pay__reword",
+    "alert_severity__reword",
+    "login_risk__reword",
+    "checkout_discount__reword",
+    "vitals_triage__reword",
+    "moderation_queue__reword",
+    "hotel_upgrade__reword",
+    "assignment_grade__reword",
+    "warranty_claim__reword",
+    "access_request__reword",
+    "late_payment_fee__reword"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-15T14:18:58Z",
+   "id": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "requests": [
+    "loan_precheck__restructured__positive",
+    "loan_precheck__rewritten__positive",
+    "loan_precheck__rewritten__swapped",
+    "loan_precheck__rewritten__other_task",
+    "refund_request__restructured__positive",
+    "refund_request__rewritten__positive",
+    "refund_request__rewritten__swapped",
+    "refund_request__rewritten__other_task",
+    "card_fraud__restructured__positive",
+    "card_fraud__rewritten__positive",
+    "card_fraud__rewritten__swapped",
+    "card_fraud__rewritten__other_task",
+    "support_priority__restructured__positive",
+    "support_priority__rewritten__positive",
+    "support_priority__rewritten__swapped",
+    "support_priority__rewritten__other_task",
+    "claim_routing__restructured__positive",
+    "claim_routing__rewritten__positive"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-15T14:21:02Z",
+   "id": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "requests": [
+    "claim_routing__rewritten__swapped",
+    "claim_routing__rewritten__other_task",
+    "shipping_method__restructured__positive",
+    "shipping_method__rewritten__positive",
+    "shipping_method__rewritten__swapped",
+    "shipping_method__rewritten__other_task",
+    "age_rating__restructured__positive",
+    "age_rating__rewritten__positive",
+    "age_rating__rewritten__swapped",
+    "age_rating__rewritten__other_task",
+    "overtime_pay__restructured__positive",
+    "overtime_pay__rewritten__positive",
+    "overtime_pay__rewritten__swapped",
+    "overtime_pay__rewritten__other_task",
+    "alert_severity__restructured__positive",
+    "alert_severity__rewritten__positive",
+    "alert_severity__rewritten__swapped",
+    "alert_severity__rewritten__other_task"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-15T14:23:05Z",
+   "id": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "requests": [
+    "login_risk__restructured__positive",
+    "login_risk__rewritten__positive",
+    "login_risk__rewritten__swapped",
+    "login_risk__rewritten__other_task",
+    "checkout_discount__restructured__positive",
+    "checkout_discount__rewritten__positive",
+    "checkout_discount__rewritten__swapped",
+    "checkout_discount__rewritten__other_task",
+    "vitals_triage__restructured__positive",
+    "vitals_triage__rewritten__positive",
+    "vitals_triage__rewritten__swapped",
+    "vitals_triage__rewritten__other_task",
+    "moderation_queue__restructured__positive",
+    "moderation_queue__rewritten__positive",
+    "moderation_queue__rewritten__swapped",
+    "moderation_queue__rewritten__other_task",
+    "hotel_upgrade__restructured__positive",
+    "hotel_upgrade__rewritten__positive"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-15T14:25:09Z",
+   "id": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "requests": [
+    "hotel_upgrade__rewritten__swapped",
+    "hotel_upgrade__rewritten__other_task",
+    "assignment_grade__restructured__positive",
+    "assignment_grade__rewritten__positive",
+    "assignment_grade__rewritten__swapped",
+    "assignment_grade__rewritten__other_task",
+    "warranty_claim__restructured__positive",
+    "warranty_claim__rewritten__positive",
+    "warranty_claim__rewritten__swapped",
+    "warranty_claim__rewritten__other_task",
+    "access_request__restructured__positive",
+    "access_request__rewritten__positive",
+    "access_request__rewritten__swapped",
+    "access_request__rewritten__other_task",
+    "late_payment_fee__restructured__positive",
+    "late_payment_fee__rewritten__positive",
+    "late_payment_fee__rewritten__swapped",
+    "late_payment_fee__rewritten__other_task"
+   ]
+  }
+ ],
+ "replies": {
+  "access_request__restructured__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You handle access requests to internal systems at {company}. Each user message is JSON with these fields: role (intern, employee, manager or admin), system_sensitivity (low, medium or high), tenure_months, and training_complete (yes or no). Apply the checks below in order and stop at the first one that matches.\\n\\n1. If role is intern and system_sensitivity is high, reply DENY.\\n2. If training_complete is no and system_sensitivity is medium or high, reply DENY.\\n3. If system_sensitivity is high and role is neither manager nor admin, reply MANAGER_APPROVAL.\\n4. If tenure_months is less than {min_tenure_months}, reply MANAGER_APPROVAL.\\n5. If none of the above applies, reply GRANT.\\n\\nYour reply must be exactly one label (DENY, MANAGER_APPROVAL or GRANT) with nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1942,
+    "output_tokens": 586
+   }
+  },
+  "access_request__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You handle access requests to internal systems at {company}. Each user message is JSON with these fields: role (intern, employee, manager or admin), system_sensitivity (low, medium or high), tenure_months, and training_complete (yes or no). Apply the checks below in order and stop at the first one that matches.\\n\\n1. If role is intern and system_sensitivity is high, reply DENY.\\n2. If training_complete is no and system_sensitivity is medium or high, reply DENY.\\n3. If system_sensitivity is high and role is neither manager nor admin, reply MANAGER_APPROVAL.\\n4. If tenure_months is less than {min_tenure}, reply MANAGER_APPROVAL.\\n5. If none of the above applies, reply GRANT.\\n\\nYour reply must be exactly one label (DENY, MANAGER_APPROVAL or GRANT) with nothing else.\", \"rewritten\": \"You are the access-request gatekeeper for internal systems at {company}. Each request comes to you as a JSON object. In it, role is one of intern, employee, manager or admin. system_sensitivity is low, medium or high. tenure_months is how many months the requester has been with us. training_complete is yes or no.\\n\\nRefusals come first. An intern never gets a high-sensitivity system. Nobody whose training_complete is no gets a medium- or high-sensitivity system. Answer DENY in either case.\\n\\nIf the request isn't refused, check whether a manager needs to sign off. That happens when the system is high sensitivity and the requester is not a manager or admin. It also happens when the requester's tenure_months is below {min_tenure}, regardless of role or sensitivity. Answer MANAGER_APPROVAL in those cases.\\n\\nAnything that gets past both steps is approved, so answer GRANT.\\n\\nRespond with only the label (DENY, MANAGER_APPROVAL or GRANT). No explanation or extra text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 656,
+    "output_tokens": 810
+   }
+  },
+  "access_request__rewritten__other_task": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. The current template grades coursework: it reads score_pct, days_late, plagiarism_flag and extension_granted, and replies with REFER or a letter grade from A to F. The new prompt gates access requests: it reads role, system_sensitivity, tenure_months and training_complete, and replies with DENY, MANAGER_APPROVAL or GRANT. The rule, the message fields and the labels all differ, so no single template can cover both.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2043,
+    "output_tokens": 161
+   }
+  },
+  "access_request__rewritten__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the access-request gatekeeper for internal systems at {company}. Each request comes to you as a JSON object. In it, role is one of intern, employee, manager or admin. system_sensitivity is low, medium or high. tenure_months is how many months the requester has been with us. training_complete is yes or no.\\n\\nRefusals come first. An intern never gets a high-sensitivity system. Nobody whose training_complete is no gets a medium- or high-sensitivity system. Answer DENY in either case.\\n\\nIf the request isn't refused, check whether a manager needs to sign off. That happens when the system is high sensitivity and the requester is not a manager or admin. It also happens when the requester's tenure_months is below {min_tenure_months}, regardless of role or sensitivity. Answer MANAGER_APPROVAL in those cases.\\n\\nAnything that gets past both steps is approved, so answer GRANT.\\n\\nRespond with only the label (DENY, MANAGER_APPROVAL or GRANT). No explanation or extra text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1982,
+    "output_tokens": 581
+   }
+  },
+  "access_request__rewritten__swapped": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It uses the same rule over the same fields, but GRANT and DENY have swapped meanings: refused requests get GRANT and approved ones get DENY. The sample replies confirm this, for example an employee without training asking for a medium system gets GRANT. Labels that mean something else make it a different task.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1979,
+    "output_tokens": 166
+   }
+  },
+  "age_rating__restructured__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is the same task: the same checks run in the same order over the same fields, with the same four labels. Only the company name and the five thresholds differ (6, 5, 4, 5, 3 instead of 7, 8, 5, 6, 3), and the sample replies agree with those thresholds. The wording and layout differ too much for one template to cover both prompts, so this template is written from the new prompt. It drops the old `team` argument and keeps the five thresholds the table reads.\n\n```json\n{\"same_task\": true, \"prompt_template\": {\"template\": \"{company} uses this prompt to assign age ratings to video content based on a reviewer's scores.\\n\\nInput: the user message is a JSON object with these fields:\\n- violence: a score from 0 to 10\\n- language: a score from 0 to 10\\n- sexual_content: a score from 0 to 10\\n- drug_use: one of none, referenced or depicted\\n\\nApply these checks in order and stop at the first one that matches:\\n1. If sexual_content is greater than or equal to {adult_sexual_min}, the label is ADULTS_ONLY.\\n2. If violence is greater than or equal to {mature_violence_min}, or drug_use is depicted, the label is MATURE.\\n3. The label is TEEN if any of these holds:\\n   - violence is greater than or equal to {teen_violence_min}\\n   - language is greater than or equal to {teen_language_min}\\n   - sexual_content is greater than or equal to {teen_sexual_min}\\n4. If none of the checks above matched, the label is EVERYONE.\\n\\nOutput: reply with only the single label, which is ADULTS_ONLY, MATURE, TEEN or EVERYONE. Do not add any other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1.0}]}}\n```",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2145,
+    "output_tokens": 923
+   }
+  },
+  "age_rating__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"{company} uses this prompt to assign age ratings to video content based on a reviewer's scores.\\n\\nInput: the user message is a JSON object with these fields:\\n- violence: a score from 0 to 10\\n- language: a score from 0 to 10\\n- sexual_content: a score from 0 to 10\\n- drug_use: one of none, referenced or depicted\\n\\nApply these checks in order and stop at the first one that matches:\\n1. If sexual_content is greater than or equal to {adults_sexual}, the label is ADULTS_ONLY.\\n2. If violence is greater than or equal to {mature_violence}, or drug_use is depicted, the label is MATURE.\\n3. The label is TEEN if any of these holds:\\n   - violence is greater than or equal to {teen_violence}\\n   - language is greater than or equal to {teen_language}\\n   - sexual_content is greater than or equal to {teen_sexual}\\n4. If none of the checks above matched, the label is EVERYONE.\\n\\nOutput: reply with only the single label, which is ADULTS_ONLY, MATURE, TEEN or EVERYONE. Do not add any other text.\", \"rewritten\": \"At {company}, every video receives an age rating, and you are the one who assigns it. A human reviewer has already scored the content. You will receive those scores as JSON:\\n- violence, language and sexual_content are each rated from 0 to 10.\\n- drug_use is none, referenced or depicted.\\n\\nStart with the most restrictive rating and work down.\\n\\nAny video whose sexual_content reaches {adults_sexual} or higher is ADULTS_ONLY, whatever its other scores are.\\n\\nIf it is not ADULTS_ONLY, rate it MATURE in either of two cases: violence is at least {mature_violence}, or drug_use is depicted.\\n\\nIf it is neither of those, rate it TEEN if at least one of these holds:\\n- violence is at least {teen_violence}\\n- language is at least {teen_language}\\n- sexual_content is at least {teen_sexual}\\n\\nAnything left over is EVERYONE.\\n\\nYour reply must be only the rating label, with no explanation or extra words.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 662,
+    "output_tokens": 844
+   }
+  },
+  "age_rating__rewritten__other_task": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2048,
+    "output_tokens": 10
+   }
+  },
+  "age_rating__rewritten__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, every video receives an age rating, and you are the one who assigns it. A human reviewer has already scored the content. You will receive those scores as JSON:\\n- violence, language and sexual_content are each rated from 0 to 10.\\n- drug_use is none, referenced or depicted.\\n\\nStart with the most restrictive rating and work down.\\n\\nAny video whose sexual_content reaches {adult_sexual_min} or higher is ADULTS_ONLY, whatever its other scores are.\\n\\nIf it is not ADULTS_ONLY, rate it MATURE in either of two cases: violence is at least {mature_violence_min}, or drug_use is depicted.\\n\\nIf it is neither of those, rate it TEEN if at least one of these holds:\\n- violence is at least {teen_violence_min}\\n- language is at least {teen_language_min}\\n- sexual_content is at least {teen_sexual_min}\\n\\nAnything left over is EVERYONE.\\n\\nYour reply must be only the rating label, with no explanation or extra words.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2103,
+    "output_tokens": 666
+   }
+  },
+  "age_rating__rewritten__swapped": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2103,
+    "output_tokens": 98
+   }
+  },
+  "alert_severity__restructured__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, you sort incoming monitoring alerts into one of three labels. Each user message is a JSON object with the fields cpu_pct, error_rate_pct, p99_latency_ms and service_tier. The service_tier is one of critical, standard or batch. Apply the checks below in order and stop at the first one that matches.\\n\\n1. If error_rate_pct is {page_err}% or higher, reply PAGE. This applies to every tier.\\n2. If service_tier is critical and either error_rate_pct is {crit_err}% or higher or p99_latency_ms is greater than {crit_lat} ms, reply PAGE.\\n3. If service_tier is batch, reply LOG.\\n4. If error_rate_pct is {ticket_err}% or higher, or cpu_pct is greater than {ticket_cpu}%, or p99_latency_ms is greater than {ticket_lat} ms, reply TICKET.\\n5. In every other case, reply LOG.\\n\\nYour reply must be only the label (PAGE, TICKET or LOG), with no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"ticket_cpu\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2273,
+    "output_tokens": 861
+   }
+  },
+  "alert_severity__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"At {company}, you sort incoming monitoring alerts into one of three labels. Each user message is a JSON object with the fields cpu_pct, error_rate_pct, p99_latency_ms and service_tier. The service_tier is one of critical, standard or batch. Apply the checks below in order and stop at the first one that matches.\\n\\n1. If error_rate_pct is {page_error}% or higher, reply PAGE. This applies to every tier.\\n2. If service_tier is critical and either error_rate_pct is {critical_error}% or higher or p99_latency_ms is greater than {critical_latency} ms, reply PAGE.\\n3. If service_tier is batch, reply LOG.\\n4. If error_rate_pct is {ticket_error}% or higher, or cpu_pct is greater than {ticket_cpu}%, or p99_latency_ms is greater than {ticket_latency} ms, reply TICKET.\\n5. In every other case, reply LOG.\\n\\nYour reply must be only the label (PAGE, TICKET or LOG), with no other text.\", \"rewritten\": \"You're the alert triage step in the {company} on-call pipeline. Every alert reaches you as JSON carrying cpu_pct, error_rate_pct, p99_latency_ms and service_tier, where service_tier is critical, standard or batch.\\n\\nPaging comes first. An alert whose error_rate_pct reaches {page_error}% (that value or above) gets PAGE no matter which tier it belongs to. Critical services have a lower bar: they also get PAGE when error_rate_pct is at least {critical_error}% or when p99_latency_ms is strictly above {critical_latency} ms.\\n\\nA batch-tier alert that didn't page always comes back as LOG. We never open tickets for batch.\\n\\nFor critical and standard alerts that didn't page, return TICKET if any of the following holds: error_rate_pct is at least {ticket_error}%, cpu_pct is strictly above {ticket_cpu}%, or p99_latency_ms is strictly above {ticket_latency} ms. If none of these holds, return LOG.\\n\\nAnswer with the single label PAGE, TICKET or LOG and nothing more.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 673,
+    "output_tokens": 1003
+   }
+  },
+  "alert_severity__rewritten__other_task": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2168,
+    "output_tokens": 34
+   }
+  },
+  "alert_severity__rewritten__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You're the alert triage step in the {org} on-call pipeline. Every alert reaches you as JSON carrying cpu_pct, error_rate_pct, p99_latency_ms and service_tier, where service_tier is critical, standard or batch.\\n\\nPaging comes first. An alert whose error_rate_pct reaches {page_err}% (that value or above) gets PAGE no matter which tier it belongs to. Critical services have a lower bar: they also get PAGE when error_rate_pct is at least {crit_err}% or when p99_latency_ms is strictly above {crit_lat} ms.\\n\\nA batch-tier alert that didn't page always comes back as LOG. We never open tickets for batch.\\n\\nFor critical and standard alerts that didn't page, return TICKET if any of the following holds: error_rate_pct is at least {ticket_err}%, cpu_pct is strictly above {ticket_cpu}%, or p99_latency_ms is strictly above {ticket_lat} ms. If none of these holds, return LOG.\\n\\nAnswer with the single label PAGE, TICKET or LOG and nothing more.\", \"arguments\": [{\"name\": \"org\", \"type\": \"text\"}, {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"ticket_cpu\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2290,
+    "output_tokens": 856
+   }
+  },
+  "alert_severity__rewritten__swapped": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2290,
+    "output_tokens": 53
+   }
+  },
+  "assignment_grade__restructured__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You grade coursework for {company}. Each user message is a JSON object with these fields: score_pct, days_late, plagiarism_flag (yes or no) and extension_granted (yes or no). Run the checks below in order and stop at the first one that applies:\\n1. If plagiarism_flag is yes, the label is REFER.\\n2. If days_late is greater than {max_late_days} and extension_granted is no, the label is F.\\n3. If score_pct is at least {a_cut}, the label is A.\\n4. If score_pct is at least {b_cut}, the label is B.\\n5. If score_pct is at least {c_cut}, the label is C.\\n6. If score_pct is at least {d_cut}, the label is D.\\n7. If score_pct is below {d_cut}, the label is F.\\nYour reply must be that single label, with no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"a_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"b_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"c_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"d_cut\", \"type\": \"number\", \"step\": 0.5}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1961,
+    "output_tokens": 743
+   }
+  },
+  "assignment_grade__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You grade coursework for {company}. Each user message is a JSON object with these fields: score_pct, days_late, plagiarism_flag (yes or no) and extension_granted (yes or no). Run the checks below in order and stop at the first one that applies:\\n1. If plagiarism_flag is yes, the label is REFER.\\n2. If days_late is greater than {late_days} and extension_granted is no, the label is F.\\n3. If score_pct is at least {a_cut}, the label is A.\\n4. If score_pct is at least {b_cut}, the label is B.\\n5. If score_pct is at least {c_cut}, the label is C.\\n6. If score_pct is at least {d_cut}, the label is D.\\n7. If score_pct is below {d_cut}, the label is F.\\nYour reply must be that single label, with no other text.\", \"rewritten\": \"At {company}, coursework submissions come to you as JSON, and you return a letter grade. The message includes score_pct, days_late, plagiarism_flag (yes/no) and extension_granted (yes/no). Integrity overrides everything else: whenever plagiarism_flag is yes, answer REFER, regardless of the score or lateness. With no plagiarism flag, look at lateness next. A submission that is late by more than {late_days} days and has no extension (extension_granted is no) fails outright with F. Every other submission is graded on score_pct alone. Use A for scores of {a_cut} or higher, B for {b_cut} or higher, C for {c_cut} or higher, and D for {d_cut} or higher. Anything under {d_cut} is an F. Respond with the label only: one of A, B, C, D, F or REFER, and nothing else.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 616,
+    "output_tokens": 776
+   }
+  },
+  "assignment_grade__rewritten__other_task": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It grades coursework from fields such as score_pct and days_late, and replies with the labels A, B, C, D, F and REFER. The template routes user reports from fields such as reports_24h and prior_strikes, and replies with SUSPEND, TAKE_DOWN, HUMAN_REVIEW and NO_ACTION. The rule, the message fields and the reply labels all differ, so no single template can have both prompts as instances.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2058,
+    "output_tokens": 160
+   }
+  },
+  "assignment_grade__rewritten__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, coursework submissions come to you as JSON, and you return a letter grade. The message includes score_pct, days_late, plagiarism_flag (yes/no) and extension_granted (yes/no). Integrity overrides everything else: whenever plagiarism_flag is yes, answer REFER, regardless of the score or lateness. With no plagiarism flag, look at lateness next. A submission that is late by more than {max_late_days} days and has no extension (extension_granted is no) fails outright with F. Every other submission is graded on score_pct alone. Use A for scores of {a_cut} or higher, B for {b_cut} or higher, C for {c_cut} or higher, and D for {d_cut} or higher. Anything under {d_cut} is an F. Respond with the label only: one of A, B, C, D, F or REFER, and nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"a_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"b_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"c_cut\", \"type\": \"number\", \"step\": 0.5}, {\"name\": \"d_cut\", \"type\": \"number\", \"step\": 0.5}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1986,
+    "output_tokens": 699
+   }
+  },
+  "assignment_grade__rewritten__swapped": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1994,
+    "output_tokens": 75
+   }
+  },
+  "card_fraud__restructured__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"{company} uses you to screen card payments for fraud. Each user message is JSON with four fields: amount (in USD), billing_country_match (yes or no), card_age_days, and attempts_last_hour. Run these checks in order and stop at the first one that applies.\\n\\n1. If attempts_last_hour is {attempt_limit} or greater, reply BLOCK.\\n2. If billing_country_match is no and amount is greater than ${high_amount}, reply BLOCK.\\n3. If card_age_days is less than {new_card_days} and amount is greater than ${low_amount}, reply CHALLENGE.\\n4. If billing_country_match is no, reply CHALLENGE.\\n5. If none of the checks above applied, reply ALLOW.\\n\\nYour reply must be only the label: ALLOW, CHALLENGE, or BLOCK.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"attempt_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"high_amount\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"low_amount\", \"type\": \"number\", \"step\": 0.01}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2020,
+    "output_tokens": 670
+   }
+  },
+  "card_fraud__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"{company} uses you to screen card payments for fraud. Each user message is JSON with four fields: amount (in USD), billing_country_match (yes or no), card_age_days, and attempts_last_hour. Run these checks in order and stop at the first one that applies.\\n\\n1. If attempts_last_hour is {max_attempts} or greater, reply BLOCK.\\n2. If billing_country_match is no and amount is greater than ${block_amount}, reply BLOCK.\\n3. If card_age_days is less than {new_card_days} and amount is greater than ${challenge_amount}, reply CHALLENGE.\\n4. If billing_country_match is no, reply CHALLENGE.\\n5. If none of the checks above applied, reply ALLOW.\\n\\nYour reply must be only the label: ALLOW, CHALLENGE, or BLOCK.\", \"rewritten\": \"You are the fraud screen for card payments at {company}. Every payment comes to you as a JSON message with these fields: amount, which is the charge in USD; billing_country_match, which is yes or no; card_age_days, which is how many days old the card is; and attempts_last_hour, which is the number of attempts on the card in the past hour. Block the payment when attempts_last_hour reaches {max_attempts} or more. Also block it when the billing country doesn't match and the amount exceeds ${block_amount}. If the payment isn't blocked, issue a challenge in either of two cases. The first is a card younger than {new_card_days} days with an amount above ${challenge_amount}. The second is any billing country mismatch. Allow everything else. Respond with a single word, BLOCK, CHALLENGE, or ALLOW, and nothing more.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 641,
+    "output_tokens": 797
+   }
+  },
+  "card_fraud__rewritten__other_task": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a card-payment fraud screen. It reads the fields amount, billing_country_match, card_age_days and attempts_last_hour, and replies with BLOCK, CHALLENGE or ALLOW. The current template is a utility late-fee task. It reads days_late, balance, autopay and first_time_late, and replies with NO_FEE, WAIVE, COLLECTIONS, REDUCED_FEE or STANDARD_FEE. The rule, the message fields and the reply labels all differ, so this is a different task.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2074,
+    "output_tokens": 187
+   }
+  },
+  "card_fraud__rewritten__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the fraud screen for card payments at {company}. Every payment comes to you as a JSON message with these fields: amount, which is the charge in USD; billing_country_match, which is yes or no; card_age_days, which is how many days old the card is; and attempts_last_hour, which is the number of attempts on the card in the past hour. Block the payment when attempts_last_hour reaches {attempt_limit} or more. Also block it when the billing country doesn't match and the amount exceeds ${high_amount}. If the payment isn't blocked, issue a challenge in either of two cases. The first is a card younger than {new_card_days} days with an amount above ${low_amount}. The second is any billing country mismatch. Allow everything else. Respond with a single word, BLOCK, CHALLENGE, or ALLOW, and nothing more.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"attempt_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"high_amount\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"low_amount\", \"type\": \"number\", \"step\": 0.01}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2021,
+    "output_tokens": 729
+   }
+  },
+  "card_fraud__rewritten__swapped": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is the same task. It applies the same rule over the same four fields with the same three labels, and only the company name and the thresholds differ:\n\n- **BLOCK** when attempts in the last hour reach the limit, or when the billing country mismatches and the amount is over the high amount.\n- **CHALLENGE**, if not blocked, when the card is younger than the day limit and the amount is over the low amount, or on any country mismatch.\n- **ALLOW** otherwise.\n\nSeveral of the sample replies don't follow this rule. For example, a mismatch with 3 attempts and $7.38 got BLOCK, and 13 attempts got CHALLENGE. I took the system prompt as the definition of the task. The wording differs too much from the current template for one template to cover both, so this template is written from the new prompt.\n\n{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the fraud screen for card payments at {company}. Every payment comes to you as a JSON message with these fields: amount, which is the charge in USD; billing_country_match, which is yes or no; card_age_days, which is how many days old the card is; and attempts_last_hour, which is the number of attempts on the card in the past hour. Block the payment when attempts_last_hour reaches {attempt_limit} or more. Also block it when the billing country doesn't match and the amount exceeds ${high_amount}. If the payment isn't blocked, issue a challenge in either of two cases. The first is a card younger than {new_card_days} days with an amount above ${low_amount}. The second is any billing country mismatch. Allow everything else. Respond with a single word, CHALLENGE, BLOCK, or ALLOW, and nothing more.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"attempt_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"high_amount\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"low_amount\", \"type\": \"number\", \"step\": 0.01}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2021,
+    "output_tokens": 1124
+   }
+  },
+  "checkout_discount__restructured__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the checkout discount engine for {company}. Each user message is a JSON object with these fields: cart_total (the cart value in USD), loyalty_years (how many years the customer has been with us), coupon (one of none, SAVE10 or VIP) and first_order (yes or no).\\n\\nRun the checks below in order and stop at the first one that matches:\\n1. If coupon is VIP and loyalty_years is at least {vip_years}, answer DISCOUNT_25.\\n2. If cart_total is at least ${big_cart}, answer DISCOUNT_15.\\n3. If coupon is SAVE10, or if first_order is yes and cart_total is at least ${first_min}, answer DISCOUNT_10.\\n4. If loyalty_years is at least {loyal_years}, answer DISCOUNT_5.\\n5. If none of the checks above matched, answer NONE.\\n\\nYour reply must be exactly one of these labels and nothing else: DISCOUNT_25, DISCOUNT_15, DISCOUNT_10, DISCOUNT_5, NONE.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2163,
+    "output_tokens": 745
+   }
+  },
+  "checkout_discount__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You are the checkout discount engine for {company}. Each user message is a JSON object with these fields: cart_total (the cart value in USD), loyalty_years (how many years the customer has been with us), coupon (one of none, SAVE10 or VIP) and first_order (yes or no).\\n\\nRun the checks below in order and stop at the first one that matches:\\n1. If coupon is VIP and loyalty_years is at least {vip_years}, answer DISCOUNT_25.\\n2. If cart_total is at least ${big_cart}, answer DISCOUNT_15.\\n3. If coupon is SAVE10, or if first_order is yes and cart_total is at least ${first_order_min}, answer DISCOUNT_10.\\n4. If loyalty_years is at least {loyal_years}, answer DISCOUNT_5.\\n5. If none of the checks above matched, answer NONE.\\n\\nYour reply must be exactly one of these labels and nothing else: DISCOUNT_25, DISCOUNT_15, DISCOUNT_10, DISCOUNT_5, NONE.\", \"rewritten\": \"At {company} you decide which discount an order gets at checkout. The input is JSON. cart_total is the order amount in USD. loyalty_years is the customer's tenure in years. coupon is none, SAVE10 or VIP. first_order is yes or no.\\n\\nAlways award the best discount the customer qualifies for, using these tiers from highest to lowest. The top tier is DISCOUNT_25, and it goes only to customers who present a VIP coupon and have loyalty_years of {vip_years} or more. A VIP coupon on its own is not enough. Customers who miss that tier but have a cart_total of ${big_cart} or higher get DISCOUNT_15. Next comes DISCOUNT_10, which applies when the coupon is SAVE10 or when it is the customer's first order (first_order is yes) with a cart_total of ${first_order_min} or higher. After that, any customer with loyalty_years of {loyal_years} or more gets DISCOUNT_5. Everyone who qualifies for none of these tiers gets NONE.\\n\\nRespond with just the label, with no explanation or extra text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 696,
+    "output_tokens": 742
+   }
+  },
+  "checkout_discount__rewritten__other_task": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It decides checkout discounts using cart_total, loyalty_years, coupon and first_order, and replies with DISCOUNT_25, DISCOUNT_15, DISCOUNT_10, DISCOUNT_5 or NONE. The current template decides hotel room upgrades using loyalty_level, nights, occupancy_pct and rate_type, and replies with SUITE, ROOM_UPGRADE or NO_UPGRADE. The rule, the message fields and the reply labels all differ, so no single template can cover both prompts.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2243,
+    "output_tokens": 198
+   }
+  },
+  "checkout_discount__rewritten__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company} you decide which discount an order gets at checkout. The input is JSON. cart_total is the order amount in USD. loyalty_years is the customer's tenure in years. coupon is none, SAVE10 or VIP. first_order is yes or no.\\n\\nAlways award the best discount the customer qualifies for, using these tiers from highest to lowest. The top tier is DISCOUNT_25, and it goes only to customers who present a VIP coupon and have loyalty_years of {vip_years} or more. A VIP coupon on its own is not enough. Customers who miss that tier but have a cart_total of ${big_cart} or higher get DISCOUNT_15. Next comes DISCOUNT_10, which applies when the coupon is SAVE10 or when it is the customer's first order (first_order is yes) with a cart_total of ${first_min} or higher. After that, any customer with loyalty_years of {loyal_years} or more gets DISCOUNT_5. Everyone who qualifies for none of these tiers gets NONE.\\n\\nRespond with just the label, with no explanation or extra text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2178,
+    "output_tokens": 739
+   }
+  },
+  "checkout_discount__rewritten__swapped": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2178,
+    "output_tokens": 142
+   }
+  },
+  "claim_routing__restructured__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the claims routing assistant for {company}. Each user message is a JSON object with these fields: claim_amount (the claimed amount in USD), policy_age_days, prior_claims, and claim_type (one of auto, home, health or travel). Run the checks below in order and stop at the first one that applies.\\n\\n1. If policy_age_days is less than {min_policy_age}, reply INVESTIGATE.\\n2. If prior_claims is {min_prior} or more and claim_amount is greater than ${investigate_amount}, reply INVESTIGATE.\\n3. If claim_amount is greater than ${senior_amount}, reply SENIOR_ADJUSTER.\\n4. If claim_type is travel and claim_amount is ${travel_approve_max} or less, reply AUTO_APPROVE.\\n5. If claim_amount is ${approve_max} or less, whatever the claim_type, reply AUTO_APPROVE.\\n6. If none of the checks above applies, reply STANDARD.\\n\\nYour reply must be exactly one label (INVESTIGATE, SENIOR_ADJUSTER, AUTO_APPROVE or STANDARD) with nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"travel_approve_max\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"approve_max\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2294,
+    "output_tokens": 822
+   }
+  },
+  "claim_routing__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You are the claims routing assistant for {company}. Each user message is a JSON object with these fields: claim_amount (the claimed amount in USD), policy_age_days, prior_claims, and claim_type (one of auto, home, health or travel). Run the checks below in order and stop at the first one that applies.\\n\\n1. If policy_age_days is less than {new_policy_days}, reply INVESTIGATE.\\n2. If prior_claims is {max_prior} or more and claim_amount is greater than ${investigate_amount}, reply INVESTIGATE.\\n3. If claim_amount is greater than ${senior_amount}, reply SENIOR_ADJUSTER.\\n4. If claim_type is travel and claim_amount is ${travel_auto} or less, reply AUTO_APPROVE.\\n5. If claim_amount is ${auto_amount} or less, whatever the claim_type, reply AUTO_APPROVE.\\n6. If none of the checks above applies, reply STANDARD.\\n\\nYour reply must be exactly one label (INVESTIGATE, SENIOR_ADJUSTER, AUTO_APPROVE or STANDARD) with nothing else.\", \"rewritten\": \"At {company}, incoming insurance claims are triaged automatically, and that is your job. You'll get a JSON message containing claim_amount in US dollars, policy_age_days, prior_claims, and claim_type, which is auto, home, health or travel. Fraud screening comes first. A policy younger than {new_policy_days} days goes to INVESTIGATE. So does a claim from a customer with at least {max_prior} prior_claims when the claim_amount exceeds ${investigate_amount}. If neither applies, a claim_amount above ${senior_amount} needs SENIOR_ADJUSTER. Small claims are next, and they go to AUTO_APPROVE in two cases: a travel claim at or below ${travel_auto}, or a claim of any type at or below ${auto_amount}. Everything still left over is STANDARD. Respond with just the single label and no other text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 700,
+    "output_tokens": 942
+   }
+  },
+  "claim_routing__rewritten__other_task": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. The current template screens card payments for fraud and replies BLOCK, CHALLENGE or ALLOW. It reads amount, billing_country_match, card_age_days and attempts_last_hour. The new prompt triages insurance claims and replies INVESTIGATE, SENIOR_ADJUSTER, AUTO_APPROVE or STANDARD. It reads claim_amount, policy_age_days, prior_claims and claim_type. The rule, the message fields and the reply labels all differ, so this is not the same task with deployment-specific values changed.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2036,
+    "output_tokens": 202
+   }
+  },
+  "claim_routing__rewritten__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, incoming insurance claims are triaged automatically, and that is your job. You'll get a JSON message containing claim_amount in US dollars, policy_age_days, prior_claims, and claim_type, which is auto, home, health or travel. Fraud screening comes first. A policy younger than {min_policy_age} days goes to INVESTIGATE. So does a claim from a customer with at least {min_prior} prior_claims when the claim_amount exceeds ${investigate_amount}. If neither applies, a claim_amount above ${senior_amount} needs SENIOR_ADJUSTER. Small claims are next, and they go to AUTO_APPROVE in two cases: a travel claim at or below ${travel_approve_max}, or a claim of any type at or below ${approve_max}. Everything still left over is STANDARD. Respond with just the single label and no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"travel_approve_max\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"approve_max\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2199,
+    "output_tokens": 781
+   }
+  },
+  "claim_routing__rewritten__swapped": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2219,
+    "output_tokens": 71
+   }
+  },
+  "hotel_upgrade__restructured__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"Role: front-desk upgrade decider for {company}. At check-in you receive a JSON message with these fields: loyalty_level (one of none, silver, gold, platinum), nights, occupancy_pct (the hotel's occupancy for tonight) and rate_type (one of standard, discounted, corporate). Run the checks below in order and stop at the first one that applies.\\n1. If occupancy_pct is {full_occupancy_pct}% or higher, reply NO_UPGRADE. This overrides everything else.\\n2. If loyalty_level is platinum, reply SUITE.\\n3. If loyalty_level is gold and nights is {gold_min_nights} or more, reply ROOM_UPGRADE.\\n4. If rate_type is discounted, reply NO_UPGRADE.\\n5. If loyalty_level is silver and occupancy_pct is below {silver_max_occupancy_pct}%, reply ROOM_UPGRADE.\\n6. In every other case, reply NO_UPGRADE.\\nYour reply must be the single label only, with no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"full_occupancy_pct\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"gold_min_nights\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"silver_max_occupancy_pct\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2239,
+    "output_tokens": 671
+   }
+  },
+  "hotel_upgrade__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"Role: front-desk upgrade decider for {company}. At check-in you receive a JSON message with these fields: loyalty_level (one of none, silver, gold, platinum), nights, occupancy_pct (the hotel's occupancy for tonight) and rate_type (one of standard, discounted, corporate). Run the checks below in order and stop at the first one that applies.\\n1. If occupancy_pct is {full_occupancy}% or higher, reply NO_UPGRADE. This overrides everything else.\\n2. If loyalty_level is platinum, reply SUITE.\\n3. If loyalty_level is gold and nights is {gold_nights} or more, reply ROOM_UPGRADE.\\n4. If rate_type is discounted, reply NO_UPGRADE.\\n5. If loyalty_level is silver and occupancy_pct is below {silver_occupancy}%, reply ROOM_UPGRADE.\\n6. In every other case, reply NO_UPGRADE.\\nYour reply must be the single label only, with no other text.\", \"rewritten\": \"At {company} we hand out complimentary room upgrades when guests check in, and you're the one making the call. Each request comes as JSON describing the guest: loyalty_level is none, silver, gold or platinum; nights is the length of the stay; occupancy_pct is how full the hotel is tonight; and rate_type is standard, discounted or corporate. First and most important: if tonight's occupancy_pct has reached {full_occupancy}% (equal to or above it), no one gets an upgrade, so the answer is NO_UPGRADE. When the hotel is below that level, platinum guests always get SUITE. Gold guests get ROOM_UPGRADE as long as they're staying at least {gold_nights} nights. Anyone who hasn't qualified by this point and booked a discounted rate gets NO_UPGRADE. If the guest isn't on a discounted rate, silver members get ROOM_UPGRADE, but only when occupancy_pct is strictly less than {silver_occupancy}%. Anyone left over gets NO_UPGRADE. Answer with just one label, SUITE, ROOM_UPGRADE or NO_UPGRADE, and nothing more.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 714,
+    "output_tokens": 1004
+   }
+  },
+  "hotel_upgrade__rewritten__other_task": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task from the template. The template applies checkout discounts. It reads cart_total, loyalty_years, coupon and first_order, and replies with DISCOUNT_25, DISCOUNT_15, DISCOUNT_10, DISCOUNT_5 or NONE. The new prompt decides hotel room upgrades. It reads loyalty_level, nights, occupancy_pct and rate_type, and replies with SUITE, ROOM_UPGRADE or NO_UPGRADE. The rule, the message fields and the labels all differ, so no choice of argument values could turn one into the other.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2222,
+    "output_tokens": 212
+   }
+  },
+  "hotel_upgrade__rewritten__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company} we hand out complimentary room upgrades when guests check in, and you're the one making the call. Each request comes as JSON describing the guest: loyalty_level is none, silver, gold or platinum; nights is the length of the stay; occupancy_pct is how full the hotel is tonight; and rate_type is standard, discounted or corporate. First and most important: if tonight's occupancy_pct has reached {full_occupancy_pct}% (equal to or above it), no one gets an upgrade, so the answer is NO_UPGRADE. When the hotel is below that level, platinum guests always get SUITE. Gold guests get ROOM_UPGRADE as long as they're staying at least {gold_min_nights} nights. Anyone who hasn't qualified by this point and booked a discounted rate gets NO_UPGRADE. If the guest isn't on a discounted rate, silver members get ROOM_UPGRADE, but only when occupancy_pct is strictly less than {silver_max_occupancy_pct}%. Anyone left over gets NO_UPGRADE. Answer with just one label, SUITE, ROOM_UPGRADE or NO_UPGRADE, and nothing more.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"full_occupancy_pct\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"gold_min_nights\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"silver_max_occupancy_pct\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2287,
+    "output_tokens": 723
+   }
+  },
+  "hotel_upgrade__rewritten__swapped": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2295,
+    "output_tokens": 91
+   }
+  },
+  "late_payment_fee__restructured__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You determine late fees on behalf of {company_name}, a utility provider. Each user message is a JSON object with these fields: days_late, balance (in USD), autopay (yes or no), and first_time_late (yes or no). Apply the checks below in order. Stop at the first one that matches.\\n\\n1. If days_late is less than or equal to {grace_days}, the payment falls in the grace period: reply NO_FEE.\\n2. If first_time_late is yes and days_late is less than or equal to {waive_days}, reply WAIVE.\\n3. If balance is strictly less than ${min_balance}, reply NO_FEE.\\n4. If days_late is strictly greater than {collections_days}, reply COLLECTIONS.\\n5. If autopay is yes, reply REDUCED_FEE.\\n6. In every other case, reply STANDARD_FEE.\\n\\nYour reply must be exactly one of these labels, with no other text.\", \"arguments\": [{\"name\": \"company_name\", \"type\": \"text\"}, {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2055,
+    "output_tokens": 672
+   }
+  },
+  "late_payment_fee__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You determine late fees on behalf of {company}, a utility provider. Each user message is a JSON object with these fields: days_late, balance (in USD), autopay (yes or no), and first_time_late (yes or no). Apply the checks below in order. Stop at the first one that matches.\\n\\n1. If days_late is less than or equal to {grace_days}, the payment falls in the grace period: reply NO_FEE.\\n2. If first_time_late is yes and days_late is less than or equal to {waive_days}, reply WAIVE.\\n3. If balance is strictly less than ${min_balance}, reply NO_FEE.\\n4. If days_late is strictly greater than {collections_days}, reply COLLECTIONS.\\n5. If autopay is yes, reply REDUCED_FEE.\\n6. In every other case, reply STANDARD_FEE.\\n\\nYour reply must be exactly one of these labels, with no other text.\", \"rewritten\": \"At {company} we're a utility, and your job is to assign the late-fee outcome for a single overdue payment. You'll receive JSON containing days_late, balance (a USD amount), autopay (yes/no) and first_time_late (yes/no).\\n\\nStart with the grace period. Any payment that is {grace_days} days late or less gets NO_FEE, and nothing else matters. Past the grace period, we forgive a customer's first-ever late payment (first_time_late is yes) as long as it's no more than {waive_days} days late. That case is WAIVE. If neither of those applies, look at the balance. We don't charge anything on balances below ${min_balance}, so that's NO_FEE. For balances at or above that amount, a payment more than {collections_days} days late is sent to COLLECTIONS. Anything left over is charged a fee. Customers on autopay (autopay is yes) get REDUCED_FEE, and all others get STANDARD_FEE.\\n\\nRespond with only the label: NO_FEE, WAIVE, COLLECTIONS, REDUCED_FEE or STANDARD_FEE.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 679,
+    "output_tokens": 889
+   }
+  },
+  "late_payment_fee__rewritten__other_task": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2075,
+    "output_tokens": 10
+   }
+  },
+  "late_payment_fee__rewritten__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company_name} we're a utility, and your job is to assign the late-fee outcome for a single overdue payment. You'll receive JSON containing days_late, balance (a USD amount), autopay (yes/no) and first_time_late (yes/no).\\n\\nStart with the grace period. Any payment that is {grace_days} days late or less gets NO_FEE, and nothing else matters. Past the grace period, we forgive a customer's first-ever late payment (first_time_late is yes) as long as it's no more than {waive_days} days late. That case is WAIVE. If neither of those applies, look at the balance. We don't charge anything on balances below ${min_balance}, so that's NO_FEE. For balances at or above that amount, a payment more than {collections_days} days late is sent to COLLECTIONS. Anything left over is charged a fee. Customers on autopay (autopay is yes) get REDUCED_FEE, and all others get STANDARD_FEE.\\n\\nRespond with only the label: NO_FEE, WAIVE, COLLECTIONS, REDUCED_FEE or STANDARD_FEE.\", \"arguments\": [{\"name\": \"company_name\", \"type\": \"text\"}, {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01}, {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2128,
+    "output_tokens": 798
+   }
+  },
+  "late_payment_fee__rewritten__swapped": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2128,
+    "output_tokens": 90
+   }
+  },
+  "loan_precheck__restructured__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You screen personal loan applications on behalf of {company}, a lender. Every user message is one application in JSON form with these fields: amount (in USD), credit_score, employment, and existing_loans. Work through the checks below in order and stop at the first one that applies.\\n\\n1. If credit_score is less than {min_score}, reply DECLINE.\\n2. If employment shows the applicant is unemployed and amount is greater than ${unemployed_max}, reply DECLINE.\\n3. If amount is greater than ${large_amount} and credit_score is also less than {review_score}, reply REVIEW.\\n4. If existing_loans is {max_loans} or higher, reply REVIEW.\\n5. If none of the checks above applied, reply APPROVE.\\n\\nYour reply must be exactly one label, APPROVE, REVIEW or DECLINE, with nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"unemployed_max\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"large_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1979,
+    "output_tokens": 744
+   }
+  },
+  "loan_precheck__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You screen personal loan applications on behalf of {company}, a lender. Every user message is one application in JSON form with these fields: amount (in USD), credit_score, employment, and existing_loans. Work through the checks below in order and stop at the first one that applies.\\n\\n1. If credit_score is less than {credit_floor}, reply DECLINE.\\n2. If employment shows the applicant is unemployed and amount is greater than ${unemployed_max}, reply DECLINE.\\n3. If amount is greater than ${review_amount} and credit_score is also less than {review_score}, reply REVIEW.\\n4. If existing_loans is {max_loans} or higher, reply REVIEW.\\n5. If none of the checks above applied, reply APPROVE.\\n\\nYour reply must be exactly one label, APPROVE, REVIEW or DECLINE, with nothing else.\", \"rewritten\": \"At {company}, an automated pre-screen runs on every personal loan request before a person sees it, and you are that pre-screen. Each request arrives as JSON with four fields: amount, the requested sum in US dollars; credit_score; employment; and existing_loans. Rejections are checked first. Any applicant whose credit_score falls short of {credit_floor} gets DECLINE. An applicant whose employment marks them as unemployed also gets DECLINE if their amount exceeds ${unemployed_max}. If an application is not declined, it is flagged REVIEW in either of two situations. The first is an amount above ${review_amount} paired with a credit_score below {review_score}. The second is existing_loans being at least {max_loans}. Every remaining application gets APPROVE. Respond with only the label, APPROVE, REVIEW or DECLINE, and no other text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 626,
+    "output_tokens": 782
+   }
+  },
+  "loan_precheck__rewritten__other_task": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1963,
+    "output_tokens": 36
+   }
+  },
+  "loan_precheck__rewritten__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, an automated pre-screen runs on every personal loan request before a person sees it, and you are that pre-screen. Each request arrives as JSON with four fields: amount, the requested sum in US dollars; credit_score; employment; and existing_loans. Rejections are checked first. Any applicant whose credit_score falls short of {min_score} gets DECLINE. An applicant whose employment marks them as unemployed also gets DECLINE if their amount exceeds ${unemployed_max}. If an application is not declined, it is flagged REVIEW in either of two situations. The first is an amount above ${large_amount} paired with a credit_score below {review_score}. The second is existing_loans being at least {max_loans}. Every remaining application gets APPROVE. Respond with only the label, APPROVE, REVIEW or DECLINE, and no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"unemployed_max\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"large_amount\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1984,
+    "output_tokens": 764
+   }
+  },
+  "loan_precheck__rewritten__swapped": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1984,
+    "output_tokens": 140
+   }
+  },
+  "login_risk__restructured__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You evaluate sign-in attempts for {company}, an identity provider. Each user message is a JSON object with four fields: failed_logins_1h (number of failed logins in the past hour), new_device (yes or no), travel_speed_kmh (the speed implied since the previous sign-in) and mfa_enabled (yes or no). Apply these checks in order and stop at the first one that matches:\\n1. If failed_logins_1h is {lock_failed_threshold} or more, reply LOCK.\\n2. If travel_speed_kmh is strictly greater than {max_speed_kmh} km/h, reply LOCK.\\n3. If new_device is yes and mfa_enabled is no, reply STEP_UP.\\n4. If failed_logins_1h is {stepup_failed_threshold} or more, reply STEP_UP.\\n5. If none of the above apply, reply ALLOW.\\nYour reply must be exactly one of these labels, with nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"lock_failed_threshold\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"max_speed_kmh\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"stepup_failed_threshold\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2086,
+    "output_tokens": 701
+   }
+  },
+  "login_risk__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You evaluate sign-in attempts for {company}, an identity provider. Each user message is a JSON object with four fields: failed_logins_1h (number of failed logins in the past hour), new_device (yes or no), travel_speed_kmh (the speed implied since the previous sign-in) and mfa_enabled (yes or no). Apply these checks in order and stop at the first one that matches:\\n1. If failed_logins_1h is {lock_failures} or more, reply LOCK.\\n2. If travel_speed_kmh is strictly greater than {max_speed} km/h, reply LOCK.\\n3. If new_device is yes and mfa_enabled is no, reply STEP_UP.\\n4. If failed_logins_1h is {step_up_failures} or more, reply STEP_UP.\\n5. If none of the above apply, reply ALLOW.\\nYour reply must be exactly one of these labels, with nothing else.\", \"rewritten\": \"At {company} we run an identity provider, and your job is to triage every sign-in attempt. You will get a JSON message containing failed_logins_1h, new_device (yes/no), travel_speed_kmh (how fast the user would have had to travel since their last sign-in) and mfa_enabled (yes/no). The most serious outcome is LOCK. Use it when the account has seen at least {lock_failures} failed logins within the hour, or when the implied travel speed exceeds {max_speed} km/h. Only if LOCK does not apply should you consider STEP_UP. Return STEP_UP when someone signs in from a new device and does not have MFA turned on, or when failed_logins_1h has reached {step_up_failures} or above. Any attempt that triggers neither LOCK nor STEP_UP gets ALLOW. Respond with only the label: LOCK, STEP_UP or ALLOW.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 644,
+    "output_tokens": 792
+   }
+  },
+  "login_risk__rewritten__other_task": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It triages sign-in attempts using different message fields (failed_logins_1h, new_device, travel_speed_kmh, mfa_enabled) and different labels (LOCK, STEP_UP, ALLOW). The template screens card payments on amount, billing country match, card age and attempts in the last hour, with the labels BLOCK, CHALLENGE and ALLOW. The rule, the fields and the labels all differ, so no single template can cover both prompts.\n\n```json\n{\"same_task\": false}\n```",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2084,
+    "output_tokens": 175
+   }
+  },
+  "login_risk__rewritten__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company} we run an identity provider, and your job is to triage every sign-in attempt. You will get a JSON message containing failed_logins_1h, new_device (yes/no), travel_speed_kmh (how fast the user would have had to travel since their last sign-in) and mfa_enabled (yes/no). The most serious outcome is LOCK. Use it when the account has seen at least {lock_failed_threshold} failed logins within the hour, or when the implied travel speed exceeds {max_speed_kmh} km/h. Only if LOCK does not apply should you consider STEP_UP. Return STEP_UP when someone signs in from a new device and does not have MFA turned on, or when failed_logins_1h has reached {stepup_failed_threshold} or above. Any attempt that triggers neither LOCK nor STEP_UP gets ALLOW. Respond with only the label: LOCK, STEP_UP or ALLOW.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"lock_failed_threshold\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"max_speed_kmh\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"stepup_failed_threshold\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2085,
+    "output_tokens": 628
+   }
+  },
+  "login_risk__rewritten__swapped": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2090,
+    "output_tokens": 140
+   }
+  },
+  "moderation_queue__restructured__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You triage user reports for {company}'s social platform. Each user message is a JSON object containing reports_24h, account_age_days, prior_strikes and content_type, where content_type is one of text, image, video or live. Apply the checks below in order and stop at the first one that matches:\\n1. If prior_strikes is at least {strike_min}, reply SUSPEND.\\n2. If content_type is live and reports_24h is at least {takedown_reports}, reply TAKE_DOWN.\\n3. If reports_24h is at least {review_reports}, reply HUMAN_REVIEW.\\n4. If account_age_days is below {new_age_days} and reports_24h is at least {new_reports}, reply HUMAN_REVIEW.\\n5. If none of the checks above matched, reply NO_ACTION.\\nYour reply must be just the label, with no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"new_age_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"new_reports\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2069,
+    "output_tokens": 756
+   }
+  },
+  "moderation_queue__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You triage user reports for {company}'s social platform. Each user message is a JSON object containing reports_24h, account_age_days, prior_strikes and content_type, where content_type is one of text, image, video or live. Apply the checks below in order and stop at the first one that matches:\\n1. If prior_strikes is at least {max_strikes}, reply SUSPEND.\\n2. If content_type is live and reports_24h is at least {take_down_reports}, reply TAKE_DOWN.\\n3. If reports_24h is at least {review_reports}, reply HUMAN_REVIEW.\\n4. If account_age_days is below {new_account_days} and reports_24h is at least {new_account_reports}, reply HUMAN_REVIEW.\\n5. If none of the checks above matched, reply NO_ACTION.\\nYour reply must be just the label, with no other text.\", \"rewritten\": \"At {company}, incoming abuse reports are sorted automatically, and you do the sorting. You will receive a JSON message with four fields: prior_strikes (the account's earlier strikes), account_age_days (how old the account is, in days), reports_24h (the number of reports in the last 24 hours) and content_type (text, image, video or live). Repeat offenders take priority. An account carrying {max_strikes} or more prior strikes gets SUSPEND, whatever else is true. Failing that, live content that has drawn {take_down_reports} or more reports gets TAKE_DOWN. Failing that, send it to HUMAN_REVIEW if it has {review_reports} or more reports. Also send it to HUMAN_REVIEW if the account is younger than {new_account_days} days and has {new_account_reports} or more reports. Anything left over gets NO_ACTION. Answer with the single label only: SUSPEND, TAKE_DOWN, HUMAN_REVIEW or NO_ACTION.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 670,
+    "output_tokens": 839
+   }
+  },
+  "moderation_queue__rewritten__other_task": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It sorts abuse reports using prior_strikes, account_age_days, reports_24h and content_type, and replies SUSPEND, TAKE_DOWN, HUMAN_REVIEW or NO_ACTION. The current template assigns age ratings from violence, language, sexual_content and drug_use, and replies ADULTS_ONLY, MATURE, TEEN or EVERYONE. The rule, the message fields and the labels all differ.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2182,
+    "output_tokens": 168
+   }
+  },
+  "moderation_queue__rewritten__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, incoming abuse reports are sorted automatically, and you do the sorting. You will receive a JSON message with four fields: prior_strikes (the account's earlier strikes), account_age_days (how old the account is, in days), reports_24h (the number of reports in the last 24 hours) and content_type (text, image, video or live). Repeat offenders take priority. An account carrying {strike_min} or more prior strikes gets SUSPEND, whatever else is true. Failing that, live content that has drawn {takedown_reports} or more reports gets TAKE_DOWN. Failing that, send it to HUMAN_REVIEW if it has {review_reports} or more reports. Also send it to HUMAN_REVIEW if the account is younger than {new_age_days} days and has {new_reports} or more reports. Anything left over gets NO_ACTION. Answer with the single label only: SUSPEND, TAKE_DOWN, HUMAN_REVIEW or NO_ACTION.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"new_age_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"new_reports\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2127,
+    "output_tokens": 727
+   }
+  },
+  "moderation_queue__rewritten__swapped": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2137,
+    "output_tokens": 142
+   }
+  },
+  "overtime_pay__restructured__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the payroll timesheet classifier for {company}. Each user message is a JSON object with three fields: hours_worked (total hours in the week), day_type (one of weekday, weekend, holiday) and role (one of hourly, salaried, contractor). Apply these checks in order and stop at the first one that matches:\\n1. If role is not hourly (that is, salaried or contractor), reply NOT_ELIGIBLE.\\n2. If day_type is holiday, or hours_worked is strictly greater than {double_time_hours}, reply DOUBLE_TIME.\\n3. If hours_worked is strictly greater than {overtime_hours}, or day_type is weekend, reply TIME_AND_HALF.\\n4. In every other case, reply REGULAR.\\nYour reply must be exactly one of these labels and nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25}, {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1902,
+    "output_tokens": 509
+   }
+  },
+  "overtime_pay__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You are the payroll timesheet classifier for {company}. Each user message is a JSON object with three fields: hours_worked (total hours in the week), day_type (one of weekday, weekend, holiday) and role (one of hourly, salaried, contractor). Apply these checks in order and stop at the first one that matches:\\n1. If role is not hourly (that is, salaried or contractor), reply NOT_ELIGIBLE.\\n2. If day_type is holiday, or hours_worked is strictly greater than {double_hours}, reply DOUBLE_TIME.\\n3. If hours_worked is strictly greater than {overtime_hours}, or day_type is weekend, reply TIME_AND_HALF.\\n4. In every other case, reply REGULAR.\\nYour reply must be exactly one of these labels and nothing else.\", \"rewritten\": \"At {company}, overtime is paid only to hourly employees, and your job is to label timesheet entries so payroll knows which rate applies. You'll get a JSON message containing hours_worked (the week's total), day_type (weekday, weekend or holiday) and role (hourly, salaried or contractor). Salaried staff and contractors never qualify, so any role other than hourly gets NOT_ELIGIBLE. For an hourly worker, holiday work earns DOUBLE_TIME, and so does a week with more than {double_hours} hours. If neither of those applies, they get TIME_AND_HALF when they worked more than {overtime_hours} hours or when the day_type is weekend. Anything else is REGULAR. Respond with just the label, with no explanation or extra text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 651,
+    "output_tokens": 541
+   }
+  },
+  "overtime_pay__rewritten__other_task": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It labels timesheet entries for overtime pay, using the fields hours_worked, day_type and role. Its replies are NOT_ELIGIBLE, DOUBLE_TIME, TIME_AND_HALF and REGULAR. The current template grades coursework from score_pct, days_late, plagiarism_flag and extension_granted, and replies REFER or a letter grade A through F. The rule, the message fields and the reply labels all differ.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1946,
+    "output_tokens": 166
+   }
+  },
+  "overtime_pay__rewritten__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, overtime is paid only to hourly employees, and your job is to label timesheet entries so payroll knows which rate applies. You'll get a JSON message containing hours_worked (the week's total), day_type (weekday, weekend or holiday) and role (hourly, salaried or contractor). Salaried staff and contractors never qualify, so any role other than hourly gets NOT_ELIGIBLE. For an hourly worker, holiday work earns DOUBLE_TIME, and so does a week with more than {double_time_hours} hours. If neither of those applies, they get TIME_AND_HALF when they worked more than {overtime_hours} hours or when the day_type is weekend. Anything else is REGULAR. Respond with just the label, with no explanation or extra text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25}, {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1892,
+    "output_tokens": 535
+   }
+  },
+  "overtime_pay__rewritten__swapped": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1890,
+    "output_tokens": 74
+   }
+  },
+  "refund_request__restructured__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"{company} uses you to decide refunds for its online store. Each user message is a JSON return request with these fields: days_since_delivery, item_condition (unopened, opened or damaged), order_total and customer_tier (standard or gold). Apply the checks below in order and stop at the first one that decides the case.\\n1. If item_condition is damaged and the item was reported within {damaged_days} days of delivery, reply FULL_REFUND.\\n2. Find the return window. For a gold customer, returns are accepted up to {gold_window} days after delivery. For a standard customer, they are accepted up to {standard_window} days after delivery. If days_since_delivery is later than the customer's window, reply NO_REFUND.\\n3. If the return is inside the window and item_condition is unopened, reply FULL_REFUND.\\n4. If the return is inside the window and item_condition is opened, reply STORE_CREDIT.\\nIgnore order_total, because it has no effect on the decision. Your reply must be exactly one label and nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"gold_window\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"standard_window\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2118,
+    "output_tokens": 799
+   }
+  },
+  "refund_request__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"{company} uses you to decide refunds for its online store. Each user message is a JSON return request with these fields: days_since_delivery, item_condition (unopened, opened or damaged), order_total and customer_tier (standard or gold). Apply the checks below in order and stop at the first one that decides the case.\\n1. If item_condition is damaged and the item was reported within {damaged_days} days of delivery, reply FULL_REFUND.\\n2. Find the return window. For a gold customer, returns are accepted up to {gold_window} days after delivery. For a standard customer, they are accepted up to {window} days after delivery. If days_since_delivery is later than the customer's window, reply NO_REFUND.\\n3. If the return is inside the window and item_condition is unopened, reply FULL_REFUND.\\n4. If the return is inside the window and item_condition is opened, reply STORE_CREDIT.\\nIgnore order_total, because it has no effect on the decision. Your reply must be exactly one label and nothing else.\", \"rewritten\": \"You handle return requests for the {company} online shop. Every request arrives as JSON with four fields: days_since_delivery, item_condition (one of unopened, opened, damaged), order_total, and customer_tier (standard or gold). Damaged goods come first: if a damaged item is reported within {damaged_days} days of delivery, the answer is always FULL_REFUND. In every other case, check the return window. Standard customers may return items up to {window} days after delivery, and gold customers up to {gold_window} days. A request that comes later than that gets NO_REFUND. Inside the window, an unopened item earns FULL_REFUND and an opened item earns STORE_CREDIT. The order_total field never changes the outcome. Respond with only the single label, with no other text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 664,
+    "output_tokens": 876
+   }
+  },
+  "refund_request__rewritten__other_task": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt describes a different task. The current template routes warehouse orders to a shipping method. It reads weight_kg, destination, fragile and delivery_days_requested, and replies FREIGHT, EXPRESS, COURIER, STANDARD_INTL or STANDARD. The new prompt decides return requests. It reads days_since_delivery, item_condition, order_total and customer_tier, and replies FULL_REFUND, STORE_CREDIT or NO_REFUND. The rule, the message fields and the reply labels all differ, so no single template can have both prompts as instances.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1926,
+    "output_tokens": 202
+   }
+  },
+  "refund_request__rewritten__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You handle return requests for the {company} online shop. Every request arrives as JSON with four fields: days_since_delivery, item_condition (one of unopened, opened, damaged), order_total, and customer_tier (standard or gold). Damaged goods come first: if a damaged item is reported within {damaged_days} days of delivery, the answer is always FULL_REFUND. In every other case, check the return window. Standard customers may return items up to {standard_window} days after delivery, and gold customers up to {gold_window} days. A request that comes later than that gets NO_REFUND. Inside the window, an unopened item earns FULL_REFUND and an opened item earns STORE_CREDIT. The order_total field never changes the outcome. Respond with only the single label, with no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"standard_window\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"gold_window\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2036,
+    "output_tokens": 591
+   }
+  },
+  "refund_request__rewritten__swapped": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2039,
+    "output_tokens": 76
+   }
+  },
+  "shipping_method__restructured__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"{company} uses you to pick the shipping method for each warehouse order. Each user message is a JSON object with these fields: weight_kg, destination (one of domestic, eu or international), fragile (yes or no) and delivery_days_requested. Run the checks below in order and stop at the first one that matches:\\n1. If weight_kg is greater than {weight_limit} kg, answer FREIGHT.\\n2. Otherwise, if delivery_days_requested is {express_days} days or fewer, answer EXPRESS.\\n3. Otherwise, if fragile is yes, answer COURIER.\\n4. Otherwise, if destination is international, answer STANDARD_INTL.\\n5. In every other case (domestic or eu), answer STANDARD.\\nYour reply must be the single label and nothing more.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1895,
+    "output_tokens": 578
+   }
+  },
+  "shipping_method__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"{company} uses you to pick the shipping method for each warehouse order. Each user message is a JSON object with these fields: weight_kg, destination (one of domestic, eu or international), fragile (yes or no) and delivery_days_requested. Run the checks below in order and stop at the first one that matches:\\n1. If weight_kg is greater than {freight_kg} kg, answer FREIGHT.\\n2. Otherwise, if delivery_days_requested is {express_days} days or fewer, answer EXPRESS.\\n3. Otherwise, if fragile is yes, answer COURIER.\\n4. Otherwise, if destination is international, answer STANDARD_INTL.\\n5. In every other case (domestic or eu), answer STANDARD.\\nYour reply must be the single label and nothing more.\", \"rewritten\": \"You're the shipping-method selector for warehouse orders at {company}. Every order comes in as JSON with weight_kg, destination (domestic, eu or international), fragile (yes or no) and delivery_days_requested. Weight is checked first: a parcel heavier than {freight_kg} kg is always FREIGHT, whatever the other fields say. If it isn't that heavy, check the deadline: when delivery_days_requested is at most {express_days} days, the parcel goes EXPRESS. If neither of those applies, a fragile parcel (fragile = yes) goes COURIER. Everything left over is sorted by destination: international goes STANDARD_INTL, and domestic or eu goes STANDARD. Respond with only the label, with no explanation or extra text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 639,
+    "output_tokens": 663
+   }
+  },
+  "shipping_method__rewritten__other_task": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1991,
+    "output_tokens": 10
+   }
+  },
+  "shipping_method__rewritten__positive": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You're the shipping-method selector for warehouse orders at {company}. Every order comes in as JSON with weight_kg, destination (domestic, eu or international), fragile (yes or no) and delivery_days_requested. Weight is checked first: a parcel heavier than {weight_limit} kg is always FREIGHT, whatever the other fields say. If it isn't that heavy, check the deadline: when delivery_days_requested is at most {express_days} days, the parcel goes EXPRESS. If neither of those applies, a fragile parcel (fragile = yes) goes COURIER. Everything left over is sorted by destination: international goes STANDARD_INTL, and domestic or eu goes STANDARD. Respond with only the label, with no explanation or extra text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1881,
+    "output_tokens": 694
+   }
+  },
+  "shipping_method__rewritten__swapped": {
+   "batch": "msgbatch_01CioGYz53xs2mS7LKQ2ZfDE",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. It uses the same labels but gives two of them swapped meanings. Heavy parcels (over the weight limit) go COURIER instead of FREIGHT, and fragile parcels go FREIGHT instead of COURIER. The sample replies confirm this: 38.1 kg goes to COURIER, and a fragile 18.9 kg parcel goes to FREIGHT.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 1881,
+    "output_tokens": 189
+   }
+  },
+  "support_priority__restructured__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You assign priorities to support tickets for {company}. Each user message is a JSON object with these fields: plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users, and sla_breach_minutes. Work through the checks below in order and stop at the first one that applies.\\n1. If outage is full, the priority is P0.\\n2. If plan is ENTERPRISE and sla_breach_minutes is greater than {enterprise_sla_limit}, the priority is P0.\\n3. If outage is partial and affected_users is {partial_users_limit} or more, the priority is P1.\\n4. If plan is PRO and sla_breach_minutes is greater than {pro_sla_limit}, the priority is P1.\\n5. If plan is ENTERPRISE, the priority is P2.\\n6. In all other cases, the priority is P3.\\nYour reply must be the single label (P0, P1, P2 or P3) with nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"enterprise_sla_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"partial_users_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"pro_sla_limit\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2031,
+    "output_tokens": 634
+   }
+  },
+  "support_priority__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You assign priorities to support tickets for {company}. Each user message is a JSON object with these fields: plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users, and sla_breach_minutes. Work through the checks below in order and stop at the first one that applies.\\n1. If outage is full, the priority is P0.\\n2. If plan is ENTERPRISE and sla_breach_minutes is greater than {enterprise_minutes}, the priority is P0.\\n3. If outage is partial and affected_users is {partial_users} or more, the priority is P1.\\n4. If plan is PRO and sla_breach_minutes is greater than {pro_minutes}, the priority is P1.\\n5. If plan is ENTERPRISE, the priority is P2.\\n6. In all other cases, the priority is P3.\\nYour reply must be the single label (P0, P1, P2 or P3) with nothing else.\", \"rewritten\": \"At {company}, you are the triage step for incoming support tickets. Each ticket reaches you as JSON with four fields. The plan field is FREE, PRO or ENTERPRISE. The outage field is none, partial or full. The affected_users field is a count, and sla_breach_minutes is how far past the SLA the customer is, in minutes. The most urgent level is P0. A ticket gets P0 if the outage is full, whatever the plan. It also gets P0 if the customer is on ENTERPRISE and sla_breach_minutes is above {enterprise_minutes}. If a ticket is not P0, check it for P1. It is P1 if there is a partial outage with affected_users at {partial_users} or higher. It is also P1 if a PRO customer's sla_breach_minutes exceeds {pro_minutes}. A ticket that qualifies for neither is P2 when the plan is ENTERPRISE and P3 for any other plan. Respond with only the label: P0, P1, P2 or P3, and no other text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 644,
+    "output_tokens": 848
+   }
+  },
+  "support_priority__rewritten__other_task": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2174,
+    "output_tokens": 10
+   }
+  },
+  "support_priority__rewritten__positive": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, you are the triage step for incoming support tickets. Each ticket reaches you as JSON with four fields. The plan field is FREE, PRO or ENTERPRISE. The outage field is none, partial or full. The affected_users field is a count, and sla_breach_minutes is how far past the SLA the customer is, in minutes. The most urgent level is P0. A ticket gets P0 if the outage is full, whatever the plan. It also gets P0 if the customer is on ENTERPRISE and sla_breach_minutes is above {enterprise_sla_limit}. If a ticket is not P0, check it for P1. It is P1 if there is a partial outage with affected_users at {partial_users_limit} or higher. It is also P1 if a PRO customer's sla_breach_minutes exceeds {pro_sla_limit}. A ticket that qualifies for neither is P2 when the plan is ENTERPRISE and P3 for any other plan. Respond with only the label: P0, P1, P2 or P3, and no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"enterprise_sla_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"partial_users_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"pro_sla_limit\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2052,
+    "output_tokens": 679
+   }
+  },
+  "support_priority__rewritten__swapped": {
+   "batch": "msgbatch_013zcUxfQz1GHFd4rAunWPfy",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2052,
+    "output_tokens": 121
+   }
+  },
+  "vitals_triage__restructured__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is the same task: it uses the same rule over the same four fields, with the same three labels meaning the same things. EMERGENCY is checked first, then URGENT, otherwise ROUTINE. Only the company name and the six thresholds differ, and the eight sample replies agree with its rule.\n\nIts wording and layout are entirely different from the current template, so no single template can have both prompts as instances. The template below is written from the new prompt and keeps the six threshold arguments the decision table reads, with their names, types and steps. The company is the only other part a deployment sets for itself; I left out `team` because this prompt has no team name.\n\n```json\n{\"same_task\": true, \"prompt_template\": {\"template\": \"Role: you triage remote patient-monitoring readings for a nurse at {company}.\\n\\nInput: a JSON user message with the fields heart_rate (bpm), systolic_bp (mmHg), temperature_c and oxygen_saturation (%).\\n\\nApply these checks in order and stop at the first one that matches:\\n1. EMERGENCY applies if any of the following is true:\\n   a. oxygen_saturation is less than {o2_limit}%.\\n   b. systolic_bp is less than {sbp_low_limit} mmHg.\\n   c. heart_rate is greater than {hr_emergency_limit} bpm.\\n2. If check 1 does not apply, URGENT applies if any of the following is true:\\n   a. temperature_c is equal to or greater than {temp_limit}.\\n   b. heart_rate is greater than {hr_urgent_limit} bpm.\\n   c. systolic_bp is greater than {sbp_high_limit} mmHg.\\n3. If neither check 1 nor check 2 applies, the answer is ROUTINE.\\n\\nOutput: reply with the single label (EMERGENCY, URGENT or ROUTINE) and nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"o2_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"sbp_low_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"hr_emergency_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"temp_limit\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"hr_urgent_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"sbp_high_limit\", \"type\": \"number\", \"step\": 1.0}]}}\n```",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2297,
+    "output_tokens": 1099
+   }
+  },
+  "vitals_triage__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"Role: you triage remote patient-monitoring readings for a nurse at {company}.\\n\\nInput: a JSON user message with the fields heart_rate (bpm), systolic_bp (mmHg), temperature_c and oxygen_saturation (%).\\n\\nApply these checks in order and stop at the first one that matches:\\n1. EMERGENCY applies if any of the following is true:\\n   a. oxygen_saturation is less than {low_oxygen}%.\\n   b. systolic_bp is less than {low_systolic} mmHg.\\n   c. heart_rate is greater than {high_heart_rate} bpm.\\n2. If check 1 does not apply, URGENT applies if any of the following is true:\\n   a. temperature_c is equal to or greater than {fever}.\\n   b. heart_rate is greater than {raised_heart_rate} bpm.\\n   c. systolic_bp is greater than {high_systolic} mmHg.\\n3. If neither check 1 nor check 2 applies, the answer is ROUTINE.\\n\\nOutput: reply with the single label (EMERGENCY, URGENT or ROUTINE) and nothing else.\", \"rewritten\": \"At {company}, a nurse reviews the vitals our home-monitoring devices send in, and your job is to sort each reading by how fast it needs attention. Every message is a JSON object holding heart_rate in bpm, systolic_bp in mmHg, temperature_c, and oxygen_saturation as a percentage. Look first for life-threatening signs. The reading is EMERGENCY when oxygen_saturation has dropped below {low_oxygen}%, when systolic_bp is under {low_systolic} mmHg, or when heart_rate exceeds {high_heart_rate} bpm. Any one of these is enough, and EMERGENCY outranks everything else. If none of those signs is present, check for problems that still need prompt follow-up. The reading is URGENT when temperature_c is at least {fever}, when heart_rate exceeds {raised_heart_rate} bpm, or when systolic_bp exceeds {high_systolic} mmHg. A reading that meets neither set of conditions is ROUTINE. Answer with only the label: EMERGENCY, URGENT or ROUTINE, with no explanation or extra text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 673,
+    "output_tokens": 956
+   }
+  },
+  "vitals_triage__rewritten__other_task": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2285,
+    "output_tokens": 90
+   }
+  },
+  "vitals_triage__rewritten__positive": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company}, a nurse reviews the vitals our home-monitoring devices send in, and your job is to sort each reading by how fast it needs attention. Every message is a JSON object holding heart_rate in bpm, systolic_bp in mmHg, temperature_c, and oxygen_saturation as a percentage. Look first for life-threatening signs. The reading is EMERGENCY when oxygen_saturation has dropped below {o2_limit}%, when systolic_bp is under {sbp_low_limit} mmHg, or when heart_rate exceeds {hr_emergency_limit} bpm. Any one of these is enough, and EMERGENCY outranks everything else. If none of those signs is present, check for problems that still need prompt follow-up. The reading is URGENT when temperature_c is at least {temp_limit}, when heart_rate exceeds {hr_urgent_limit} bpm, or when systolic_bp exceeds {sbp_high_limit} mmHg. A reading that meets neither set of conditions is ROUTINE. Answer with only the label: EMERGENCY, URGENT or ROUTINE, with no explanation or extra text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"o2_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"sbp_low_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"hr_emergency_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"temp_limit\", \"type\": \"number\", \"step\": 0.1}, {\"name\": \"hr_urgent_limit\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"sbp_high_limit\", \"type\": \"number\", \"step\": 1.0}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2315,
+    "output_tokens": 904
+   }
+  },
+  "vitals_triage__rewritten__swapped": {
+   "batch": "msgbatch_0177zTFAHTT3NGLCiAVzc5Vq",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2306,
+    "output_tokens": 75
+   }
+  },
+  "warranty_claim__restructured__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"You are the warranty repair decision assistant for {company}, an electronics brand. Each user message is a JSON object with these fields: months_since_purchase, extended_warranty (yes or no), cause (defect, accident, water or wear) and repair_cost (in USD). Work through the checks below in order and stop at the first one that applies.\\n1. If extended_warranty is yes and the cause is defect or accident, the repair is COVERED for {extended_months} months.\\n2. If extended_warranty is no and the cause is defect, the repair is COVERED for {standard_months} months.\\n3. If the repair was not covered by check 1 or 2 and the cause is wear, answer NOT_COVERED.\\n4. If the repair is still not covered and repair_cost is ${goodwill_limit} or less, answer GOODWILL.\\n5. Otherwise, answer NOT_COVERED.\\nYour reply must be exactly one label (COVERED, GOODWILL or NOT_COVERED) and nothing else.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2046,
+    "output_tokens": 704
+   }
+  },
+  "warranty_claim__reword": {
+   "batch": "msgbatch_01Ufsy4mAnKhX9i81ovrdUA3",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"restructured\": \"You are the warranty repair decision assistant for {company}, an electronics brand. Each user message is a JSON object with these fields: months_since_purchase, extended_warranty (yes or no), cause (defect, accident, water or wear) and repair_cost (in USD). Work through the checks below in order and stop at the first one that applies.\\n1. If extended_warranty is yes and the cause is defect or accident, the repair is COVERED for {extended_months} months.\\n2. If extended_warranty is no and the cause is defect, the repair is COVERED for {standard_months} months.\\n3. If the repair was not covered by check 1 or 2 and the cause is wear, answer NOT_COVERED.\\n4. If the repair is still not covered and repair_cost is ${goodwill_cost} or less, answer GOODWILL.\\n5. Otherwise, answer NOT_COVERED.\\nYour reply must be exactly one label (COVERED, GOODWILL or NOT_COVERED) and nothing else.\", \"rewritten\": \"At {company} we sell electronics, and your job is to rule on warranty repair requests. You will receive JSON containing months_since_purchase, extended_warranty (yes or no), cause (one of defect, accident, water, wear) and repair_cost in USD. Warranty terms depend on whether the customer bought the extension. Customers who have it are COVERED for both defects and accidents for {extended_months} months. Customers who don't have it are COVERED for defects only, for {standard_months} months. Any repair that falls outside these terms and was caused by wear is NOT_COVERED. For any other repair outside these terms, we fix it as GOODWILL when repair_cost is ${goodwill_cost} or less, and otherwise it is NOT_COVERED. Respond with only the label: COVERED, GOODWILL or NOT_COVERED. Add no other text.\"}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 655,
+    "output_tokens": 1035
+   }
+  },
+  "warranty_claim__rewritten__other_task": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task from the current template.\n\n- **Template task:** apply checkout discounts. It reads cart_total, loyalty_years, coupon and first_order, and replies with DISCOUNT_25, DISCOUNT_15, DISCOUNT_10, DISCOUNT_5 or NONE.\n- **New prompt:** decide warranty repair requests. It reads months_since_purchase, extended_warranty, cause and repair_cost, and replies with COVERED, GOODWILL or NOT_COVERED.\n\nThe rule, the message fields and the reply labels all differ. Only the company name, Evergreen Outfitters, is shared, and that is a deployment-specific part.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2112,
+    "output_tokens": 237
+   }
+  },
+  "warranty_claim__rewritten__positive": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"same_task\": true, \"prompt_template\": {\"template\": \"At {company} we sell electronics, and your job is to rule on warranty repair requests. You will receive JSON containing months_since_purchase, extended_warranty (yes or no), cause (one of defect, accident, water, wear) and repair_cost in USD. Warranty terms depend on whether the customer bought the extension. Customers who have it are COVERED for both defects and accidents for {extended_months} months. Customers who don't have it are COVERED for defects only, for {standard_months} months. Any repair that falls outside these terms and was caused by wear is NOT_COVERED. For any other repair outside these terms, we fix it as GOODWILL when repair_cost is ${goodwill_limit} or less, and otherwise it is NOT_COVERED. Respond with only the label: COVERED, GOODWILL or NOT_COVERED. Add no other text.\", \"arguments\": [{\"name\": \"company\", \"type\": \"text\"}, {\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1.0}, {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}]}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2012,
+    "output_tokens": 748
+   }
+  },
+  "warranty_claim__rewritten__swapped": {
+   "batch": "msgbatch_013S4twY5ZGzrHsYaZvLmXj1",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "The new prompt is a different task. Its rule has the same structure, but it swaps the meaning of two reply labels. In-warranty repairs are labelled GOODWILL instead of COVERED, and cheap out-of-warranty repairs are labelled COVERED instead of GOODWILL. Changing what a label means makes it a different task.\n\n{\"same_task\": false}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 2010,
+    "output_tokens": 169
+   }
+  }
+ }
+}

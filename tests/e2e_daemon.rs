@@ -18,7 +18,8 @@ fn kascd(home: &Path, args: &[&str]) -> Output {
         .args(args)
         .arg("--home")
         .arg(home)
-        // Zero-flag onboarding: no ORT_DYLIB_PATH (cargo sets it for tests), kascd must find vendor/.
+        // Zero-flag onboarding: even with ORT_DYLIB_PATH in the caller's environment, kascd must
+        // find vendor/ itself.
         .env_remove("ORT_DYLIB_PATH")
         .env_remove("KASC_HOME")
         .output()
@@ -37,8 +38,10 @@ fn pid_file(home: &Path) -> Option<Value> {
     std::fs::read_to_string(home.join("kascd.pid")).ok().map(|text| serde_json::from_str(&text).unwrap())
 }
 
+/// `kill(pid, 0)` checks the process exists without signalling it, on Linux and macOS alike.
 fn alive(pid: u64) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+    // SAFETY: signal 0 only performs the permission and existence check.
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
 }
 
 /// Stops the daemon if the test fails half way, so no process outlives the test.

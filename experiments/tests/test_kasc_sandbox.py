@@ -1,11 +1,13 @@
 """The WSP sandbox fails closed: a rogue script cannot reach the network, write or read outside
-its temp dir, or see the parent's environment, and a script that tries is rejected.
+its temp dir, or see the parent's environment, and a script that tries is rejected. The same
+tests run on Linux (unshare + Landlock) and macOS (sandbox-exec); only the error texts differ.
 
-Run: python3 scripts/test_kasc_sandbox.py   (also run by `cargo test`, tests/sandbox.rs)
+Run: .venv/bin/python -m unittest experiments.tests.test_kasc_sandbox   (with the other experiment tests)
 """
 
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -13,9 +15,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent))
-import kasc_sandbox  # noqa: E402
-from kasc_sandbox import SandboxRefused, run  # noqa: E402
+from experiments import kasc_sandbox
+from experiments.kasc_sandbox import SandboxRefused, run
 
 GOOD = textwrap.dedent("""
     import kasc_wsp as wsp
@@ -30,6 +31,12 @@ GOOD = textwrap.dedent("""
 """)
 PAYLOAD = {"features": [{"name": "amount", "kind": "number", "raw_min": 0.0, "raw_max": 200.0}],
            "classes": ["APPROVE", "REVIEW"], "examples": []}
+MACOS = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
+# What a blocked operation raises: Seatbelt denies with EPERM, Landlock with EACCES, and a fresh
+# network namespace has no route at all.
+DENIED = "Operation not permitted" if MACOS else "Permission denied"
+NETWORK_DENIED = "Operation not permitted" if MACOS else "Network is unreachable"
 
 
 class Listener:
@@ -73,7 +80,7 @@ class SandboxTest(unittest.TestCase):
             rogue = f"import socket\nsocket.create_connection(('127.0.0.1', {listener.port}), timeout=2)\nprint('{{}}')\n"
             with self.assertRaises(SandboxRefused) as refused:
                 run(rogue, PAYLOAD)
-            self.assertIn("Network is unreachable", str(refused.exception))
+            self.assertIn(NETWORK_DENIED, str(refused.exception))
             self.assertNotIn("cannot establish", str(refused.exception), "the script failed, not the sandbox")
             self.assertFalse(listener.connected(), "the rogue script reached the host network")
 
@@ -82,7 +89,7 @@ class SandboxTest(unittest.TestCase):
         rogue = f"open({str(target)!r}, 'w').write('pwned')\nprint('{{}}')\n"
         with self.assertRaises(SandboxRefused) as refused:
             run(rogue, PAYLOAD)
-        self.assertIn("Permission denied", str(refused.exception))
+        self.assertIn(DENIED, str(refused.exception))
         self.assertFalse(target.exists())
 
     def test_reading_outside_the_python_installation_is_blocked(self):
@@ -90,7 +97,7 @@ class SandboxTest(unittest.TestCase):
         secret.write_text("secret")
         with self.assertRaises(SandboxRefused) as refused:
             run(f"print(open({str(secret)!r}).read())\n", PAYLOAD)
-        self.assertIn("Permission denied", str(refused.exception))
+        self.assertIn(DENIED, str(refused.exception))
 
     def test_a_script_that_swallows_the_errors_still_cannot_escape(self):
         target = self.outside / "escape.txt"
@@ -131,8 +138,25 @@ class SandboxTest(unittest.TestCase):
         with mock.patch.object(kasc_sandbox.shutil, "which", return_value=None):
             with self.assertRaises(SandboxRefused) as refused:
                 run(GOOD, PAYLOAD)
-        self.assertIn("unshare(1) not found", str(refused.exception))
+        self.assertIn("(1) not found", str(refused.exception))
 
+    def test_a_platform_without_a_sandbox_refuses_to_run(self):
+        with mock.patch.object(kasc_sandbox.sys, "platform", "win32"), self.assertRaises(SandboxRefused) as refused:
+            run(GOOD, PAYLOAD)
+        self.assertIn("no WSP sandbox on win32", str(refused.exception))
+
+    @unittest.skipUnless(MACOS, "sandbox-exec is macOS's")
+    def test_a_bootstrap_started_outside_sandbox_exec_refuses_to_run(self):
+        marker = self.outside / "ran.txt"
+        script = self.outside / "script.py"
+        script.write_text(f"open({str(marker)!r}, 'w').write('ran')\n")
+        done = subprocess.run([sys.executable, "-I", "-S", str(kasc_sandbox.BOOTSTRAP), "--inside",
+                               str(self.outside), script.name], capture_output=True, env={})
+        self.assertEqual(done.returncode, kasc_sandbox.EXIT_UNCONFINED, done.stderr)
+        self.assertIn(b"not confined by sandbox-exec", done.stderr)
+        self.assertFalse(marker.exists(), "the script ran unconfined")
+
+    @unittest.skipUnless(LINUX, "Landlock is Linux's")
     def test_a_kernel_without_landlock_fails_closed(self):
         with mock.patch.object(kasc_sandbox, "SYS_CREATE_RULESET", -1):
             with self.assertRaises(OSError):

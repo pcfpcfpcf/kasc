@@ -1,18 +1,24 @@
 //! The `.kasc` artifact: a SafeTensors file whose `__metadata__` carries `kasc.abi`,
 //! `kasc.router` and `kasc.receipt`, and whose tensors hold a clipped-ReLU dense stack plus the
-//! router's centroid and Stage 2 gate. See docs/KASC_FORMAT.md for the contract.
+//! router's centroid and, unless the module has none, its Stage 2 gate. See docs/KASC_FORMAT.md
+//! for the contract.
 //!
-//! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate followed by
-//! the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module is for.
+//! Loading dequantises every weight to f32 once; a decision is then the Stage 2 gate (if any)
+//! followed by the generic `h = clip(h W_i + b_i, 0, 1)` loop. Nothing here knows what a module
+//! is for; whether it reads the request embedding at all is read off its weights.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use half::f16;
 use safetensors::{Dtype, SafeTensors};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+
+use crate::reply::ReplyFormat;
+use crate::template::{Kind, PromptTemplate};
 
 pub const FORMAT_VERSION: &str = "kasc/0";
 const SUPPORTED_RUNNER: &str = "clipped_relu_mlp";
@@ -53,8 +59,12 @@ pub struct Abi {
     pub abstain_index: usize,
     pub decide_min: f32,
     pub storage: String,
-    /// Stage 0 key (see `router::route_key`); absent when the module owns no fixed prompt.
+    /// Stage 0 key (see `router::route_key`); absent when the module owns no fixed prompt or is
+    /// a template module, whose key comes from its template.
     pub route_key: Option<String>,
+    /// The template of the prompts this module serves (docs/V2_PROPOSAL.md 8.1); parsed at load.
+    #[serde(default)]
+    pub prompt_template: Option<Value>,
     #[serde(default)]
     pub input_schema: InputSchema,
     /// Which requests may reach the module; v0.1.0 files have none and are `route`.
@@ -67,6 +77,9 @@ pub struct Abi {
     /// Upstream replies whose miss counts as a critical error (e.g. a missed `P0_PAGE`).
     #[serde(default)]
     pub critical_outputs: Vec<String>,
+    /// How an upstream reply's answer is read to compare with this module (`src/reply.rs`).
+    #[serde(default)]
+    pub reply_format: ReplyFormat,
 }
 
 /// `route`: only requests whose `route_key` equals the module's. `global`: any request, for
@@ -96,13 +109,16 @@ pub struct EmbedderSpec {
     pub normalize: bool,
 }
 
-/// Request fields that fill `x` after the embedding columns, in column order.
+/// Request fields, then prompt arguments, that fill `x` after the embedding columns, in column order.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct InputSchema {
     /// Key holding the text when the user message is a JSON object; otherwise the whole message is the text.
     pub text_field: Option<String>,
     #[serde(default)]
     pub fields: Vec<FieldSpec>,
+    /// Number and enum arguments of the module's prompt template, read from the matched prompt.
+    #[serde(default)]
+    pub arguments: Vec<FieldSpec>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -157,11 +173,20 @@ pub struct Kasc {
     pub tensors: Vec<TensorSummary>,
     /// Stage 1 centroid over the embedding columns only.
     pub centroid: Vec<f32>,
+    /// The prompt template a template module serves; `None` for a prompt-route or global module.
+    pub template: Option<Arc<PromptTemplate>>,
     input_scale: Vec<f32>,
     input_shift: Vec<f32>,
     layers: Vec<Layer>,
-    gate_u: Vec<f32>,
-    gate_tau: f32,
+    gate: Option<Gate>,
+    reads_embedding: bool,
+}
+
+/// Stage 2: the module answers only where `u.x - tau > 0`. A recompiled module has none; its
+/// ABSTAIN column turns away what it must not answer.
+struct Gate {
+    u: Vec<f32>,
+    tau: f32,
 }
 
 /// Outcome of one forward pass. `confidence` is the winning decision column, in [0, 1].
@@ -173,7 +198,7 @@ pub enum Verdict {
     },
     /// Stage 2 gate closed: the input is outside the module's domain.
     OutOfDomain,
-    /// Gate open, but no decision column reached `decide_min` or the module chose ABSTAIN.
+    /// Gate open (or none), but no decision column reached `decide_min` or the module chose ABSTAIN.
     LowMargin,
 }
 
@@ -256,14 +281,24 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
 
     let layers = (0..abi.num_layers).map(|i| load_layer(&st, i)).collect::<Result<Vec<_>, _>>()?;
     let router = &sections["kasc.router"];
-    let (_, gate_u) = to_f32(&st, router_tensor_name(router, "stage2", "u")?)?;
-    let (_, tau) = to_f32(&st, router_tensor_name(router, "stage2", "tau")?)?;
+    let gate = match router.get("stage2") {
+        None | Some(Value::Null) => None,
+        Some(_) => {
+            let (_, u) = to_f32(&st, router_tensor_name(router, "stage2", "u")?)?;
+            let (_, tau) = to_f32(&st, router_tensor_name(router, "stage2", "tau")?)?;
+            let [tau] = tau[..] else { return Err(format_error("router tau must be one value")) };
+            Some(Gate { u, tau })
+        }
+    };
     let (_, centroid) = to_f32(&st, router_tensor_name(router, "stage1", "centroid")?)?;
     let (_, input_scale) = to_f32(&st, INPUT_SCALE)?;
     let (_, input_shift) = to_f32(&st, INPUT_SHIFT)?;
 
+    let template = check_template(&abi)?;
     let width = input_scale.len();
-    let schema_width = abi.embedder.dim + abi.input_schema.fields.iter().map(|f| f.encoding.width()).sum::<usize>();
+    let schema = &abi.input_schema;
+    let schema_width =
+        abi.embedder.dim + schema.fields.iter().chain(&schema.arguments).map(|f| f.encoding.width()).sum::<usize>();
     if schema_width != width {
         return Err(format_error(format!(
             "input width {width} != embedder dim {} + input_schema columns {}",
@@ -271,13 +306,12 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
             schema_width - abi.embedder.dim
         )));
     }
-    let widths_agree = [gate_u.len(), input_shift.len(), centroid.len(), layers.first().map_or(0, |l| l.rows)]
+    let gate_width = gate.as_ref().map_or(width, |g| g.u.len());
+    let widths_agree = [gate_width, input_shift.len(), centroid.len(), layers.first().map_or(0, |l| l.rows)]
         .iter()
         .all(|&w| w == width);
-    if !widths_agree || tau.len() != 1 {
-        return Err(format_error(
-            "router u, centroid, input_scale/shift and w0 must share the input width; tau must be one value",
-        ));
+    if !widths_agree {
+        return Err(format_error("router u, centroid, input_scale/shift and w0 must share the input width"));
     }
     if layers.windows(2).any(|pair| pair[0].cols != pair[1].rows) {
         return Err(format_error("consecutive layers disagree on their shared width"));
@@ -286,6 +320,7 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
         return Err(format_error("last layer width != kasc.abi.output_columns"));
     }
 
+    let reads_embedding = embedding_is_read(abi.embedder.dim, gate.as_ref(), &layers[0]);
     let mut tensors: Vec<TensorSummary> = st
         .tensors()
         .into_iter()
@@ -298,18 +333,69 @@ pub fn load_kasc(path: &Path) -> Result<Kasc, KascError> {
         file_bytes: bytes.len(),
         sha256: Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect(),
         centroid: centroid[..abi.embedder.dim].to_vec(),
+        template,
         abi,
         sections,
         tensors,
         input_scale,
         input_shift,
         layers,
-        gate_u,
-        gate_tau: tau[0],
+        gate,
+        reads_embedding,
     })
 }
 
+/// A template module's parsed template. Its route key comes from the template, and every argument
+/// column must be a number or enum argument of it, of the same type; only a template module
+/// reads arguments.
+fn check_template(abi: &Abi) -> Result<Option<Arc<PromptTemplate>>, KascError> {
+    let template = match &abi.prompt_template {
+        None => None,
+        Some(raw) => Some(Arc::new(
+            PromptTemplate::parse(raw).map_err(|e| format_error(format!("kasc.abi.prompt_template: {e}")))?,
+        )),
+    };
+    if template.is_some() && abi.route_key.is_some() {
+        return Err(format_error(
+            "kasc.abi: a template module's route key comes from its prompt_template; drop route_key",
+        ));
+    }
+    for column in &abi.input_schema.arguments {
+        let argument = template.as_ref().and_then(|t| t.argument(&column.name)).ok_or_else(|| {
+            format_error(format!(
+                "input_schema argument {:?} is not an argument of the module's prompt_template",
+                column.name
+            ))
+        })?;
+        let fits = match (&column.encoding, &argument.kind) {
+            (Encoding::Number, Kind::Number { .. }) => true,
+            (Encoding::OneHot { values }, Kind::Enum { values: declared }) => values == declared,
+            _ => false,
+        };
+        if !fits {
+            return Err(format_error(format!(
+                "input_schema argument {:?} must be a number read as `number` or an enum read `one_hot` over its values",
+                column.name
+            )));
+        }
+    }
+    Ok(template)
+}
+
+/// Whether an embedding column can change a decision: through a non-zero gate weight or a
+/// non-zero row of the first layer. A decision table's are all zero, so it decides from its
+/// fields alone.
+fn embedding_is_read(dim: usize, gate: Option<&Gate>, first: &Layer) -> bool {
+    let nonzero = |values: &[f32]| values.iter().any(|&v| v != 0.0);
+    gate.is_some_and(|gate| nonzero(&gate.u[..dim])) || nonzero(&first.weights[..dim * first.cols])
+}
+
 impl Kasc {
+    /// The route this module serves: its template's key, else `kasc.abi.route_key`.
+    pub fn route_key(&self) -> Option<&str> {
+        self.template.as_ref().map(|t| t.key.as_str()).or(self.abi.route_key.as_deref())
+    }
+
     pub fn input_width(&self) -> usize {
         self.input_scale.len()
     }
@@ -318,14 +404,19 @@ impl Kasc {
         &self.layers
     }
 
-    /// Stage 2 gate g(x) = max(0, u.x - tau): the module answers only when this is positive.
-    pub fn gate_margin(&self, x: &[f32]) -> f32 {
-        dot(&self.gate_u, x) - self.gate_tau
+    /// False when no embedding column can change a decision; the router then passes zeros.
+    pub fn reads_embedding(&self) -> bool {
+        self.reads_embedding
+    }
+
+    /// Stage 2: `u.x - tau > 0`, or always for a module without a gate.
+    pub fn gate_open(&self, x: &[f32]) -> bool {
+        self.gate.as_ref().is_none_or(|gate| dot(&gate.u, x) - gate.tau > 0.0)
     }
 
     /// Stage 2 gate, then the generic dense loop over the decision columns.
     pub fn decide(&self, x: &[f32]) -> Verdict {
-        if self.gate_margin(x) <= 0.0 {
+        if !self.gate_open(x) {
             return Verdict::OutOfDomain;
         }
         let out = self.run_kasc(x);
@@ -375,6 +466,7 @@ pub mod tests {
 
     /// A 2-input module: embedding dim 1 plus one `number` field. One INT8 layer computes
     /// [A, B, ABSTAIN] = [x0 - 0.3, x1, 0]; the gate opens when the embedding x0 exceeds 0.5.
+    /// `EMBEDDING_ROW` is w0's row for x0, in INT8.
     pub fn write_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
         write_tiny_kasc_with(dir, name, json!({}))
     }
@@ -388,40 +480,146 @@ pub mod tests {
         write_kasc(dir, name, embed_dim, json!({}))
     }
 
+    /// The tiny module without a Stage 2 gate, as the compiler writes a recompiled module.
+    pub fn write_gateless_tiny_kasc(dir: &Path, name: &str) -> PathBuf {
+        write_kasc_routed(dir, name, 1, json!({}), gateless_router(), json!({}), EMBEDDING_ROW)
+    }
+
+    /// The gateless tiny module with w0's embedding row zeroed, as a decision table is written:
+    /// [A, B, ABSTAIN] = [-0.3, x1, 0], whatever the embedding.
+    pub fn write_fields_only_tiny_kasc(dir: &Path, name: &str, abi_fields: Value) -> PathBuf {
+        write_kasc_routed(dir, name, 1, abi_fields, gateless_router(), json!({}), [0; 3])
+    }
+
+    /// The tiny module with `abi_fields` and the receipt the compiler writes, e.g.
+    /// `{"route_traces_seen": 40, "round": 1}`.
+    pub fn write_compiled_tiny_kasc(dir: &Path, name: &str, abi_fields: Value, receipt: Value) -> PathBuf {
+        write_kasc_routed(dir, name, 1, abi_fields, gated_router(), receipt, EMBEDDING_ROW)
+    }
+
+    const EMBEDDING_ROW: [i8; 3] = [2, 0, 0];
+
+    fn gated_router() -> Value {
+        json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}})
+    }
+
+    fn gateless_router() -> Value {
+        json!({"stage1": {"centroid": "c"}})
+    }
+
     fn write_kasc(dir: &Path, name: &str, embed_dim: usize, abi_fields: Value) -> PathBuf {
-        let mut abi = json!({
+        write_kasc_routed(dir, name, embed_dim, abi_fields, gated_router(), json!({}), EMBEDDING_ROW)
+    }
+
+    fn write_kasc_routed(
+        dir: &Path,
+        name: &str,
+        embed_dim: usize,
+        abi_fields: Value,
+        router: Value,
+        receipt: Value,
+        embedding_row: [i8; 3],
+    ) -> PathBuf {
+        let abi = json!({"embedder": {"name": "test", "dim": embed_dim, "pooling": "cls", "normalize": true}});
+        // w0 = [embedding_row, [0, 2, 0]] in INT8 with column scales [0.5, 0.5, 1].
+        let w0: Vec<[i8; 3]> = vec![embedding_row, [0, 2, 0]];
+        write_module(
+            dir,
+            name,
+            with_fields(with_fields(base_abi(), abi), abi_fields),
+            router,
+            receipt,
+            &w0,
+            [-0.3, 0.0, 0.0],
+        )
+    }
+
+    /// The prompt template of `write_template_tiny_kasc`: a company name and the limit on `n`.
+    pub fn tiny_template() -> Value {
+        json!({"template": "You work for {company}'s team. Reply B when n is over {limit} units, else reply A.",
+               "arguments": [{"name": "company", "type": "text"}, {"name": "limit", "type": "number", "step": 0.1}]})
+    }
+
+    /// The instance of `tiny_template` for one deployment.
+    pub fn tiny_prompt(company: &str, limit: &str) -> String {
+        format!("You work for {company}'s team. Reply B when n is over {limit} units, else reply A.")
+    }
+
+    /// A template module over `tiny_template`, as the compiler writes one from a decision table:
+    /// no gate, no embedding read, the field `n` and the prompt argument `limit` as inputs.
+    /// [A, B, ABSTAIN] = [0.6 - n + limit, n - limit, 0], so B wins once `n` passes the
+    /// deployment's own limit. `abi_fields` are set over its ABI as in `write_tiny_kasc_with`.
+    pub fn write_template_tiny_kasc(dir: &Path, name: &str, abi_fields: Value) -> PathBuf {
+        let abi = json!({"route_key": null, "prompt_template": tiny_template(),
+                         "input_schema": {"fields": [{"name": "n", "encoding": "number"}],
+                                          "arguments": [{"name": "limit", "encoding": "number"}]}});
+        let w0: Vec<[i8; 3]> = vec![[0, 0, 0], [-2, 2, 0], [2, -2, 0]];
+        write_module(
+            dir,
+            name,
+            with_fields(with_fields(base_abi(), abi), abi_fields),
+            gateless_router(),
+            json!({}),
+            &w0,
+            [0.6, 0.0, 0.0],
+        )
+    }
+
+    fn base_abi() -> Value {
+        json!({
             "format": FORMAT_VERSION, "runner": SUPPORTED_RUNNER, "num_layers": 1,
-            "embedder": {"name": "test", "dim": embed_dim, "pooling": "cls", "normalize": true},
+            "embedder": {"name": "test", "dim": 1, "pooling": "cls", "normalize": true},
             "output_columns": ["A", "B", "ABSTAIN"], "decision_columns": 3, "abstain_index": 2,
             "decide_min": 0.5, "storage": "int8", "route_key": "sha256:test",
             "input_schema": {"fields": [{"name": "n", "encoding": "number"}]},
-        });
-        for (key, value) in abi_fields.as_object().unwrap() {
+        })
+    }
+
+    /// `abi` with `fields` set over it; a `null` value removes the key.
+    fn with_fields(mut abi: Value, fields: Value) -> Value {
+        for (key, value) in fields.as_object().unwrap() {
             match value {
                 Value::Null => abi.as_object_mut().unwrap().remove(key),
                 _ => abi.as_object_mut().unwrap().insert(key.clone(), value.clone()),
             };
         }
-        let router = json!({"stage1": {"centroid": "c"}, "stage2": {"u": "u", "tau": "tau"}});
+        abi
+    }
+
+    /// One INT8 layer `w0` (one row per input, column scales [0.5, 0.5, 1]) and bias `b0` over
+    /// [A, B, ABSTAIN]; the gate (when `router` has one) opens where the embedding x0 exceeds 0.5.
+    fn write_module(
+        dir: &Path,
+        name: &str,
+        abi: Value,
+        router: Value,
+        receipt: Value,
+        w0: &[[i8; 3]],
+        b0: [f32; 3],
+    ) -> PathBuf {
+        let width = w0.len();
         let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
-        // w0 = [[1, 0, 0], [0, 1, 0]] stored as INT8 with column scales [0.5, 0.5, 1].
-        let w0: Vec<u8> = [2i8, 0, 0, 0, 2, 0].iter().map(|&v| v as u8).collect();
+        let unit = |first: f32| f32s(&(0..width).map(|i| if i == 0 { first } else { 0.0 }).collect::<Vec<_>>());
         let tensors = [
-            ("w0", Dtype::I8, vec![2, 3], w0),
+            ("w0", Dtype::I8, vec![width, 3], w0.iter().flatten().map(|&v| v as u8).collect()),
             ("w0.scale", Dtype::F32, vec![3], f32s(&[0.5, 0.5, 1.0])),
-            ("b0", Dtype::F32, vec![3], f32s(&[-0.3, 0.0, 0.0])),
-            ("input_scale", Dtype::F32, vec![2], f32s(&[1.0, 1.0])),
-            ("input_shift", Dtype::F32, vec![2], f32s(&[0.0, 0.0])),
-            ("c", Dtype::F32, vec![1, 2], f32s(&[1.0, 0.0])),
-            ("u", Dtype::F32, vec![1, 2], f32s(&[1.0, 0.0])),
+            ("b0", Dtype::F32, vec![3], f32s(&b0)),
+            ("input_scale", Dtype::F32, vec![width], f32s(&vec![1.0; width])),
+            ("input_shift", Dtype::F32, vec![width], f32s(&vec![0.0; width])),
+            ("c", Dtype::F32, vec![1, width], unit(1.0)),
+            ("u", Dtype::F32, vec![1, width], unit(1.0)),
             ("tau", Dtype::F32, vec![1], f32s(&[0.5])),
         ];
-        let views: Vec<(&str, TensorView)> =
-            tensors.iter().map(|(n, d, s, b)| (*n, TensorView::new(*d, s.clone(), b).unwrap())).collect();
+        let gated = router.get("stage2").is_some();
+        let views: Vec<(&str, TensorView)> = tensors
+            .iter()
+            .filter(|(n, ..)| gated || !["u", "tau"].contains(n))
+            .map(|(n, d, s, b)| (*n, TensorView::new(*d, s.clone(), b).unwrap()))
+            .collect();
         let metadata = std::collections::HashMap::from([
             ("kasc.abi".to_string(), abi.to_string()),
             ("kasc.router".to_string(), router.to_string()),
-            ("kasc.receipt".to_string(), "{}".to_string()),
+            ("kasc.receipt".to_string(), receipt.to_string()),
         ]);
         let path = dir.join(format!("{name}.kasc"));
         safetensors::serialize_to_file(views, Some(metadata), &path).unwrap();
@@ -452,6 +650,32 @@ pub mod tests {
     }
 
     #[test]
+    fn a_module_without_a_gate_answers_where_the_gate_would_close() {
+        let dir = scratch_dir("kasc-gateless");
+        let gated = load_kasc(&write_tiny_kasc(&dir, "gated")).unwrap();
+        let gateless = load_kasc(&write_gateless_tiny_kasc(&dir, "gateless")).unwrap();
+        // x0 = 0.4 closes the tiny module's gate; column B = x1 = 0.9 clears decide_min.
+        assert_eq!(gated.decide(&[0.4, 0.9]), Verdict::OutOfDomain);
+        assert!(matches!(gateless.decide(&[0.4, 0.9]), Verdict::Answer { column: 1, .. }));
+        assert_eq!(gateless.decide(&[0.4, 0.1]), Verdict::LowMargin);
+        assert!(!gateless.tensors.iter().any(|t| t.name == "u"), "no gate tensors are needed");
+    }
+
+    #[test]
+    fn a_module_reads_the_embedding_through_its_gate_or_its_first_layer() {
+        let dir = scratch_dir("kasc-reads");
+        assert!(load_kasc(&write_tiny_kasc(&dir, "both")).unwrap().reads_embedding());
+        assert!(load_kasc(&write_gateless_tiny_kasc(&dir, "layer")).unwrap().reads_embedding());
+        let gate_only = write_kasc_routed(&dir, "gate", 1, json!({}), gated_router(), json!({}), [0; 3]);
+        assert!(load_kasc(&gate_only).unwrap().reads_embedding());
+        let fields_only = load_kasc(&write_fields_only_tiny_kasc(&dir, "fields", json!({}))).unwrap();
+        assert!(!fields_only.reads_embedding());
+        // Its answer is the same whatever the embedding holds.
+        assert_eq!(fields_only.decide(&[0.0, 0.8]), fields_only.decide(&[0.9, 0.8]));
+        assert!(matches!(fields_only.decide(&[0.0, 0.8]), Verdict::Answer { column: 1, .. }));
+    }
+
+    #[test]
     fn v0_files_are_route_scoped_and_active() {
         let dir = scratch_dir("kasc-v0");
         let path = write_tiny_kasc(&dir, "v0");
@@ -467,6 +691,40 @@ pub mod tests {
         assert_eq!(module.abi.critical_outputs, ["A"]);
         let unknown = load_kasc(&write_tiny_kasc_with(&dir, "bad", json!({"scope": "everywhere"})));
         assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn a_template_module_takes_its_route_key_from_its_template_and_reads_its_arguments() {
+        let dir = scratch_dir("kasc-template");
+        let module = load_kasc(&write_template_tiny_kasc(&dir, "tasks", json!({}))).unwrap();
+        let key = module.route_key().unwrap();
+        assert!(key.starts_with(crate::template::KEY_PREFIX), "{key}");
+        assert_eq!(key, module.template.as_ref().unwrap().key);
+        assert!(!module.reads_embedding());
+        assert_eq!(module.input_width(), 3);
+        // x = [embedding, n, limit]: the same n answers A or B by the deployment's limit.
+        assert!(matches!(module.decide(&[0.0, 0.8, 0.2]), Verdict::Answer { column: 1, .. }));
+        assert!(matches!(module.decide(&[0.0, 0.8, 0.9]), Verdict::Answer { column: 0, .. }));
+        let prompt_route = load_kasc(&write_tiny_kasc(&dir, "prompt")).unwrap();
+        assert_eq!(prompt_route.route_key(), Some("sha256:test"));
+        assert!(prompt_route.template.is_none());
+    }
+
+    #[test]
+    fn argument_columns_must_be_number_or_enum_arguments_of_the_template() {
+        let dir = scratch_dir("kasc-template-refused");
+        let refused = |name: &str, abi: Value, fragment: &str| {
+            let error = load_kasc(&write_template_tiny_kasc(&dir, name, abi)).err().expect(name).to_string();
+            assert!(error.contains(fragment), "{name}: {error}");
+        };
+        refused("keyed", json!({"route_key": "sha256:test"}), "route key comes from its prompt_template");
+        let read = |column: Value| json!({"input_schema": {"fields": [{"name": "n", "encoding": "number"}], "arguments": [column]}});
+        refused("unknown", read(json!({"name": "cap", "encoding": "number"})), "not an argument");
+        refused("text", read(json!({"name": "company", "encoding": "number"})), "must be a number");
+        refused("untemplated", json!({"prompt_template": null, "route_key": "sha256:test"}), "not an argument");
+        let mut broken = tiny_template();
+        broken["template"] = json!("Reply B over {limit}, else {company}.");
+        refused("short", json!({"prompt_template": broken}), "at least 16");
     }
 
     #[test]

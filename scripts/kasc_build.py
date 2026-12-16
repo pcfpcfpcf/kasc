@@ -276,7 +276,8 @@ def solve_ridge(x, targets, penalty):
 
 
 def loo_penalty(embeddings, targets, labels):
-    """Lambda by exact leave-one-out (V0)."""
+    """Lambda by exact leave-one-out: V0's rule, and the background compiler's since experiment
+    G1a (research/RESEARCH_LOG.md)."""
     best = None
     for penalty in RIDGE_LAMBDAS:
         _, _, loo = solve_ridge(embeddings, targets, penalty)
@@ -288,11 +289,12 @@ def loo_penalty(embeddings, targets, labels):
 
 
 def ridge_readout(embeddings, labels, class_count, select_penalty=loo_penalty):
-    """Closed-form ridge from embeddings to one-hot labels; `select_penalty` picks lambda."""
+    """Closed-form ridge from embeddings to one-hot labels; `select_penalty` picks lambda. Also
+    returns each training row's leave-one-out outputs at that lambda (unclipped)."""
     targets = np.eye(class_count)[labels]
     penalty, fit = select_penalty(embeddings, targets, labels)
-    weights, bias, _ = solve_ridge(embeddings, targets, penalty)
-    return weights, bias, fit
+    weights, bias, loo = solve_ridge(embeddings, targets, penalty)
+    return weights, bias, fit, loo
 
 
 def background_gate(embeddings, background_mean):
@@ -307,7 +309,7 @@ def background_gate(embeddings, background_mean):
 
 
 def build_ridge(embeddings, labels, class_count, background_mean, select_penalty=loo_penalty):
-    weights, bias, fit = ridge_readout(embeddings, labels, class_count, select_penalty)
+    weights, bias, fit, _ = ridge_readout(embeddings, labels, class_count, select_penalty)
 
     u, tau, gate_fit = background_gate(embeddings, background_mean)
     return head(weights, bias, unit(embeddings.mean(axis=0)), u, tau), fit | gate_fit
@@ -328,17 +330,22 @@ def stratified_split(labels, class_count):
 LAYER_WEIGHT = re.compile(r"w\d+")
 
 
-def quantize_int8(tensors):
-    """Symmetric per-output-column INT8 for every w{i} with FP16 scales; everything else FP16."""
+def quantize_int8(tensors, exact=False):
+    """Symmetric per-output-column INT8 for every w{i} with FP16 scales; everything else FP16.
+
+    `exact` stores the scales and every other tensor as FP32 instead (kascd reads either). A
+    programmed module needs that: its thresholds sit half a step from a field's value, and FP16
+    resolves about 1 part in 2,000 (scripts/kasc_table.py)."""
+    storage = np.float32 if exact else np.float16
     stored = {}
     for name, tensor in tensors.items():
         if LAYER_WEIGHT.fullmatch(name):
             peak = np.abs(tensor).max(axis=0)
-            scale = np.where(peak > 0, peak / INT8_LEVELS, 1.0).astype(np.float16)
+            scale = np.where(peak > 0, peak / INT8_LEVELS, 1.0).astype(storage)
             stored[name] = np.clip(np.round(tensor / scale.astype(np.float64)), -INT8_LEVELS, INT8_LEVELS).astype(np.int8)
             stored[f"{name}.scale"] = scale
         else:
-            stored[name] = tensor.astype(np.float16)
+            stored[name] = tensor.astype(storage)
     return stored
 
 
@@ -353,11 +360,12 @@ def payload_sha256(stored):
     return digest.hexdigest()
 
 
-def write_kasc(path, tensors, abi, router, receipt):
+def write_kasc(path, tensors, abi, router, receipt, exact=False):
     """Written beside the target and renamed, so a concurrent reload never sees half a file.
-    Returns the payload hash, which is also recorded in the receipt."""
+    Returns the payload hash, which is also recorded in the receipt. `exact`: as in
+    `quantize_int8`."""
     partial = path.with_name(path.name + ".partial")
-    stored = quantize_int8(tensors)
+    stored = quantize_int8(tensors, exact)
     payload = payload_sha256(stored)
     receipt = receipt | {"payload_sha256": payload}
     metadata = {"kasc.abi": json.dumps(abi), "kasc.router": json.dumps(router), "kasc.receipt": json.dumps(receipt)}
@@ -387,13 +395,21 @@ def run_head(x, tensors):
     return h
 
 
+def gate_open(x, tensors):
+    """kascd's Stage 2 gate, u.x - tau > 0, per row; open everywhere for a module without one."""
+    if "router_u" not in tensors:
+        return np.ones(len(x), dtype=bool)
+    return x @ tensors["router_u"][0] - tensors["router_tau"][0] > 0
+
+
 def decide(x, tensors, decide_min):
-    """kascd's Stage 2 gate then argmax; returns the chosen column, or the ABSTAIN index."""
+    """kascd's Stage 2 gate then argmax (answer columns win ties); returns the chosen column, or
+    the ABSTAIN index."""
     outputs = run_head(x, tensors)
     abstain = outputs.shape[1] - 1
     choice = outputs.argmax(axis=1)
-    gate_open = x @ tensors["router_u"][0] - tensors["router_tau"][0] > 0
-    return np.where(gate_open & (outputs.max(axis=1) >= decide_min) & (choice != abstain), choice, abstain)
+    answered = gate_open(x, tensors) & (outputs.max(axis=1) >= decide_min) & (choice != abstain)
+    return np.where(answered, choice, abstain)
 
 
 def mean_nll(x, tensors, labels):

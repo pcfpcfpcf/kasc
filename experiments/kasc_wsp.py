@@ -19,6 +19,8 @@ Every unit is `clip(sum(w_i x_i) + b, 0, 1)` (kascd's clipped-ReLU runner). Feat
 columns are 0/1, and in the hybrid template the perception scores come first. The last layer must
 have exactly one column per class, in `classes` order; kascd appends the ABSTAIN column.
 """
+# The docstring above is frozen: G3's script prompt quotes it (experiments/v1_script.py), so it
+# still names the sandbox's old path, scripts/kasc_sandbox.py.
 
 import json
 import sys

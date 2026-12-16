@@ -42,33 +42,37 @@ A HIT bills zero tokens (`usage: 0`), so savings on a route equal its local hit 
 | Measurement | Local coverage | Agreement | Latency |
 |---|:-:|:-:|---|
 | Support-ticket triage, 500 held-out tickets ¹ | **85.0%** (15% abstain) | 93.4% | Reflex p50 **8.6 µs** · p99 26.8 µs · embedder p50 ~24 ms |
-| Self-compiled module, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **18.3–21.7 ms** end to end |
+| Self-compiled decision table, live daemon ² | auto-compiled, shadowed, promoted | 25/25 shadow | HIT medians **20–21 µs** in kascd (15.4–16.3 ms while it still embedded the request) |
 | Acceptance suite (`verify_v0_e2e.py`) ³ | 6 / 6 held-out | 100% | HIT ~20 ms vs upstream MISS 407 ms |
+| Template routes, offline (R4: 18 tasks, every request from a deployment never seen) ⁴ | **90.7%** certified at ε = 2% | 0 errors in 88,307 answers; 0 of 10,683 look-alike prompts answered | match ~12 µs per prompt (Python) |
+| Template route, live daemon ⁵ | one deployment compiled; a second promoted it; a third, never seen, served at its own threshold | 25/25 shadow on the second | HIT 16–30 µs in kascd |
+| Live in front of Claude Opus 5.5, every default (U1: 10,700 requests, 6 routes) ⁶ | rule routes **100%** of their final third once certified; text routes 0% (not certified at ε = 2%) | 2,503 / 2,503 HITs gave the rule's answer; every difference from Claude was Claude's prose around the same label | HIT **1.5 ms** at the client vs ~1 s upstream; 37,787 HITs/s |
+| Same, after comparing answers and revising templates (U2: U1's 6,400 rule-route requests; U3: the 1,200 U2 left unserved) ⁷ | every rule route and tenant **100%** of its final third once its module is live | 3,826 / 3,826 HITs gave the rule's answer | HIT 1.1–1.4 ms at the client; final-third spend 1% of no kascd on U3 |
 
-On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. Nearly all HIT latency is the CPU embedder (bge-base); the module itself runs in microseconds.
+On a recurring classification, routing or triage workload with ~85% coverage, kascd removes about 85% of that route's upstream spend (× 0.98 with canaries on). Open-ended generation and novel questions never HIT and cost what they did before. A module that reads text spends nearly all its HIT latency in the CPU embedder (bge-base); the module itself runs in microseconds. A decision table reads no embedding, so kascd computes none for it.
 
-<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs on a shared host; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. All figures come from reproducible benchmarks and tests, not production billing.</sub>
+<sub>¹ [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md), seed 0. ² `tests/e2e_compile.rs`, release build, three runs alternated with the previous build on a shared host (load average 3.5–8.1); the latency is `X-Kasc-Latency-Us`, without the local HTTP round trip; [`docs/LOG.md`](docs/LOG.md). ³ Mock upstream with 200 ms simulated latency; small held-out set, so read it as a wiring test. ⁴ Pre-registered; Claude Opus 5.5 wrote each task's template and table from one deployment; [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md). ⁵ `tests/e2e_template.rs`, release build. ⁶ Pre-registered; $15.64 of real API spend, the compiler's 9 Opus calls $0.32 of it; [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md). ⁷ Pre-registered; U2 $7.26 and U3 $1.29 of real API spend. U2's template draw left two tenants unserved, which U3's revision fixed; [`research/RESEARCH_LOG.md`](research/RESEARCH_LOG.md). All figures come from reproducible benchmarks and tests, not production billing.</sub>
 
 **Documentation:** [Architecture & Direction](docs/GENERAL_DIRECTION.md) · [v1 Design](docs/V1_DESIGN.md) · [`.kasc` Format](docs/KASC_FORMAT.md) · [Engineering Log](docs/LOG.md) · [Research](research/RESEARCH_LOG.md) · [Changelog](CHANGELOG.md)
 
 ## Setup
 
-Linux, with `cargo`, `python3`, `curl` and `unzip`.
+Linux (x86_64, aarch64) or macOS (arm64, x86_64), with `cargo`, a Python 3.10–3.13, `curl` and `unzip`.
 
 ```sh
-scripts/setup.sh
+scripts/setup.sh                      # or: PYTHON=python3.12 scripts/setup.sh
 ```
 
 The script is idempotent. It:
 
 1. Checks the system dependencies.
-2. Installs the Python packages the compiler needs (`numpy`, `safetensors`, `onnxruntime`, `tokenizers`, `huggingface_hub`) if they are missing. Use a virtual environment to keep them out of system Python.
-3. Fetches the pinned ONNX Runtime `1.23.2` shared library into `vendor/onnxruntime/` (SHA-256 checked).
+2. Creates `.venv` from the first Python 3.10–3.13 it finds (onnxruntime 1.23.2 publishes wheels for those) and installs the pinned `requirements.txt` into it.
+3. Fetches the pinned ONNX Runtime `1.23.2` shared library for this platform into `vendor/onnxruntime/` (SHA-256 checked).
 4. Caches the embedder `BAAI/bge-base-en-v1.5` (`tokenizer.json`, `onnx/model.onnx`) in the Hugging Face cache.
 5. Builds `kascd` in release mode.
 6. Builds the reference research module (`research/*.kasc`, `eval_inputs.bin`; ~70 s on first run).
 
-kascd finds ONNX Runtime and the embedder by itself (see *State directory*), so no environment variables are needed.
+kascd finds ONNX Runtime, the embedder and `.venv/bin/python3` by itself (see *State directory*), so no environment variables are needed. Run the Python tools with `.venv/bin/python3`.
 
 ## Quickstart
 
@@ -108,45 +112,55 @@ target/release/kascd stop            # finishes in-flight requests, flushes trac
 
 ### Routes and isolation
 
-A route is everything that shares one system prompt and response format. Its `route_key` is the SHA-256 of the normalised system prompt (timestamps, UUIDs and whitespace runs folded) plus the canonical response-format schema. A module only sees requests on its own route. A module with `scope: "global"` sees every route. A request on a route with no active module is a MISS before any embedding is computed. A module therefore cannot answer another prompt's traffic, and adding one never changes how another behaves.
+A route is one of two things:
+- **A prompt route** is everything that shares one system prompt and response format. Its `route_key` is the SHA-256 of the normalised system prompt (timestamps, UUIDs and whitespace runs folded) plus the canonical response-format schema.
+- **A template route** is everything whose system prompt is an instance of one template: the prompt with its deployment-specific parts (a company name, a threshold) as typed arguments. The synthesis LLM writes the template along with a decision table, and the table reads the prompt's number and enum arguments as inputs. A deployment kascd never saw is then served by its task's module, at its own thresholds. A text argument must be a short name with no sentence inside it, so it cannot carry an instruction.
+
+A request takes its prompt route when a module is mounted under it. Otherwise it takes the most specific matching template route: one pass over the prompt finds the candidate templates by their longest literal text, which costs about 1 µs among 1,000 templates. A module only sees requests on its own route; one with `scope: "global"` sees every route. A request on a route with no active module is a MISS before any embedding is computed. A module therefore cannot answer another task's traffic, and adding one never changes how another behaves. Format: [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#routes).
 
 Within a route, the router runs three stages:
 
 * **Stage 0, fast lane:** exactly one module owns the route, so it alone decides.
 * **Stage 1, recall:** several candidates (globals included) are ranked by centroid cosine on the request embedding; the top 4 are tried.
-* **Stage 2, verify or abstain:** a module answers only if its calibrated gate `u·x − τ > 0` passes and its decision clears its margin. Otherwise it is an ABSTAIN, and the request goes upstream.
+* **Stage 2, verify or abstain:** a module answers only if its gate `u·x − τ > 0` passes (a recompiled module has no gate) and its best answer clears its threshold, which the compiler certified for that route. Otherwise it is an ABSTAIN, and the request goes upstream.
 
 ### Background compiler
 
-Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s. It keeps the newest 512 compilable traces for each of up to 256 routes, with 64 MiB of text in all. A route with no mounted module becomes **due** on one of two paths:
+Unless kascd runs with `--no-compile`, it tails `traces.jsonl` every 2 s, for up to 256 routes and 64 MiB of text in all. Each route keeps two sets of traces:
+- **Samples** (newest 4,096): a uniform random sample of the route's traffic. Every request is a sample while no module is active on the route. After that, one request in `canary_rate`, decided by a coin before the module answers, is a sample; a sampled HIT is replayed upstream (a canary) and its reply traced.
+- **Declines** (newest 512): the other requests the active module sent upstream.
+
+A sample's role is fixed by a hash: 40% **certify**, the rest **fit**. No module of a route ever trains on a certify sample, so each can be certified on them. A route becomes **due** on one of three paths:
 
 | Path | Trigger | What it builds |
 |---|---|---|
-| cold | one request (case and whitespace folded) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
-| full | 20+ traces with 2+ distinct replies that each recur 4+ times | a module from one of three templates, chosen by the synthesis backend (below) |
+| cold | no module; one request (case and whitespace folded, not a JSON object) answered the same way 3 times | prototype columns that fire only on near-verbatim repeats (cosine ≥ 0.96). No LLM is asked |
+| full | no module; enough samples to certify (559 at the default ε = 2%, δ = 5%) with 2+ distinct replies that each recur 4+ times | a module from one of two templates, chosen by the synthesis backend (below), built from the fit samples |
+| recompile | one active `embed_head` module kascd compiled, and the route's traces have doubled since | an `embed_head` fitted on the fit samples plus the declines. Replies outside its classes train its ABSTAIN column, and it has no Stage 2 gate |
+| revise | no module; no instance of a template; the embedder puts the prompt within cosine 0.8456 of an active template module's source prompt; 8 traces | a template the synthesis LLM writes for the new prompt, covering both prompts when one template can (a revision) or the new prompt alone (an adoption), read by the old table, certified on the source deployment's samples and checked against the new prompt's traces ([docs/V2_PROPOSAL.md](docs/V2_PROPOSAL.md) 8.3, 8.4). Never with the analytic backend |
 
 | Template | What it is |
 |---|---|
-| `embed_head` | closed-form ridge readout on the request embedding (λ by leave-one-cluster-out) |
-| `exact_wsp` | a rule over JSON fields of the user message, written as weights by a sandboxed weight-space-programming script |
-| `hybrid` | ridge text scores and field rules in one multi-layer module |
+| `embed_head` | closed-form ridge readout on the request embedding (λ by exact leave-one-out) |
+| `table` | a rule over JSON fields of the user message: a decision table the synthesis LLM writes, compiled into exact weights (below) |
 
-One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8, read back from disk the way kascd reads it, and checked by the **Reality Gate** on held-out traces:
+One worker runs at a time (`scripts/kasc_compile_worker.py`). It has a 300 s limit, and it and its children are killed on timeout or shutdown. Each candidate is quantised to per-channel INT8 and read back from disk the way kascd reads it. Its answer threshold is then **certified** on the certify samples (Learn-then-Test with an exact binomial bound): the threshold kascd serves is the most lenient one whose error rate among answered requests is shown ≤ ε (`[compiler] epsilon`, default 2%) with probability 1 − δ (`delta`, default 5%). If no threshold qualifies, nothing is written. The rest of the **Reality Gate** runs on the same samples:
 
 | Gate | Threshold |
 |---|---|
-| held-out agreement with the upstream's own replies | ≥ 93% |
-| held-out coverage | ≥ 50% |
-| out-of-domain abstention | ≥ 95% |
+| certified error among answered requests | ≤ ε |
+| coverage on the certify samples | ≥ 50% |
+| out-of-domain abstention (modules with a gate) | ≥ 95% |
 | FP32/INT8 parity | ≥ 99% |
 | calibration drift \|ΔnLL\| | ≤ 0.02 |
 | critical errors | < 0.5% |
+| a recompile answers more than the module it replaces, unless that one's own bound is above ε | |
 
-A candidate that passes is written in shadow and mounted. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, with at most 4 tries per daemon run, and the next attempt sees the earlier failures. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
+A module is compared with the upstream on the answer a reply gives, read under the route's reply format. `text` (the default) compares the whole reply. `label`, which the synthesis LLM may declare when the prompt asks for one label alone, also reads the label on a reply's last line, so an upstream that sometimes writes reasoning before its label does not refuse a correct module (experiment U1; [`docs/KASC_FORMAT.md`](docs/KASC_FORMAT.md#reading-a-reply)). A first module that passes is written in shadow and mounted. A recompile that passes is written active, and the module it replaces is archived as "replaced by" it, in the next registry swap; the route keeps its traces. A refused candidate leaves `archive/<name>.refused.<utc>.json` with the failing gates. The route then waits until its trace count doubles, or less after a near miss of the certificate, by the factor at which the same error rate would certify (1.25, 1.5 or 1.75). It gets at most 4 tries per daemon run, and the next attempt sees the earlier failures and the template each one tried. A candidate whose tensor payload is identical to one that already failed is refused outright. `/v1/stats` reports the compiler under `compiler`.
 
 ### Synthesis backends
 
-The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: the template, the label merges, the critical outputs, the input fields, and for WSP templates a script. kascd has no driver for any vendor. It hands the table to the worker.
+The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: the template, the label merges, the critical outputs, and either the field holding the text to embed (`embed_head`) or a decision table (`table`). kascd has no driver for any vendor. It hands the table to the worker.
 
 | `backend` | Talks to | Settings |
 |---|---|---|
@@ -157,7 +171,7 @@ The `[compiler]` table in `config.toml` chooses who writes the synthesis spec: t
 
 If the backend cannot answer (missing key, timeout, no valid JSON spec), that attempt falls back to `analytic` and logs `degraded: ...`. The worker removes every environment variable that names kascd's own address before running a backend, so a CLI configured to use kascd as its base URL never compiles through kascd.
 
-**WSP sandbox.** An `exact_wsp` or `hybrid` spec carries a script the LLM wrote with the `scripts/kasc_wsp.py` helper (threshold, AND and OR units). `scripts/kasc_sandbox.py` runs it with no network (`unshare --net`). Landlock allows reads of the Python installation and nothing else, and writes only to its temp dir. Limits are 30 s CPU, 1 GiB memory and 16 MiB files, with an empty environment. If any of that cannot be set up, or the script fails or prints anything but valid layers, the script is rejected and the worker falls back to `embed_head`. A `.kasc` file itself holds only tensors, with no code.
+**Decision tables.** For a route whose reply is a rule over the fields of a JSON user message, the LLM writes the rule as a decision table: number and enum fields, rules tried in order (the first whose conditions all hold answers), and an `otherwise`. An answer of `null` leaves those requests to the upstream. `scripts/kasc_table.py` compiles the table deterministically into four clipped-ReLU layers that are exact on each number field's grid. The worker then runs the stored INT8 module against the table on both sides of every threshold, and any disagreement refuses the table. A refused table (an unknown field or reply, a step float32 cannot resolve, fields that fit under 80% of the traces) falls back to `embed_head` and is recorded in the receipt. A table module has no Stage 2 gate, since a message that fits its fields is in its domain, and stores its scales and biases as FP32. No LLM-written code runs: the table is data, and a `.kasc` file holds only tensors. In experiment G3, Claude Opus 5.5 wrote tables from 64 traces that certified 90% of traffic on average, against 69% for v1's weight-writing scripts (research/RESEARCH_LOG.md).
 
 ### Module lifecycle
 
@@ -166,11 +180,11 @@ Each module's mode and evidence live beside it in `modules/<name>.state.json`. T
 | Mode | Answers clients | Evidence it collects | Leaves the mode when |
 |---|:-:|---|---|
 | `shadow` | No: every request goes upstream | its answer vs the upstream reply, on each request it would have answered | 25+ observations at ≥ 99% agreement with no critical miss: **promoted** to `active`. 15+ at < 95%: **archived** |
-| `active` | Yes | a `canary_rate` share of HITs (default 2%) replayed upstream after the answer is sent, with the client's own headers; failure reports via `X-Kasc-Outcome` | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived** |
+| `active` | Yes | a `canary_rate` share of HITs (default 2%) replayed upstream after the answer is sent, with the client's own headers; failure reports via `X-Kasc-Outcome` | 20+ canaries at < 97% agreement in the last 100, or 2 failure reports on one input: **archived**. A certified recompile that beats it: **replaced** |
 
 Archiving moves the file to `~/.kasc/archive/` with a receipt of its evidence, and unmounts it in one registry swap. In-flight requests finish on the registry they started with. The route's traces are dropped, because they taught the failed hypothesis, and the route backs off before it is compiled again.
 
-A canary costs what one normal request costs. Set `canary_rate = 0` in `config.toml` (or pass `serve --canary-rate 0`) to turn canaries off.
+A canary costs what one normal request costs. `canary_rate` is also how fast a route with an active module gathers new samples, so it sets how soon a recompile can be certified on recent traffic. Set `canary_rate = 0` in `config.toml` (or pass `serve --canary-rate 0`) to turn canaries off; recompiles then certify only on the samples gathered before the route's first module.
 
 Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) on any later request.
 
@@ -179,11 +193,11 @@ Your application can report results too: send `X-Kasc-Outcome: fail; id=<X-Kasc-
 `scripts/kasc_build.py` compiles one route on demand, with no backpropagation and no LLM calls. Its module mounts **active** at once, skipping shadow:
 
 ```sh
-python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
+.venv/bin/python3 scripts/kasc_build.py --traces ~/.kasc/traces.jsonl --route-key auto --out-dir ~/.kasc/modules \
     --embedder-dir <bge-snapshot-dir> --reload-url http://127.0.0.1:8080/v1/reload
 ```
 
-`--route-key auto` picks the most recent uncompiled route. Under 16 traces it builds a `cold_prototype` that answers near-verbatim repeats only (cosine ≥ 0.95). From 16 traces with 2+ replies that each recur 4+ times, it builds a `ridge` head with exact leave-one-out λ. The Reality Gate applies as above, and a refused artifact is never written. Exit codes: `0` compiled · `1` refused by the Reality Gate · `2` invalid input. The background worker uses the same functions.
+`--route-key auto` picks the most recent uncompiled route. Under 16 traces it builds a `cold_prototype` that answers near-verbatim repeats only (cosine ≥ 0.95). From 16 traces with 2+ replies that each recur 4+ times, it builds a `ridge` head with exact leave-one-out λ. It keeps v1's Reality Gate (held-out agreement ≥ 90%, `decide_min` 0.5) rather than certifying, and a refused artifact is never written. Exit codes: `0` compiled · `1` refused by the Reality Gate · `2` invalid input. The background worker uses the same functions.
 
 ## CLI
 
@@ -224,7 +238,7 @@ compile_enabled = true
 
 [compiler]
 backend = "analytic"                         # analytic | command | openai_compat | anthropic_api
-python = "python3"                           # worker interpreter: needs numpy, safetensors, onnxruntime, tokenizers
+python = ""                                  # worker interpreter (needs requirements.txt); empty: .venv, else python3
 url = ""
 model = ""
 api_key_env = ""
@@ -249,12 +263,12 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 | `POST /v1/reload` | Atomic hot reload of `modules/`. Copy a file in to mount it; `rm` it to unmount. |
 | Any other path | Proxied upstream unmodified. |
 
-* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on MISS and ABSTAIN) · `X-Kasc-Id` (on HIT).
+* **Response headers:** `X-Kasc-Status` (`HIT|MISS|ABSTAIN`) · `X-Kasc-Module` · `X-Kasc-Stage` (`0|1`) · `X-Kasc-Latency-Us` · `X-Kasc-Embed-Us` · `X-Kasc-Reflex-Us` · `X-Kasc-Reason` (on MISS and ABSTAIN) · `X-Kasc-Id` (on HIT).
 * **Request headers:** `X-Kasc-Meta: {"field": value}` supplies structured fields a module declares in `kasc.abi.input_schema`. `X-Kasc-Outcome: fail; id=<X-Kasc-Id>` (or `pass`) reports how an earlier local answer worked out.
 
 ## Limits of v1.0
 
-* Linux only (`setsid`, `unshare`, Landlock). Single node.
+* Linux and macOS. Single node.
 * One reflex backend: native CPU. The embedder is bge-base on CPU, so a HIT takes ~20 ms end to end, though the module itself takes µs.
 * Modules answer with one label from a fixed set: classification, routing, triage, rule checks. Free-form generation always goes upstream.
 * Agreement means the exact reply text, after trimming whitespace. A route whose upstream rewords the same answer each time does not compile.
@@ -266,8 +280,8 @@ Every MISS and ABSTAIN is appended to `traces.jsonl` off the hot path, after the
 
 ```sh
 cargo build --release
-cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; sandbox fail-closed tests
-python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
+cargo test                         # unit tests; live-daemon E2E for the proxy, CLI, lifecycle and background compiler; the Python suites (compile worker, decision tables)
+.venv/bin/python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live release kascd (non-zero exit on any failure)
 ```
 
 ## Repository layout
@@ -277,7 +291,7 @@ python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live re
 | `src/main.rs` | CLI entrypoint: flags, config overrides, `serve` wiring |
 | `src/daemon.rs` | `start`, `stop`, `status`, `logs`, `reload`, `modules` (std only, no async runtime) |
 | `src/home.rs` | State directory layout, `config.toml`, pid file |
-| `src/discover.rs` | Finds `libonnxruntime` and the bge-base-en-v1.5 snapshot |
+| `src/discover.rs` | Finds `libonnxruntime`, the bge-base-en-v1.5 snapshot, the compile worker and its Python |
 | `src/proxy.rs` | `axum` HTTP server, upstream streaming, stats, reload, canaries, promote/archive swaps |
 | `src/protocol.rs` | Anthropic/OpenAI parsing and JSON/SSE rendering |
 | `src/router.rs` | Route-scoped candidates, Stages 0–2, shadow pass |
@@ -290,14 +304,15 @@ python3 scripts/verify_v0_e2e.py   # 8-scenario acceptance run against a live re
 | `src/kasc.rs` | `.kasc` loader, per-channel INT8 dequantisation, Stage 2 gate, dense loop |
 | `src/backend.rs` | `ReflexBackend` trait and its `NativeCpu` implementation |
 | `src/bench.rs`, `src/inspect.rs` | `kascd bench` and `kascd inspect` |
-| `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, Reality Gate, shadow install |
+| `scripts/kasc_compile_worker.py` | Background worker: synthesis spec, templates, certificate, Reality Gate, shadow install |
+| `scripts/kasc_table.py` | Decision tables: validation, the compiler to exact layers, and the check against the table |
 | `scripts/kasc_synth.py` | The four synthesis backends behind one `synthesize()` call |
-| `scripts/kasc_sandbox.py`, `scripts/kasc_wsp.py` | WSP sandbox, and the helper WSP scripts build layers with |
 | `scripts/kasc_build.py` | Manual analytical compiler; shared library of the worker |
-| `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh` | One-shot setup; pinned ONNX Runtime fetch |
+| `scripts/setup.sh`, `scripts/fetch_onnxruntime.sh`, `requirements.txt` | One-shot setup; pinned ONNX Runtime fetch per platform; pinned Python packages |
 | `scripts/verify_v0_e2e.py` | Acceptance run (mock upstream + live release kascd) |
-| `tests/` | Live-daemon E2E tests and the sandbox test runner; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
-| `research/` | Proof Gate 1: the hand-written triage module and its research log |
+| `tests/` | Live-daemon E2E tests and the runner for the Python suites under `scripts/`; `tests/fixtures/mock_compiler_llm.py` stands in for the compiler LLM |
+| `experiments/` | The offline v2 bench, its pre-registered experiments and their result files ([experiments/README.md](experiments/README.md)) |
+| `research/` | Proof Gate 1: the hand-written triage module, and the research log of every experiment |
 
 ## License
 

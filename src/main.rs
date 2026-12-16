@@ -14,7 +14,9 @@ mod lifecycle;
 mod outcome;
 mod protocol;
 mod proxy;
+mod reply;
 mod router;
+mod template;
 mod trace;
 
 use std::collections::{HashMap, HashSet};
@@ -194,13 +196,14 @@ fn serve(args: &[String]) -> Result<(), String> {
     let compiler = match (config.compile_enabled, discover::compile_worker()) {
         (false, _) => None,
         (true, Ok(worker)) => Some(compiler::Settings {
-            python: config.compiler.python.clone(),
+            python: discover::python(&config.compiler.python),
             worker,
             home: home.clone(),
             embedder_dir: embedder_dir.clone(),
             config: config.compiler.clone(),
             listen: config.listen.clone(),
             interval,
+            min_samples: compiler::min_samples(config.compiler.epsilon, config.compiler.delta)?,
         }),
         (true, Err(error)) => {
             eprintln!("kascd: background compiler off: {error}");

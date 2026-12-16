@@ -6,6 +6,8 @@ description = "Cognitive JIT runtime: serves verified .kasc reflexes locally, pa
 license = "Apache-2.0"
 
 [dependencies]
+# Finds the templates whose anchor occurs in a prompt in one pass (already built as a regex dependency).
+aho-corasick = "1"
 axum = "0.8"
 # Decodes gzip/deflate upstream bodies for the trace log (pure-Rust backend, no C zlib).
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

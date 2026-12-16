@@ -69,7 +69,7 @@ pub fn run(artifact: &Path, eval_path: &Path) -> Result<bool, KascError> {
         std::hint::black_box(decision(rows[i % rows.len()]));
     }
     // Time only gate-passing inputs, so every timed request runs the full dense loop.
-    let gated: Vec<&[f32]> = rows.iter().copied().filter(|x| module.gate_margin(x) > 0.0).collect();
+    let gated: Vec<&[f32]> = rows.iter().copied().filter(|x| module.gate_open(x)).collect();
     if gated.is_empty() {
         return Err(KascError::Format("no eval input passes the Stage 2 gate; nothing to time".into()));
     }

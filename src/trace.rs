@@ -21,6 +21,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::{self, Protocol};
 use crate::router::ShadowAnswer;
+use crate::template::Arguments;
 
 pub const CHANNEL_CAPACITY: usize = 1024;
 /// Upstream bytes kept per trace, as received (compressed or not); the client still gets them all.
@@ -38,7 +39,15 @@ pub struct TraceRecord {
     pub protocol: Protocol,
     pub status: &'static str,
     pub reason: String,
+    /// The route the request took: a template route's key when its system prompt matched a
+    /// mounted template, else its prompt route.
     pub route_key: String,
+    /// The request's prompt route, whichever route it took.
+    pub prompt_key: String,
+    /// The request's response format as canonical JSON; `null` when it has none.
+    pub response_format: Option<String>,
+    /// The system prompt's arguments on a template route; `null` otherwise.
+    pub arguments: Option<Arguments>,
     /// System prompt as the router read it (before normalisation).
     pub system: String,
     /// The last message when it is plain user text: what a module would have embedded.
@@ -50,6 +59,9 @@ pub struct TraceRecord {
     /// The decoded response body (raw SSE when streamed); `null` if it could not be decoded as UTF-8.
     pub upstream_body: Option<String>,
     pub upstream_response_truncated: bool,
+    /// The request's probability of being in a uniform sample of its route's traffic (see
+    /// `proxy::sample_probability`), or `null` when it is not in it.
+    pub sample: Option<f64>,
     /// What shadow modules answered; compared with `upstream_response` by the reply hook.
     #[serde(skip)]
     pub shadow: Vec<ShadowAnswer>,
@@ -293,6 +305,9 @@ mod tests {
             status: "MISS",
             reason: String::new(),
             route_key: "sha256:x".into(),
+            prompt_key: "sha256:x".into(),
+            response_format: None,
+            arguments: None,
             system: String::new(),
             user_text: None,
             request_messages: Value::Null,
@@ -300,6 +315,7 @@ mod tests {
             upstream_response: None,
             upstream_body: None,
             upstream_response_truncated: false,
+            sample: Some(1.0),
             shadow: Vec::new(),
         }
     }

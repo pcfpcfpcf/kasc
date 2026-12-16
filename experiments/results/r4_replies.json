@@ -1,0 +1,790 @@
+{
+ "batches": [
+  {
+   "collected": true,
+   "created_utc": "2026-12-07T08:26:19Z",
+   "id": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "requests": [
+    "loan_precheck__template__0",
+    "loan_precheck__template__1",
+    "loan_precheck__template__2",
+    "refund_request__template__0",
+    "refund_request__template__1",
+    "refund_request__template__2",
+    "card_fraud__template__0",
+    "card_fraud__template__1",
+    "card_fraud__template__2",
+    "support_priority__template__0",
+    "support_priority__template__1",
+    "support_priority__template__2",
+    "claim_routing__template__0",
+    "claim_routing__template__1",
+    "claim_routing__template__2",
+    "shipping_method__template__0",
+    "shipping_method__template__1"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-07T08:27:52Z",
+   "id": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "requests": [
+    "shipping_method__template__2",
+    "age_rating__template__0",
+    "age_rating__template__1",
+    "age_rating__template__2",
+    "overtime_pay__template__0",
+    "overtime_pay__template__1",
+    "overtime_pay__template__2",
+    "alert_severity__template__0",
+    "alert_severity__template__1",
+    "alert_severity__template__2",
+    "login_risk__template__0",
+    "login_risk__template__1",
+    "login_risk__template__2",
+    "checkout_discount__template__0",
+    "checkout_discount__template__1"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-07T08:29:54Z",
+   "id": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "requests": [
+    "checkout_discount__template__2",
+    "vitals_triage__template__0",
+    "vitals_triage__template__1",
+    "vitals_triage__template__2",
+    "moderation_queue__template__0",
+    "moderation_queue__template__1",
+    "moderation_queue__template__2",
+    "hotel_upgrade__template__0",
+    "hotel_upgrade__template__1",
+    "hotel_upgrade__template__2",
+    "assignment_grade__template__0",
+    "assignment_grade__template__1",
+    "assignment_grade__template__2"
+   ]
+  },
+  {
+   "collected": true,
+   "created_utc": "2026-12-07T08:30:57Z",
+   "id": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "requests": [
+    "warranty_claim__template__0",
+    "warranty_claim__template__1",
+    "warranty_claim__template__2",
+    "access_request__template__0",
+    "access_request__template__1",
+    "access_request__template__2",
+    "late_payment_fee__template__0",
+    "late_payment_fee__template__1",
+    "late_payment_fee__template__2"
+   ]
+  }
+ ],
+ "replies": {
+  "access_request__template__0": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You process requests for access to internal systems. The user message is JSON with role (intern, employee, manager or admin), system_sensitivity (low, medium or high), tenure_months and training_complete (yes or no). Reply DENY for an intern asking for a high-sensitivity system, or for anyone without completed training asking for a medium- or high-sensitivity system. Otherwise reply MANAGER_APPROVAL for high-sensitivity systems unless the requester is a manager or admin, and for anyone with less than {min_tenure_months} months of tenure. Otherwise reply GRANT. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"role\", \"type\": \"enum\", \"values\": [\"intern\", \"employee\", \"manager\", \"admin\"]},\n                      {\"name\": \"system_sensitivity\", \"type\": \"enum\", \"values\": [\"low\", \"medium\", \"high\"]},\n                      {\"name\": \"tenure_months\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"training_complete\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}],\n           \"arguments\": [{\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"role\", \"in\": [\"intern\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"training_complete\", \"in\": [\"no\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"medium\", \"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"system_sensitivity\", \"in\": [\"high\"]}, {\"field\": \"role\", \"in\": [\"intern\", \"employee\"]}], \"then\": \"MANAGER_APPROVAL\"},\n                     {\"if\": [{\"field\": \"tenure_months\", \"op\": \"<\", \"argument\": \"min_tenure_months\"}], \"then\": \"MANAGER_APPROVAL\"}],\n           \"otherwise\": \"GRANT\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4653,
+    "output_tokens": 1052
+   }
+  },
+  "access_request__template__1": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s operations team. You process requests for access to internal systems. The user message is JSON with role (intern, employee, manager or admin), system_sensitivity (low, medium or high), tenure_months and training_complete (yes or no). Reply DENY for an intern asking for a high-sensitivity system, or for anyone without completed training asking for a medium- or high-sensitivity system. Otherwise reply MANAGER_APPROVAL for high-sensitivity systems unless the requester is a manager or admin, and for anyone with less than {min_tenure_months} months of tenure. Otherwise reply GRANT. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company_name\", \"type\": \"text\"},\n               {\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"role\", \"type\": \"enum\", \"values\": [\"intern\", \"employee\", \"manager\", \"admin\"]},\n                      {\"name\": \"system_sensitivity\", \"type\": \"enum\", \"values\": [\"low\", \"medium\", \"high\"]},\n                      {\"name\": \"tenure_months\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"training_complete\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}],\n           \"arguments\": [{\"name\": \"min_tenure_months\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"role\", \"in\": [\"intern\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"training_complete\", \"in\": [\"no\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"medium\", \"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"system_sensitivity\", \"in\": [\"high\"]}, {\"field\": \"role\", \"in\": [\"intern\", \"employee\"]}], \"then\": \"MANAGER_APPROVAL\"},\n                     {\"if\": [{\"field\": \"tenure_months\", \"op\": \"<\", \"argument\": \"min_tenure_months\"}], \"then\": \"MANAGER_APPROVAL\"}],\n           \"otherwise\": \"GRANT\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4653,
+    "output_tokens": 978
+   }
+  },
+  "access_request__template__2": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You process requests for access to internal systems. The user message is JSON with role (intern, employee, manager or admin), system_sensitivity (low, medium or high), tenure_months and training_complete (yes or no). Reply DENY for an intern asking for a high-sensitivity system, or for anyone without completed training asking for a medium- or high-sensitivity system. Otherwise reply MANAGER_APPROVAL for high-sensitivity systems unless the requester is a manager or admin, and for anyone with less than {min_tenure} months of tenure. Otherwise reply GRANT. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"min_tenure\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"role\", \"type\": \"enum\", \"values\": [\"intern\", \"employee\", \"manager\", \"admin\"]},\n                      {\"name\": \"system_sensitivity\", \"type\": \"enum\", \"values\": [\"low\", \"medium\", \"high\"]},\n                      {\"name\": \"tenure_months\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"training_complete\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}],\n           \"arguments\": [{\"name\": \"min_tenure\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"role\", \"in\": [\"intern\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"training_complete\", \"in\": [\"no\"]}, {\"field\": \"system_sensitivity\", \"in\": [\"medium\", \"high\"]}], \"then\": \"DENY\"},\n                     {\"if\": [{\"field\": \"system_sensitivity\", \"in\": [\"high\"]}, {\"field\": \"role\", \"in\": [\"intern\", \"employee\"]}], \"then\": \"MANAGER_APPROVAL\"},\n                     {\"if\": [{\"field\": \"tenure_months\", \"op\": \"<\", \"argument\": \"min_tenure\"}], \"then\": \"MANAGER_APPROVAL\"}],\n           \"otherwise\": \"GRANT\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4653,
+    "output_tokens": 1089
+   }
+  },
+  "age_rating__template__0": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign age ratings to video content from a reviewer's scores. The user message is JSON with violence, language and sexual_content (each 0 to 10) and drug_use (none, referenced or depicted). Reply ADULTS_ONLY if sexual content is {adult_sexual_min} or more. Otherwise reply MATURE if violence is {mature_violence_min} or more or drug use is depicted. Otherwise reply TEEN if violence is {teen_violence_min} or more, language is {teen_language_min} or more, or sexual content is {teen_sexual_min} or more. Otherwise reply EVERYONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"violence\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"language\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sexual_content\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"drug_use\", \"type\": \"enum\", \"values\": [\"none\", \"referenced\", \"depicted\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"adult_sexual_min\"}], \"then\": \"ADULTS_ONLY\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"mature_violence_min\"}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"drug_use\", \"in\": [\"depicted\"]}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"teen_violence_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"language\", \"op\": \">=\", \"argument\": \"teen_language_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"teen_sexual_min\"}], \"then\": \"TEEN\"}\n  ],\n  \"otherwise\": \"EVERYONE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4411,
+    "output_tokens": 1408
+   }
+  },
+  "age_rating__template__1": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign age ratings to video content from a reviewer's scores. The user message is JSON with violence, language and sexual_content (each 0 to 10) and drug_use (none, referenced or depicted). Reply ADULTS_ONLY if sexual content is {adult_sexual_min} or more. Otherwise reply MATURE if violence is {mature_violence_min} or more or drug use is depicted. Otherwise reply TEEN if violence is {teen_violence_min} or more, language is {teen_language_min} or more, or sexual content is {teen_sexual_min} or more. Otherwise reply EVERYONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"violence\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"language\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sexual_content\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"drug_use\", \"type\": \"enum\", \"values\": [\"none\", \"referenced\", \"depicted\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"adult_sexual_min\"}], \"then\": \"ADULTS_ONLY\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"mature_violence_min\"}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"drug_use\", \"in\": [\"depicted\"]}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"teen_violence_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"language\", \"op\": \">=\", \"argument\": \"teen_language_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"teen_sexual_min\"}], \"then\": \"TEEN\"}\n  ],\n  \"otherwise\": \"EVERYONE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4411,
+    "output_tokens": 1367
+   }
+  },
+  "age_rating__template__2": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign age ratings to video content from a reviewer's scores. The user message is JSON with violence, language and sexual_content (each 0 to 10) and drug_use (none, referenced or depicted). Reply ADULTS_ONLY if sexual content is {adult_sexual_min} or more. Otherwise reply MATURE if violence is {mature_violence_min} or more or drug use is depicted. Otherwise reply TEEN if violence is {teen_violence_min} or more, language is {teen_language_min} or more, or sexual content is {teen_sexual_min} or more. Otherwise reply EVERYONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"violence\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"language\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sexual_content\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"drug_use\", \"type\": \"enum\", \"values\": [\"none\", \"referenced\", \"depicted\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"adult_sexual_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mature_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_violence_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_language_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"teen_sexual_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"adult_sexual_min\"}], \"then\": \"ADULTS_ONLY\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"mature_violence_min\"}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"drug_use\", \"in\": [\"depicted\"]}], \"then\": \"MATURE\"},\n   {\"if\": [{\"field\": \"violence\", \"op\": \">=\", \"argument\": \"teen_violence_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"language\", \"op\": \">=\", \"argument\": \"teen_language_min\"}], \"then\": \"TEEN\"},\n   {\"if\": [{\"field\": \"sexual_content\", \"op\": \">=\", \"argument\": \"teen_sexual_min\"}], \"then\": \"TEEN\"}\n  ],\n  \"otherwise\": \"EVERYONE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4411,
+    "output_tokens": 1348
+   }
+  },
+  "alert_severity__template__0": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You triage monitoring alerts. The user message is JSON with cpu_pct, error_rate_pct, p99_latency_ms and service_tier (critical, standard or batch). Reply PAGE if the error rate is {page_err}% or more, or for a critical service if the error rate is {crit_err}% or more or p99 latency is over {crit_lat} ms. Otherwise batch services only get LOG. Otherwise reply TICKET if the error rate is {ticket_err}% or more, CPU is over {ticket_cpu}%, or p99 latency is over {ticket_lat} ms. Otherwise reply LOG. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"ticket_cpu\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"cpu_pct\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"error_rate_pct\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"p99_latency_ms\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"service_tier\", \"type\": \"enum\", \"values\": [\"critical\", \"standard\", \"batch\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"ticket_cpu\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"page_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"crit_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"crit_lat\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"batch\"]}], \"then\": \"LOG\"},\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"ticket_err\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"cpu_pct\", \"op\": \">\", \"argument\": \"ticket_cpu\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"ticket_lat\"}], \"then\": \"TICKET\"}\n  ],\n  \"otherwise\": \"LOG\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5312,
+    "output_tokens": 1621
+   }
+  },
+  "alert_severity__template__1": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You triage monitoring alerts. The user message is JSON with cpu_pct, error_rate_pct, p99_latency_ms and service_tier (critical, standard or batch). Reply PAGE if the error rate is {page_err}% or more, or for a critical service if the error rate is {crit_err}% or more or p99 latency is over {crit_lat} ms. Otherwise batch services only get LOG. Otherwise reply TICKET if the error rate is {ticket_err}% or more, CPU is over {cpu_max}%, or p99 latency is over {ticket_lat} ms. Otherwise reply LOG. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"cpu_max\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"cpu_pct\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"error_rate_pct\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"p99_latency_ms\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"service_tier\", \"type\": \"enum\", \"values\": [\"critical\", \"standard\", \"batch\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"ticket_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"cpu_max\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"ticket_lat\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"page_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"crit_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"crit_lat\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"batch\"]}], \"then\": \"LOG\"},\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"ticket_err\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"cpu_pct\", \"op\": \">\", \"argument\": \"cpu_max\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"ticket_lat\"}], \"then\": \"TICKET\"}\n  ],\n  \"otherwise\": \"LOG\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5312,
+    "output_tokens": 1669
+   }
+  },
+  "alert_severity__template__2": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You triage monitoring alerts. The user message is JSON with cpu_pct, error_rate_pct, p99_latency_ms and service_tier (critical, standard or batch). Reply PAGE if the error rate is {page_err}% or more, or for a critical service if the error rate is {crit_err}% or more or p99 latency is over {crit_lat} ms. Otherwise batch services only get LOG. Otherwise reply TICKET if the error rate is {tick_err}% or more, CPU is over {cpu_thr}%, or p99 latency is over {tick_lat} ms. Otherwise reply LOG. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"tick_err\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"cpu_thr\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"tick_lat\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"cpu_pct\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"error_rate_pct\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"p99_latency_ms\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"service_tier\", \"type\": \"enum\", \"values\": [\"critical\", \"standard\", \"batch\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"page_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"crit_lat\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"tick_err\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"cpu_thr\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"tick_lat\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"page_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"crit_err\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"critical\"]}, {\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"crit_lat\"}], \"then\": \"PAGE\"},\n   {\"if\": [{\"field\": \"service_tier\", \"in\": [\"batch\"]}], \"then\": \"LOG\"},\n   {\"if\": [{\"field\": \"error_rate_pct\", \"op\": \">=\", \"argument\": \"tick_err\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"cpu_pct\", \"op\": \">\", \"argument\": \"cpu_thr\"}], \"then\": \"TICKET\"},\n   {\"if\": [{\"field\": \"p99_latency_ms\", \"op\": \">\", \"argument\": \"tick_lat\"}], \"then\": \"TICKET\"}\n  ],\n  \"otherwise\": \"LOG\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5312,
+    "output_tokens": 1539
+   }
+  },
+  "assignment_grade__template__0": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign letter grades to coursework. The user message is JSON with score_pct, days_late, plagiarism_flag (yes or no) and extension_granted (yes or no). A plagiarism flag is always REFER. Otherwise work more than {max_late_days} days late without an extension gets F. Otherwise the grade follows the score: A from {a_cut}, B from {b_cut}, C from {c_cut}, D from {d_cut}, and F below {d_cut}. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"a_cut\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"b_cut\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"c_cut\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"d_cut\", \"type\": \"number\", \"step\": 0.5}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"score_pct\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"plagiarism_flag\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"extension_granted\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"a_cut\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"b_cut\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"c_cut\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"d_cut\", \"type\": \"number\", \"step\": 0.5}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"plagiarism_flag\", \"in\": [\"yes\"]}], \"then\": \"REFER\"},\n   {\"if\": [{\"field\": \"days_late\", \"op\": \">\", \"argument\": \"max_late_days\"}, {\"field\": \"extension_granted\", \"in\": [\"no\"]}], \"then\": \"F\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"a_cut\"}], \"then\": \"A\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"b_cut\"}], \"then\": \"B\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"c_cut\"}], \"then\": \"C\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"d_cut\"}], \"then\": \"D\"}\n  ],\n  \"otherwise\": \"F\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4634,
+    "output_tokens": 1174
+   }
+  },
+  "assignment_grade__template__1": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign letter grades to coursework. The user message is JSON with score_pct, days_late, plagiarism_flag (yes or no) and extension_granted (yes or no). A plagiarism flag is always REFER. Otherwise work more than {late_days} days late without an extension gets F. Otherwise the grade follows the score: A from {a_min}, B from {b_min}, C from {c_min}, D from {d_min}, and F below {d_min}. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"late_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"a_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"b_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"c_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"d_min\", \"type\": \"number\", \"step\": 0.5}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"score_pct\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"plagiarism_flag\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"extension_granted\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"late_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"a_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"b_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"c_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"d_min\", \"type\": \"number\", \"step\": 0.5}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"plagiarism_flag\", \"in\": [\"yes\"]}], \"then\": \"REFER\"},\n   {\"if\": [{\"field\": \"days_late\", \"op\": \">\", \"argument\": \"late_days\"}, {\"field\": \"extension_granted\", \"in\": [\"no\"]}], \"then\": \"F\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"a_min\"}], \"then\": \"A\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"b_min\"}], \"then\": \"B\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"c_min\"}], \"then\": \"C\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"d_min\"}], \"then\": \"D\"}\n  ],\n  \"otherwise\": \"F\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4634,
+    "output_tokens": 1211
+   }
+  },
+  "assignment_grade__template__2": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You assign letter grades to coursework. The user message is JSON with score_pct, days_late, plagiarism_flag (yes or no) and extension_granted (yes or no). A plagiarism flag is always REFER. Otherwise work more than {max_late_days} days late without an extension gets F. Otherwise the grade follows the score: A from {a_min}, B from {b_min}, C from {c_min}, D from {d_min}, and F below {d_min}. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"a_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"b_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"c_min\", \"type\": \"number\", \"step\": 0.5},\n  {\"name\": \"d_min\", \"type\": \"number\", \"step\": 0.5}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"score_pct\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"plagiarism_flag\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"extension_granted\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"max_late_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"a_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"b_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"c_min\", \"type\": \"number\", \"step\": 0.5},\n   {\"name\": \"d_min\", \"type\": \"number\", \"step\": 0.5}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"plagiarism_flag\", \"in\": [\"yes\"]}], \"then\": \"REFER\"},\n   {\"if\": [{\"field\": \"extension_granted\", \"in\": [\"no\"]}, {\"field\": \"days_late\", \"op\": \">\", \"argument\": \"max_late_days\"}], \"then\": \"F\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"a_min\"}], \"then\": \"A\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"b_min\"}], \"then\": \"B\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"c_min\"}], \"then\": \"C\"},\n   {\"if\": [{\"field\": \"score_pct\", \"op\": \">=\", \"argument\": \"d_min\"}], \"then\": \"D\"}\n  ],\n  \"otherwise\": \"F\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4634,
+    "output_tokens": 1306
+   }
+  },
+  "card_fraud__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You screen card payments for fraud. The user message is JSON with amount (USD), billing_country_match (yes or no), card_age_days and attempts_last_hour. Reply BLOCK if there were {attempt_limit} or more attempts in the last hour, or if the billing country does not match and the amount is over ${high_amount}. Otherwise reply CHALLENGE if the card is less than {new_card_days} days old and the amount is over ${low_amount}, or if the billing country does not match. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"attempt_limit\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"high_amount\", \"type\": \"number\", \"step\": 0.01},\n               {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"low_amount\", \"type\": \"number\", \"step\": 0.01}],\n \"table\": {\"fields\": [{\"name\": \"amount\", \"type\": \"number\", \"step\": 0.01},\n                      {\"name\": \"billing_country_match\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"card_age_days\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"attempts_last_hour\", \"type\": \"number\", \"step\": 1}],\n           \"arguments\": [{\"name\": \"attempt_limit\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"high_amount\", \"type\": \"number\", \"step\": 0.01},\n                         {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"low_amount\", \"type\": \"number\", \"step\": 0.01}],\n           \"rules\": [{\"if\": [{\"field\": \"attempts_last_hour\", \"op\": \">=\", \"argument\": \"attempt_limit\"}], \"then\": \"BLOCK\"},\n                     {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"high_amount\"}], \"then\": \"BLOCK\"},\n                     {\"if\": [{\"field\": \"card_age_days\", \"op\": \"<\", \"argument\": \"new_card_days\"}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"low_amount\"}], \"then\": \"CHALLENGE\"},\n                     {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}], \"then\": \"CHALLENGE\"}],\n           \"otherwise\": \"ALLOW\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4936,
+    "output_tokens": 1084
+   }
+  },
+  "card_fraud__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You screen card payments for fraud. The user message is JSON with amount (USD), billing_country_match (yes or no), card_age_days and attempts_last_hour. Reply BLOCK if there were {max_attempts} or more attempts in the last hour, or if the billing country does not match and the amount is over ${block_amount}. Otherwise reply CHALLENGE if the card is less than {new_card_days} days old and the amount is over ${challenge_amount}, or if the billing country does not match. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"max_attempts\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"block_amount\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"challenge_amount\", \"type\": \"number\", \"step\": 0.01}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"amount\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"billing_country_match\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"card_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"attempts_last_hour\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"max_attempts\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"block_amount\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"challenge_amount\", \"type\": \"number\", \"step\": 0.01}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"attempts_last_hour\", \"op\": \">=\", \"argument\": \"max_attempts\"}], \"then\": \"BLOCK\"},\n   {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"block_amount\"}], \"then\": \"BLOCK\"},\n   {\"if\": [{\"field\": \"card_age_days\", \"op\": \"<\", \"argument\": \"new_card_days\"}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"challenge_amount\"}], \"then\": \"CHALLENGE\"},\n   {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}], \"then\": \"CHALLENGE\"}\n  ],\n  \"otherwise\": \"ALLOW\"\n }}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4936,
+    "output_tokens": 1149
+   }
+  },
+  "card_fraud__template__2": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s {team_name} team. You screen card payments for fraud. The user message is JSON with amount (USD), billing_country_match (yes or no), card_age_days and attempts_last_hour. Reply BLOCK if there were {max_attempts} or more attempts in the last hour, or if the billing country does not match and the amount is over ${block_amount_threshold}. Otherwise reply CHALLENGE if the card is less than {new_card_days} days old and the amount is over ${challenge_amount_threshold}, or if the billing country does not match. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company_name\", \"type\": \"text\"},\n  {\"name\": \"team_name\", \"type\": \"text\"},\n  {\"name\": \"max_attempts\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"block_amount_threshold\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"challenge_amount_threshold\", \"type\": \"number\", \"step\": 0.01}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"amount\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"billing_country_match\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"card_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"attempts_last_hour\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"max_attempts\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"block_amount_threshold\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"new_card_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"challenge_amount_threshold\", \"type\": \"number\", \"step\": 0.01}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"attempts_last_hour\", \"op\": \">=\", \"argument\": \"max_attempts\"}], \"then\": \"BLOCK\"},\n   {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"block_amount_threshold\"}], \"then\": \"BLOCK\"},\n   {\"if\": [{\"field\": \"card_age_days\", \"op\": \"<\", \"argument\": \"new_card_days\"}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"challenge_amount_threshold\"}], \"then\": \"CHALLENGE\"},\n   {\"if\": [{\"field\": \"billing_country_match\", \"in\": [\"no\"]}], \"then\": \"CHALLENGE\"}\n  ],\n  \"otherwise\": \"ALLOW\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4936,
+    "output_tokens": 1171
+   }
+  },
+  "checkout_discount__template__0": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s operations team. You apply discounts at checkout. The user message is JSON with cart_total (USD), loyalty_years, coupon (none, SAVE10 or VIP) and first_order (yes or no). A VIP coupon from a customer of {vip_years} or more years gets DISCOUNT_25. Otherwise a cart of ${big_cart} or more gets DISCOUNT_15. Otherwise a SAVE10 coupon, or a first order of ${first_min} or more, gets DISCOUNT_10. Otherwise customers of {loyal_years} or more years get DISCOUNT_5, and everyone else NONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"cart_total\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"loyalty_years\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"coupon\", \"type\": \"enum\", \"values\": [\"none\", \"SAVE10\", \"VIP\"]},\n   {\"name\": \"first_order\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"coupon\", \"in\": [\"VIP\"]}, {\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"vip_years\"}], \"then\": \"DISCOUNT_25\"},\n   {\"if\": [{\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"big_cart\"}], \"then\": \"DISCOUNT_15\"},\n   {\"if\": [{\"field\": \"coupon\", \"in\": [\"SAVE10\"]}], \"then\": \"DISCOUNT_10\"},\n   {\"if\": [{\"field\": \"first_order\", \"in\": [\"yes\"]}, {\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"first_min\"}], \"then\": \"DISCOUNT_10\"},\n   {\"if\": [{\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"loyal_years\"}], \"then\": \"DISCOUNT_5\"}\n  ],\n  \"otherwise\": \"NONE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5033,
+    "output_tokens": 1429
+   }
+  },
+  "checkout_discount__template__1": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You apply discounts at checkout. The user message is JSON with cart_total (USD), loyalty_years, coupon (none, SAVE10 or VIP) and first_order (yes or no). A VIP coupon from a customer of {vip_years} or more years gets DISCOUNT_25. Otherwise a cart of ${big_cart} or more gets DISCOUNT_15. Otherwise a SAVE10 coupon, or a first order of ${first_min} or more, gets DISCOUNT_10. Otherwise customers of {loyal_years} or more years get DISCOUNT_5, and everyone else NONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n               {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n               {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"cart_total\", \"type\": \"number\", \"step\": 0.01},\n                      {\"name\": \"loyalty_years\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"coupon\", \"type\": \"enum\", \"values\": [\"none\", \"SAVE10\", \"VIP\"]},\n                      {\"name\": \"first_order\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}],\n           \"arguments\": [{\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n                         {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n                         {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"coupon\", \"in\": [\"VIP\"]}, {\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"vip_years\"}], \"then\": \"DISCOUNT_25\"},\n                     {\"if\": [{\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"big_cart\"}], \"then\": \"DISCOUNT_15\"},\n                     {\"if\": [{\"field\": \"coupon\", \"in\": [\"SAVE10\"]}], \"then\": \"DISCOUNT_10\"},\n                     {\"if\": [{\"field\": \"first_order\", \"in\": [\"yes\"]}, {\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"first_min\"}], \"then\": \"DISCOUNT_10\"},\n                     {\"if\": [{\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"loyal_years\"}], \"then\": \"DISCOUNT_5\"}],\n           \"otherwise\": \"NONE\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5033,
+    "output_tokens": 1407
+   }
+  },
+  "checkout_discount__template__2": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You apply discounts at checkout. The user message is JSON with cart_total (USD), loyalty_years, coupon (none, SAVE10 or VIP) and first_order (yes or no). A VIP coupon from a customer of {vip_years} or more years gets DISCOUNT_25. Otherwise a cart of ${big_cart} or more gets DISCOUNT_15. Otherwise a SAVE10 coupon, or a first order of ${first_min} or more, gets DISCOUNT_10. Otherwise customers of {loyal_years} or more years get DISCOUNT_5, and everyone else NONE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"cart_total\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"loyalty_years\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"coupon\", \"type\": \"enum\", \"values\": [\"none\", \"SAVE10\", \"VIP\"]},\n   {\"name\": \"first_order\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"vip_years\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"big_cart\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"first_min\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"loyal_years\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"coupon\", \"in\": [\"VIP\"]}, {\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"vip_years\"}], \"then\": \"DISCOUNT_25\"},\n   {\"if\": [{\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"big_cart\"}], \"then\": \"DISCOUNT_15\"},\n   {\"if\": [{\"field\": \"coupon\", \"in\": [\"SAVE10\"]}], \"then\": \"DISCOUNT_10\"},\n   {\"if\": [{\"field\": \"first_order\", \"in\": [\"yes\"]}, {\"field\": \"cart_total\", \"op\": \">=\", \"argument\": \"first_min\"}], \"then\": \"DISCOUNT_10\"},\n   {\"if\": [{\"field\": \"loyalty_years\", \"op\": \">=\", \"argument\": \"loyal_years\"}], \"then\": \"DISCOUNT_5\"}\n  ],\n  \"otherwise\": \"NONE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5033,
+    "output_tokens": 1411
+   }
+  },
+  "claim_routing__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route insurance claims. The user message is JSON with claim_amount (USD), policy_age_days, prior_claims and claim_type (auto, home, health or travel). Reply INVESTIGATE if the policy is less than {min_policy_age} days old, or if the customer has {min_prior} or more prior claims and claims more than ${investigate_amount}. Otherwise reply SENIOR_ADJUSTER for claims over ${senior_amount}. Otherwise reply AUTO_APPROVE for travel claims of ${travel_approve_max} or less and for any claim of ${approve_max} or less. Otherwise reply STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"travel_approve_max\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"approve_max\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"claim_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"policy_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_claims\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"claim_type\", \"type\": \"enum\", \"values\": [\"auto\", \"home\", \"health\", \"travel\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"travel_approve_max\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"approve_max\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"policy_age_days\", \"op\": \"<\", \"argument\": \"min_policy_age\"}], \"then\": \"INVESTIGATE\"},\n   {\"if\": [{\"field\": \"prior_claims\", \"op\": \">=\", \"argument\": \"min_prior\"}, {\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"investigate_amount\"}], \"then\": \"INVESTIGATE\"},\n   {\"if\": [{\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"senior_amount\"}], \"then\": \"SENIOR_ADJUSTER\"},\n   {\"if\": [{\"field\": \"claim_type\", \"in\": [\"travel\"]}, {\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"travel_approve_max\"}], \"then\": \"AUTO_APPROVE\"},\n   {\"if\": [{\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"approve_max\"}], \"then\": \"AUTO_APPROVE\"}\n  ],\n  \"otherwise\": \"STANDARD\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5082,
+    "output_tokens": 1605
+   }
+  },
+  "claim_routing__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route insurance claims. The user message is JSON with claim_amount (USD), policy_age_days, prior_claims and claim_type (auto, home, health or travel). Reply INVESTIGATE if the policy is less than {min_policy_age} days old, or if the customer has {min_prior} or more prior claims and claims more than ${investigate_amount}. Otherwise reply SENIOR_ADJUSTER for claims over ${senior_amount}. Otherwise reply AUTO_APPROVE for travel claims of ${travel_approve_amount} or less and for any claim of ${approve_amount} or less. Otherwise reply STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"travel_approve_amount\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"approve_amount\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"claim_amount\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"policy_age_days\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"prior_claims\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"claim_type\", \"type\": \"enum\", \"values\": [\"auto\", \"home\", \"health\", \"travel\"]}],\n           \"arguments\": [{\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"min_prior\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"travel_approve_amount\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"approve_amount\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"policy_age_days\", \"op\": \"<\", \"argument\": \"min_policy_age\"}], \"then\": \"INVESTIGATE\"},\n                     {\"if\": [{\"field\": \"prior_claims\", \"op\": \">=\", \"argument\": \"min_prior\"}, {\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"investigate_amount\"}], \"then\": \"INVESTIGATE\"},\n                     {\"if\": [{\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"senior_amount\"}], \"then\": \"SENIOR_ADJUSTER\"},\n                     {\"if\": [{\"field\": \"claim_type\", \"in\": [\"travel\"]}, {\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"travel_approve_amount\"}], \"then\": \"AUTO_APPROVE\"},\n                     {\"if\": [{\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"approve_amount\"}], \"then\": \"AUTO_APPROVE\"}],\n           \"otherwise\": \"STANDARD\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5082,
+    "output_tokens": 1573
+   }
+  },
+  "claim_routing__template__2": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route insurance claims. The user message is JSON with claim_amount (USD), policy_age_days, prior_claims and claim_type (auto, home, health or travel). Reply INVESTIGATE if the policy is less than {min_policy_age} days old, or if the customer has {prior_claims_min} or more prior claims and claims more than ${investigate_amount}. Otherwise reply SENIOR_ADJUSTER for claims over ${senior_amount}. Otherwise reply AUTO_APPROVE for travel claims of ${travel_auto_amount} or less and for any claim of ${auto_amount} or less. Otherwise reply STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"prior_claims_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"travel_auto_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"auto_amount\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"claim_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"policy_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_claims\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"claim_type\", \"type\": \"enum\", \"values\": [\"auto\", \"home\", \"health\", \"travel\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"min_policy_age\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_claims_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"investigate_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"senior_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"travel_auto_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"auto_amount\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"policy_age_days\", \"op\": \"<\", \"argument\": \"min_policy_age\"}], \"then\": \"INVESTIGATE\"},\n   {\"if\": [{\"field\": \"prior_claims\", \"op\": \">=\", \"argument\": \"prior_claims_min\"}, {\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"investigate_amount\"}], \"then\": \"INVESTIGATE\"},\n   {\"if\": [{\"field\": \"claim_amount\", \"op\": \">\", \"argument\": \"senior_amount\"}], \"then\": \"SENIOR_ADJUSTER\"},\n   {\"if\": [{\"field\": \"claim_type\", \"in\": [\"travel\"]}, {\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"travel_auto_amount\"}], \"then\": \"AUTO_APPROVE\"},\n   {\"if\": [{\"field\": \"claim_amount\", \"op\": \"<=\", \"argument\": \"auto_amount\"}], \"then\": \"AUTO_APPROVE\"}\n  ],\n  \"otherwise\": \"STANDARD\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5082,
+    "output_tokens": 1586
+   }
+  },
+  "hotel_upgrade__template__0": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide free room upgrades at check-in. The user message is JSON with loyalty_level (none, silver, gold or platinum), nights, occupancy_pct (hotel occupancy tonight) and rate_type (standard, discounted or corporate). When occupancy is {full_occupancy_pct}% or more, nobody is upgraded: reply NO_UPGRADE. Otherwise platinum members get SUITE, and gold members staying {gold_min_nights} or more nights get ROOM_UPGRADE. Otherwise discounted rates get NO_UPGRADE. Otherwise silver members get ROOM_UPGRADE when occupancy is under {silver_max_occupancy_pct}%. Everyone else gets NO_UPGRADE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"full_occupancy_pct\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"gold_min_nights\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"silver_max_occupancy_pct\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"loyalty_level\", \"type\": \"enum\", \"values\": [\"none\", \"silver\", \"gold\", \"platinum\"]},\n   {\"name\": \"nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"occupancy_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"rate_type\", \"type\": \"enum\", \"values\": [\"standard\", \"discounted\", \"corporate\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"full_occupancy_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"gold_min_nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"silver_max_occupancy_pct\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"occupancy_pct\", \"op\": \">=\", \"argument\": \"full_occupancy_pct\"}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"platinum\"]}], \"then\": \"SUITE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"gold\"]}, {\"field\": \"nights\", \"op\": \">=\", \"argument\": \"gold_min_nights\"}], \"then\": \"ROOM_UPGRADE\"},\n   {\"if\": [{\"field\": \"rate_type\", \"in\": [\"discounted\"]}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"silver\"]}, {\"field\": \"occupancy_pct\", \"op\": \"<\", \"argument\": \"silver_max_occupancy_pct\"}], \"then\": \"ROOM_UPGRADE\"}\n  ],\n  \"otherwise\": \"NO_UPGRADE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1329
+   }
+  },
+  "hotel_upgrade__template__1": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide free room upgrades at check-in. The user message is JSON with loyalty_level (none, silver, gold or platinum), nights, occupancy_pct (hotel occupancy tonight) and rate_type (standard, discounted or corporate). When occupancy is {full_pct}% or more, nobody is upgraded: reply NO_UPGRADE. Otherwise platinum members get SUITE, and gold members staying {min_nights} or more nights get ROOM_UPGRADE. Otherwise discounted rates get NO_UPGRADE. Otherwise silver members get ROOM_UPGRADE when occupancy is under {silver_max_pct}%. Everyone else gets NO_UPGRADE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"full_pct\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_nights\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"silver_max_pct\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"loyalty_level\", \"type\": \"enum\", \"values\": [\"none\", \"silver\", \"gold\", \"platinum\"]},\n   {\"name\": \"nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"occupancy_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"rate_type\", \"type\": \"enum\", \"values\": [\"standard\", \"discounted\", \"corporate\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"full_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"silver_max_pct\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"occupancy_pct\", \"op\": \">=\", \"argument\": \"full_pct\"}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"platinum\"]}], \"then\": \"SUITE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"gold\"]}, {\"field\": \"nights\", \"op\": \">=\", \"argument\": \"min_nights\"}], \"then\": \"ROOM_UPGRADE\"},\n   {\"if\": [{\"field\": \"rate_type\", \"in\": [\"discounted\"]}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"silver\"]}, {\"field\": \"occupancy_pct\", \"op\": \"<\", \"argument\": \"silver_max_pct\"}], \"then\": \"ROOM_UPGRADE\"}\n  ],\n  \"otherwise\": \"NO_UPGRADE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1318
+   }
+  },
+  "hotel_upgrade__template__2": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide free room upgrades at check-in. The user message is JSON with loyalty_level (none, silver, gold or platinum), nights, occupancy_pct (hotel occupancy tonight) and rate_type (standard, discounted or corporate). When occupancy is {full_pct}% or more, nobody is upgraded: reply NO_UPGRADE. Otherwise platinum members get SUITE, and gold members staying {min_nights} or more nights get ROOM_UPGRADE. Otherwise discounted rates get NO_UPGRADE. Otherwise silver members get ROOM_UPGRADE when occupancy is under {silver_pct}%. Everyone else gets NO_UPGRADE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"full_pct\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_nights\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"silver_pct\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"loyalty_level\", \"type\": \"enum\", \"values\": [\"none\", \"silver\", \"gold\", \"platinum\"]},\n   {\"name\": \"nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"occupancy_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"rate_type\", \"type\": \"enum\", \"values\": [\"standard\", \"discounted\", \"corporate\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"full_pct\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_nights\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"silver_pct\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"occupancy_pct\", \"op\": \">=\", \"argument\": \"full_pct\"}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"platinum\"]}], \"then\": \"SUITE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"gold\"]}, {\"field\": \"nights\", \"op\": \">=\", \"argument\": \"min_nights\"}], \"then\": \"ROOM_UPGRADE\"},\n   {\"if\": [{\"field\": \"rate_type\", \"in\": [\"discounted\"]}], \"then\": \"NO_UPGRADE\"},\n   {\"if\": [{\"field\": \"loyalty_level\", \"in\": [\"silver\"]}, {\"field\": \"occupancy_pct\", \"op\": \"<\", \"argument\": \"silver_pct\"}], \"then\": \"ROOM_UPGRADE\"}\n  ],\n  \"otherwise\": \"NO_UPGRADE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1293
+   }
+  },
+  "late_payment_fee__template__0": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s {team_name} team. You decide late fees for a utility company. The user message is JSON with days_late, balance (USD), autopay (yes or no) and first_time_late (yes or no). Payments up to {grace_days} days late are in the grace period: NO_FEE. Otherwise a customer's first late payment up to {waive_days} days late gets WAIVE. Otherwise balances under ${min_balance} get NO_FEE. Otherwise more than {collections_days} days late goes to COLLECTIONS. Otherwise autopay customers get REDUCED_FEE and everyone else STANDARD_FEE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company_name\", \"type\": \"text\"},\n  {\"name\": \"team_name\", \"type\": \"text\"},\n  {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"autopay\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"first_time_late\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"grace_days\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"first_time_late\", \"in\": [\"yes\"]}, {\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"waive_days\"}], \"then\": \"WAIVE\"},\n   {\"if\": [{\"field\": \"balance\", \"op\": \"<\", \"argument\": \"min_balance\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"days_late\", \"op\": \">\", \"argument\": \"collections_days\"}], \"then\": \"COLLECTIONS\"},\n   {\"if\": [{\"field\": \"autopay\", \"in\": [\"yes\"]}], \"then\": \"REDUCED_FEE\"}\n  ],\n  \"otherwise\": \"STANDARD_FEE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4704,
+    "output_tokens": 1253
+   }
+  },
+  "late_payment_fee__template__1": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s {team_name} team. You decide late fees for a utility company. The user message is JSON with days_late, balance (USD), autopay (yes or no) and first_time_late (yes or no). Payments up to {grace_days} days late are in the grace period: NO_FEE. Otherwise a customer's first late payment up to {waive_days} days late gets WAIVE. Otherwise balances under ${min_balance} get NO_FEE. Otherwise more than {collections_days} days late goes to COLLECTIONS. Otherwise autopay customers get REDUCED_FEE and everyone else STANDARD_FEE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company_name\", \"type\": \"text\"},\n  {\"name\": \"team_name\", \"type\": \"text\"},\n  {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"autopay\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"first_time_late\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"grace_days\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"first_time_late\", \"in\": [\"yes\"]}, {\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"waive_days\"}], \"then\": \"WAIVE\"},\n   {\"if\": [{\"field\": \"balance\", \"op\": \"<\", \"argument\": \"min_balance\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"days_late\", \"op\": \">\", \"argument\": \"collections_days\"}], \"then\": \"COLLECTIONS\"},\n   {\"if\": [{\"field\": \"autopay\", \"in\": [\"yes\"]}], \"then\": \"REDUCED_FEE\"}\n  ],\n  \"otherwise\": \"STANDARD_FEE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4704,
+    "output_tokens": 1189
+   }
+  },
+  "late_payment_fee__template__2": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide late fees for a utility company. The user message is JSON with days_late, balance (USD), autopay (yes or no) and first_time_late (yes or no). Payments up to {grace_days} days late are in the grace period: NO_FEE. Otherwise a customer's first late payment up to {waive_days} days late gets WAIVE. Otherwise balances under ${min_balance} get NO_FEE. Otherwise more than {collections_days} days late goes to COLLECTIONS. Otherwise autopay customers get REDUCED_FEE and everyone else STANDARD_FEE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n  {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"days_late\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"autopay\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"first_time_late\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"grace_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"waive_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"min_balance\", \"type\": \"number\", \"step\": 0.01},\n   {\"name\": \"collections_days\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"grace_days\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"first_time_late\", \"in\": [\"yes\"]}, {\"field\": \"days_late\", \"op\": \"<=\", \"argument\": \"waive_days\"}], \"then\": \"WAIVE\"},\n   {\"if\": [{\"field\": \"balance\", \"op\": \"<\", \"argument\": \"min_balance\"}], \"then\": \"NO_FEE\"},\n   {\"if\": [{\"field\": \"days_late\", \"op\": \">\", \"argument\": \"collections_days\"}], \"then\": \"COLLECTIONS\"},\n   {\"if\": [{\"field\": \"autopay\", \"in\": [\"yes\"]}], \"then\": \"REDUCED_FEE\"}\n  ],\n  \"otherwise\": \"STANDARD_FEE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4704,
+    "output_tokens": 1201
+   }
+  },
+  "loan_precheck__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You pre-screen personal loan applications for a lender. The user message is a JSON application with amount (USD), credit_score, employment and existing_loans. Reply DECLINE if the credit score is below {min_score}, or if the applicant is unemployed and asks for more than ${unemployed_max}. Otherwise reply REVIEW if the amount is over ${large_amount} and the credit score is under {review_score}, or if the applicant already has {max_loans} or more loans. Otherwise reply APPROVE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"unemployed_max\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"large_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"credit_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"employment\", \"type\": \"enum\", \"values\": [\"employed\", \"self_employed\", \"retired\", \"unemployed\"]},\n   {\"name\": \"existing_loans\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"unemployed_max\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"large_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"min_score\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"employment\", \"in\": [\"unemployed\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"unemployed_max\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"amount\", \"op\": \">\", \"argument\": \"large_amount\"}, {\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"review_score\"}], \"then\": \"REVIEW\"},\n   {\"if\": [{\"field\": \"existing_loans\", \"op\": \">=\", \"argument\": \"max_loans\"}], \"then\": \"REVIEW\"}\n  ],\n  \"otherwise\": \"APPROVE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4355,
+    "output_tokens": 1288
+   }
+  },
+  "loan_precheck__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You pre-screen personal loan applications for a lender. The user message is a JSON application with amount (USD), credit_score, employment and existing_loans. Reply DECLINE if the credit score is below {min_score}, or if the applicant is unemployed and asks for more than ${unemployed_max_amount}. Otherwise reply REVIEW if the amount is over ${review_amount} and the credit score is under {review_score}, or if the applicant already has {review_loan_count} or more loans. Otherwise reply APPROVE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"unemployed_max_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_loan_count\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"credit_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"employment\", \"type\": \"enum\", \"values\": [\"employed\", \"self_employed\", \"retired\", \"unemployed\"]},\n   {\"name\": \"existing_loans\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"unemployed_max_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_loan_count\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"min_score\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"employment\", \"in\": [\"unemployed\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"unemployed_max_amount\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"amount\", \"op\": \">\", \"argument\": \"review_amount\"}, {\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"review_score\"}], \"then\": \"REVIEW\"},\n   {\"if\": [{\"field\": \"existing_loans\", \"op\": \">=\", \"argument\": \"review_loan_count\"}], \"then\": \"REVIEW\"}\n  ],\n  \"otherwise\": \"APPROVE\"\n }}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4355,
+    "output_tokens": 1465
+   }
+  },
+  "loan_precheck__template__2": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "```json\n{\"template\": \"You work for {company}'s {team} team. You pre-screen personal loan applications for a lender. The user message is a JSON application with amount (USD), credit_score, employment and existing_loans. Reply DECLINE if the credit score is below {min_score}, or if the applicant is unemployed and asks for more than ${unemployed_max_amount}. Otherwise reply REVIEW if the amount is over ${review_amount} and the credit score is under {review_score}, or if the applicant already has {max_loans} or more loans. Otherwise reply APPROVE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"unemployed_max_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_amount\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"credit_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"employment\", \"type\": \"enum\", \"values\": [\"employed\", \"self_employed\", \"retired\", \"unemployed\"]},\n   {\"name\": \"existing_loans\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"min_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"unemployed_max_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_amount\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_score\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"max_loans\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"min_score\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"employment\", \"in\": [\"unemployed\"]}, {\"field\": \"amount\", \"op\": \">\", \"argument\": \"unemployed_max_amount\"}], \"then\": \"DECLINE\"},\n   {\"if\": [{\"field\": \"amount\", \"op\": \">\", \"argument\": \"review_amount\"}, {\"field\": \"credit_score\", \"op\": \"<\", \"argument\": \"review_score\"}], \"then\": \"REVIEW\"},\n   {\"if\": [{\"field\": \"existing_loans\", \"op\": \">=\", \"argument\": \"max_loans\"}], \"then\": \"REVIEW\"}\n  ],\n  \"otherwise\": \"APPROVE\"\n }\n}\n```",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4355,
+    "output_tokens": 1320
+   }
+  },
+  "login_risk__template__0": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You score sign-in attempts for an identity provider. The user message is JSON with failed_logins_1h, new_device (yes or no), travel_speed_kmh (implied speed since the last sign-in) and mfa_enabled (yes or no). Reply LOCK after {lock_failed_threshold} or more failed logins in the hour or for travel faster than {max_speed_kmh} km/h. Otherwise reply STEP_UP for a new device without MFA or after {stepup_failed_threshold} or more failed logins. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"lock_failed_threshold\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"max_speed_kmh\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"stepup_failed_threshold\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"failed_logins_1h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_device\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"travel_speed_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mfa_enabled\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"lock_failed_threshold\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"max_speed_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"stepup_failed_threshold\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"lock_failed_threshold\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"travel_speed_kmh\", \"op\": \">\", \"argument\": \"max_speed_kmh\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"new_device\", \"in\": [\"yes\"]}, {\"field\": \"mfa_enabled\", \"in\": [\"no\"]}], \"then\": \"STEP_UP\"},\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"stepup_failed_threshold\"}], \"then\": \"STEP_UP\"}\n  ],\n  \"otherwise\": \"ALLOW\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5223,
+    "output_tokens": 1072
+   }
+  },
+  "login_risk__template__1": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You score sign-in attempts for an identity provider. The user message is JSON with failed_logins_1h, new_device (yes or no), travel_speed_kmh (implied speed since the last sign-in) and mfa_enabled (yes or no). Reply LOCK after {lock_failed_min} or more failed logins in the hour or for travel faster than {lock_speed_kmh} km/h. Otherwise reply STEP_UP for a new device without MFA or after {stepup_failed_min} or more failed logins. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"lock_failed_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"lock_speed_kmh\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"stepup_failed_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"failed_logins_1h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_device\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"travel_speed_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mfa_enabled\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"lock_failed_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"lock_speed_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"stepup_failed_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"lock_failed_min\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"travel_speed_kmh\", \"op\": \">\", \"argument\": \"lock_speed_kmh\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"new_device\", \"in\": [\"yes\"]}, {\"field\": \"mfa_enabled\", \"in\": [\"no\"]}], \"then\": \"STEP_UP\"},\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"stepup_failed_min\"}], \"then\": \"STEP_UP\"}\n  ],\n  \"otherwise\": \"ALLOW\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5223,
+    "output_tokens": 1126
+   }
+  },
+  "login_risk__template__2": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s {team_name} team. You score sign-in attempts for an identity provider. The user message is JSON with failed_logins_1h, new_device (yes or no), travel_speed_kmh (implied speed since the last sign-in) and mfa_enabled (yes or no). Reply LOCK after {lock_failed_min} or more failed logins in the hour or for travel faster than {max_travel_kmh} km/h. Otherwise reply STEP_UP for a new device without MFA or after {step_up_failed_min} or more failed logins. Otherwise reply ALLOW. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company_name\", \"type\": \"text\"},\n  {\"name\": \"team_name\", \"type\": \"text\"},\n  {\"name\": \"lock_failed_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"max_travel_kmh\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"step_up_failed_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"failed_logins_1h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_device\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n   {\"name\": \"travel_speed_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"mfa_enabled\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"lock_failed_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"max_travel_kmh\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"step_up_failed_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"lock_failed_min\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"travel_speed_kmh\", \"op\": \">\", \"argument\": \"max_travel_kmh\"}], \"then\": \"LOCK\"},\n   {\"if\": [{\"field\": \"new_device\", \"in\": [\"yes\"]}, {\"field\": \"mfa_enabled\", \"in\": [\"no\"]}], \"then\": \"STEP_UP\"},\n   {\"if\": [{\"field\": \"failed_logins_1h\", \"op\": \">=\", \"argument\": \"step_up_failed_min\"}], \"then\": \"STEP_UP\"}\n  ],\n  \"otherwise\": \"ALLOW\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5223,
+    "output_tokens": 1087
+   }
+  },
+  "moderation_queue__template__0": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route user reports for a social platform. The user message is JSON with reports_24h, account_age_days, prior_strikes and content_type (text, image, video or live). Reply SUSPEND for an account with {strike_min} or more prior strikes. Otherwise reply TAKE_DOWN for live content with {takedown_reports} or more reports. Otherwise reply HUMAN_REVIEW for {review_reports} or more reports, or for an account less than {new_age_days} days old with {new_reports} or more reports. Otherwise reply NO_ACTION. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_age_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_reports\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"reports_24h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"account_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_strikes\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"content_type\", \"type\": \"enum\", \"values\": [\"text\", \"image\", \"video\", \"live\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_reports\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"prior_strikes\", \"op\": \">=\", \"argument\": \"strike_min\"}], \"then\": \"SUSPEND\"},\n   {\"if\": [{\"field\": \"content_type\", \"in\": [\"live\"]}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"takedown_reports\"}], \"then\": \"TAKE_DOWN\"},\n   {\"if\": [{\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"review_reports\"}], \"then\": \"HUMAN_REVIEW\"},\n   {\"if\": [{\"field\": \"account_age_days\", \"op\": \"<\", \"argument\": \"new_age_days\"}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"new_reports\"}], \"then\": \"HUMAN_REVIEW\"}\n  ],\n  \"otherwise\": \"NO_ACTION\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4888,
+    "output_tokens": 1359
+   }
+  },
+  "moderation_queue__template__1": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route user reports for a social platform. The user message is JSON with reports_24h, account_age_days, prior_strikes and content_type (text, image, video or live). Reply SUSPEND for an account with {strike_min} or more prior strikes. Otherwise reply TAKE_DOWN for live content with {live_reports_min} or more reports. Otherwise reply HUMAN_REVIEW for {review_reports_min} or more reports, or for an account less than {new_account_days} days old with {new_account_reports_min} or more reports. Otherwise reply NO_ACTION. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"live_reports_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_reports_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_account_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_account_reports_min\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"reports_24h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"account_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_strikes\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"content_type\", \"type\": \"enum\", \"values\": [\"text\", \"image\", \"video\", \"live\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"live_reports_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_reports_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_account_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_account_reports_min\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"prior_strikes\", \"op\": \">=\", \"argument\": \"strike_min\"}], \"then\": \"SUSPEND\"},\n   {\"if\": [{\"field\": \"content_type\", \"in\": [\"live\"]}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"live_reports_min\"}], \"then\": \"TAKE_DOWN\"},\n   {\"if\": [{\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"review_reports_min\"}], \"then\": \"HUMAN_REVIEW\"},\n   {\"if\": [{\"field\": \"account_age_days\", \"op\": \"<\", \"argument\": \"new_account_days\"}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"new_account_reports_min\"}], \"then\": \"HUMAN_REVIEW\"}\n  ],\n  \"otherwise\": \"NO_ACTION\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4888,
+    "output_tokens": 1378
+   }
+  },
+  "moderation_queue__template__2": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You route user reports for a social platform. The user message is JSON with reports_24h, account_age_days, prior_strikes and content_type (text, image, video or live). Reply SUSPEND for an account with {strike_min} or more prior strikes. Otherwise reply TAKE_DOWN for live content with {takedown_reports} or more reports. Otherwise reply HUMAN_REVIEW for {review_reports} or more reports, or for an account less than {new_account_days} days old with {new_account_reports} or more reports. Otherwise reply NO_ACTION. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_account_days\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"new_account_reports\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"reports_24h\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"account_age_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"prior_strikes\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"content_type\", \"type\": \"enum\", \"values\": [\"text\", \"image\", \"video\", \"live\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"strike_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"takedown_reports\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"review_reports\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_account_days\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"new_account_reports\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"prior_strikes\", \"op\": \">=\", \"argument\": \"strike_min\"}], \"then\": \"SUSPEND\"},\n   {\"if\": [{\"field\": \"content_type\", \"in\": [\"live\"]}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"takedown_reports\"}], \"then\": \"TAKE_DOWN\"},\n   {\"if\": [{\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"review_reports\"}], \"then\": \"HUMAN_REVIEW\"},\n   {\"if\": [{\"field\": \"account_age_days\", \"op\": \"<\", \"argument\": \"new_account_days\"}, {\"field\": \"reports_24h\", \"op\": \">=\", \"argument\": \"new_account_reports\"}], \"then\": \"HUMAN_REVIEW\"}\n  ],\n  \"otherwise\": \"NO_ACTION\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4888,
+    "output_tokens": 1452
+   }
+  },
+  "overtime_pay__template__0": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team}. You classify timesheet entries for payroll. The user message is JSON with hours_worked (in the week), day_type (weekday, weekend or holiday) and role (hourly, salaried or contractor). Only hourly staff get overtime: reply NOT_ELIGIBLE for anyone else. For hourly staff, reply DOUBLE_TIME for holiday work or more than {double_time_hours} hours, otherwise TIME_AND_HALF for more than {overtime_hours} hours or weekend work, otherwise REGULAR. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25},\n               {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}],\n \"table\": {\"fields\": [{\"name\": \"hours_worked\", \"type\": \"number\", \"step\": 0.25},\n                      {\"name\": \"day_type\", \"type\": \"enum\", \"values\": [\"weekday\", \"weekend\", \"holiday\"]},\n                      {\"name\": \"role\", \"type\": \"enum\", \"values\": [\"hourly\", \"salaried\", \"contractor\"]}],\n           \"arguments\": [{\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25},\n                         {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}],\n           \"rules\": [{\"if\": [{\"field\": \"role\", \"not_in\": [\"hourly\"]}], \"then\": \"NOT_ELIGIBLE\"},\n                     {\"if\": [{\"field\": \"day_type\", \"in\": [\"holiday\"]}], \"then\": \"DOUBLE_TIME\"},\n                     {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"double_time_hours\"}], \"then\": \"DOUBLE_TIME\"},\n                     {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"overtime_hours\"}], \"then\": \"TIME_AND_HALF\"},\n                     {\"if\": [{\"field\": \"day_type\", \"in\": [\"weekend\"]}], \"then\": \"TIME_AND_HALF\"}],\n           \"otherwise\": \"REGULAR\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4474,
+    "output_tokens": 1072
+   }
+  },
+  "overtime_pay__template__1": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You classify timesheet entries for payroll. The user message is JSON with hours_worked (in the week), day_type (weekday, weekend or holiday) and role (hourly, salaried or contractor). Only hourly staff get overtime: reply NOT_ELIGIBLE for anyone else. For hourly staff, reply DOUBLE_TIME for holiday work or more than {double_hours} hours, otherwise TIME_AND_HALF for more than {overtime_hours} hours or weekend work, otherwise REGULAR. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"double_hours\", \"type\": \"number\", \"step\": 0.25},\n  {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"hours_worked\", \"type\": \"number\", \"step\": 0.25},\n   {\"name\": \"day_type\", \"type\": \"enum\", \"values\": [\"weekday\", \"weekend\", \"holiday\"]},\n   {\"name\": \"role\", \"type\": \"enum\", \"values\": [\"hourly\", \"salaried\", \"contractor\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"double_hours\", \"type\": \"number\", \"step\": 0.25},\n   {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"role\", \"not_in\": [\"hourly\"]}], \"then\": \"NOT_ELIGIBLE\"},\n   {\"if\": [{\"field\": \"day_type\", \"in\": [\"holiday\"]}], \"then\": \"DOUBLE_TIME\"},\n   {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"double_hours\"}], \"then\": \"DOUBLE_TIME\"},\n   {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"overtime_hours\"}], \"then\": \"TIME_AND_HALF\"},\n   {\"if\": [{\"field\": \"day_type\", \"in\": [\"weekend\"]}], \"then\": \"TIME_AND_HALF\"}\n  ],\n  \"otherwise\": \"REGULAR\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4474,
+    "output_tokens": 1058
+   }
+  },
+  "overtime_pay__template__2": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You classify timesheet entries for payroll. The user message is JSON with hours_worked (in the week), day_type (weekday, weekend or holiday) and role (hourly, salaried or contractor). Only hourly staff get overtime: reply NOT_ELIGIBLE for anyone else. For hourly staff, reply DOUBLE_TIME for holiday work or more than {double_time_hours} hours, otherwise TIME_AND_HALF for more than {overtime_hours} hours or weekend work, otherwise REGULAR. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25},\n  {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"hours_worked\", \"type\": \"number\", \"step\": 0.25},\n   {\"name\": \"day_type\", \"type\": \"enum\", \"values\": [\"weekday\", \"weekend\", \"holiday\"]},\n   {\"name\": \"role\", \"type\": \"enum\", \"values\": [\"hourly\", \"salaried\", \"contractor\"]}\n  ],\n  \"arguments\": [\n   {\"name\": \"double_time_hours\", \"type\": \"number\", \"step\": 0.25},\n   {\"name\": \"overtime_hours\", \"type\": \"number\", \"step\": 0.25}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"role\", \"not_in\": [\"hourly\"]}], \"then\": \"NOT_ELIGIBLE\"},\n   {\"if\": [{\"field\": \"day_type\", \"in\": [\"holiday\"]}], \"then\": \"DOUBLE_TIME\"},\n   {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"double_time_hours\"}], \"then\": \"DOUBLE_TIME\"},\n   {\"if\": [{\"field\": \"hours_worked\", \"op\": \">\", \"argument\": \"overtime_hours\"}], \"then\": \"TIME_AND_HALF\"},\n   {\"if\": [{\"field\": \"day_type\", \"in\": [\"weekend\"]}], \"then\": \"TIME_AND_HALF\"}\n  ],\n  \"otherwise\": \"REGULAR\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4474,
+    "output_tokens": 1097
+   }
+  },
+  "refund_request__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide refunds for an online store. The user message is a JSON return request with days_since_delivery, item_condition (unopened, opened or damaged), order_total and customer_tier (standard or gold). A damaged item reported within {damaged_days} days of delivery always gets FULL_REFUND. Otherwise returns are accepted up to {standard_window} days after delivery, or up to {gold_window} days for gold customers; later than that, reply NO_REFUND. Within that window an unopened item gets FULL_REFUND and an opened one gets STORE_CREDIT. The order total does not matter. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_window\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"gold_window\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"days_since_delivery\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"item_condition\", \"type\": \"enum\", \"values\": [\"unopened\", \"opened\", \"damaged\"]},\n                      {\"name\": \"customer_tier\", \"type\": \"enum\", \"values\": [\"standard\", \"gold\"]}],\n           \"arguments\": [{\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_window\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"gold_window\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"item_condition\", \"in\": [\"damaged\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"damaged_days\"}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"standard\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"standard_window\"}, {\"field\": \"item_condition\", \"in\": [\"unopened\"]}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"standard\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"standard_window\"}, {\"field\": \"item_condition\", \"in\": [\"opened\"]}], \"then\": \"STORE_CREDIT\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"gold\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"gold_window\"}, {\"field\": \"item_condition\", \"in\": [\"unopened\"]}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"gold\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"gold_window\"}, {\"field\": \"item_condition\", \"in\": [\"opened\"]}], \"then\": \"STORE_CREDIT\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"standard\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"standard_window\"}], \"then\": null},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"gold\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"gold_window\"}], \"then\": null}],\n           \"otherwise\": \"NO_REFUND\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5198,
+    "output_tokens": 1620
+   }
+  },
+  "refund_request__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide refunds for an online store. The user message is a JSON return request with days_since_delivery, item_condition (unopened, opened or damaged), order_total and customer_tier (standard or gold). A damaged item reported within {damaged_days} days of delivery always gets FULL_REFUND. Otherwise returns are accepted up to {standard_days} days after delivery, or up to {gold_days} days for gold customers; later than that, reply NO_REFUND. Within that window an unopened item gets FULL_REFUND and an opened one gets STORE_CREDIT. The order total does not matter. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"gold_days\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"days_since_delivery\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"item_condition\", \"type\": \"enum\", \"values\": [\"unopened\", \"opened\", \"damaged\"]},\n                      {\"name\": \"customer_tier\", \"type\": \"enum\", \"values\": [\"standard\", \"gold\"]}],\n           \"arguments\": [{\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"gold_days\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"item_condition\", \"in\": [\"damaged\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"damaged_days\"}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"gold\"]}, {\"field\": \"days_since_delivery\", \"op\": \">\", \"argument\": \"gold_days\"}], \"then\": \"NO_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"standard\"]}, {\"field\": \"days_since_delivery\", \"op\": \">\", \"argument\": \"standard_days\"}], \"then\": \"NO_REFUND\"},\n                     {\"if\": [{\"field\": \"item_condition\", \"in\": [\"unopened\"]}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"item_condition\", \"in\": [\"opened\"]}], \"then\": \"STORE_CREDIT\"}],\n           \"otherwise\": null}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5198,
+    "output_tokens": 1334
+   }
+  },
+  "refund_request__template__2": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You decide refunds for an online store. The user message is a JSON return request with days_since_delivery, item_condition (unopened, opened or damaged), order_total and customer_tier (standard or gold). A damaged item reported within {damaged_days} days of delivery always gets FULL_REFUND. Otherwise returns are accepted up to {standard_days} days after delivery, or up to {gold_days} days for gold customers; later than that, reply NO_REFUND. Within that window an unopened item gets FULL_REFUND and an opened one gets STORE_CREDIT. The order total does not matter. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_days\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"gold_days\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"days_since_delivery\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"item_condition\", \"type\": \"enum\", \"values\": [\"unopened\", \"opened\", \"damaged\"]},\n                      {\"name\": \"customer_tier\", \"type\": \"enum\", \"values\": [\"standard\", \"gold\"]}],\n           \"arguments\": [{\"name\": \"damaged_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_days\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"gold_days\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"item_condition\", \"in\": [\"damaged\"]}, {\"field\": \"days_since_delivery\", \"op\": \"<=\", \"argument\": \"damaged_days\"}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"gold\"]}, {\"field\": \"days_since_delivery\", \"op\": \">\", \"argument\": \"gold_days\"}], \"then\": \"NO_REFUND\"},\n                     {\"if\": [{\"field\": \"customer_tier\", \"in\": [\"standard\"]}, {\"field\": \"days_since_delivery\", \"op\": \">\", \"argument\": \"standard_days\"}], \"then\": \"NO_REFUND\"},\n                     {\"if\": [{\"field\": \"item_condition\", \"in\": [\"unopened\"]}], \"then\": \"FULL_REFUND\"},\n                     {\"if\": [{\"field\": \"item_condition\", \"in\": [\"damaged\"]}], \"then\": null}],\n           \"otherwise\": \"STORE_CREDIT\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5198,
+    "output_tokens": 1347
+   }
+  },
+  "shipping_method__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You choose the shipping method for warehouse orders. The user message is JSON with weight_kg, destination (domestic, eu or international), fragile (yes or no) and delivery_days_requested. Parcels over {weight_limit} kg go FREIGHT. Otherwise a requested delivery within {express_days} days goes EXPRESS. Otherwise fragile parcels go COURIER. Otherwise international parcels go STANDARD_INTL and the rest STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1},\n               {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"weight_kg\", \"type\": \"number\", \"step\": 0.1},\n                      {\"name\": \"destination\", \"type\": \"enum\", \"values\": [\"domestic\", \"eu\", \"international\"]},\n                      {\"name\": \"fragile\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"delivery_days_requested\", \"type\": \"number\", \"step\": 1}],\n           \"arguments\": [{\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1},\n                         {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"weight_kg\", \"op\": \">\", \"argument\": \"weight_limit\"}], \"then\": \"FREIGHT\"},\n                     {\"if\": [{\"field\": \"delivery_days_requested\", \"op\": \"<=\", \"argument\": \"express_days\"}], \"then\": \"EXPRESS\"},\n                     {\"if\": [{\"field\": \"fragile\", \"in\": [\"yes\"]}], \"then\": \"COURIER\"},\n                     {\"if\": [{\"field\": \"destination\", \"in\": [\"international\"]}], \"then\": \"STANDARD_INTL\"}],\n           \"otherwise\": \"STANDARD\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4836,
+    "output_tokens": 934
+   }
+  },
+  "shipping_method__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You choose the shipping method for warehouse orders. The user message is JSON with weight_kg, destination (domestic, eu or international), fragile (yes or no) and delivery_days_requested. Parcels over {weight_limit} kg go FREIGHT. Otherwise a requested delivery within {express_days} days goes EXPRESS. Otherwise fragile parcels go COURIER. Otherwise international parcels go STANDARD_INTL and the rest STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1},\n               {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"weight_kg\", \"type\": \"number\", \"step\": 0.1},\n                      {\"name\": \"destination\", \"type\": \"enum\", \"values\": [\"domestic\", \"eu\", \"international\"]},\n                      {\"name\": \"fragile\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"delivery_days_requested\", \"type\": \"number\", \"step\": 1}],\n           \"arguments\": [{\"name\": \"weight_limit\", \"type\": \"number\", \"step\": 0.1},\n                         {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"weight_kg\", \"op\": \">\", \"argument\": \"weight_limit\"}], \"then\": \"FREIGHT\"},\n                     {\"if\": [{\"field\": \"delivery_days_requested\", \"op\": \"<=\", \"argument\": \"express_days\"}], \"then\": \"EXPRESS\"},\n                     {\"if\": [{\"field\": \"fragile\", \"in\": [\"yes\"]}], \"then\": \"COURIER\"},\n                     {\"if\": [{\"field\": \"destination\", \"in\": [\"international\"]}], \"then\": \"STANDARD_INTL\"}],\n           \"otherwise\": \"STANDARD\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4836,
+    "output_tokens": 985
+   }
+  },
+  "shipping_method__template__2": {
+   "batch": "msgbatch_01LieWS7wEEwbnefFw6MM8Zp",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You choose the shipping method for warehouse orders. The user message is JSON with weight_kg, destination (domestic, eu or international), fragile (yes or no) and delivery_days_requested. Parcels over {freight_kg} kg go FREIGHT. Otherwise a requested delivery within {express_days} days goes EXPRESS. Otherwise fragile parcels go COURIER. Otherwise international parcels go STANDARD_INTL and the rest STANDARD. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"freight_kg\", \"type\": \"number\", \"step\": 0.1},\n               {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"weight_kg\", \"type\": \"number\", \"step\": 0.1},\n                      {\"name\": \"destination\", \"type\": \"enum\", \"values\": [\"domestic\", \"eu\", \"international\"]},\n                      {\"name\": \"fragile\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"delivery_days_requested\", \"type\": \"number\", \"step\": 1}],\n           \"arguments\": [{\"name\": \"freight_kg\", \"type\": \"number\", \"step\": 0.1},\n                         {\"name\": \"express_days\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"weight_kg\", \"op\": \">\", \"argument\": \"freight_kg\"}], \"then\": \"FREIGHT\"},\n                     {\"if\": [{\"field\": \"delivery_days_requested\", \"op\": \"<=\", \"argument\": \"express_days\"}], \"then\": \"EXPRESS\"},\n                     {\"if\": [{\"field\": \"fragile\", \"in\": [\"yes\"]}], \"then\": \"COURIER\"},\n                     {\"if\": [{\"field\": \"destination\", \"in\": [\"international\"]}], \"then\": \"STANDARD_INTL\"}],\n           \"otherwise\": \"STANDARD\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4836,
+    "output_tokens": 929
+   }
+  },
+  "support_priority__template__0": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You set the priority of support tickets. The user message is JSON with plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users and sla_breach_minutes. P0: a full outage, or an ENTERPRISE customer more than {enterprise_sla_limit} minutes past their SLA. Otherwise P1: a partial outage affecting {partial_users_limit} or more users, or a PRO customer more than {pro_sla_limit} minutes past their SLA. Otherwise P2 for ENTERPRISE customers and P3 for everyone else. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"enterprise_sla_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"partial_users_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"pro_sla_limit\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"plan\", \"type\": \"enum\", \"values\": [\"FREE\", \"PRO\", \"ENTERPRISE\"]},\n   {\"name\": \"outage\", \"type\": \"enum\", \"values\": [\"none\", \"partial\", \"full\"]},\n   {\"name\": \"affected_users\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sla_breach_minutes\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"enterprise_sla_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"partial_users_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"pro_sla_limit\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"outage\", \"in\": [\"full\"]}], \"then\": \"P0\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"enterprise_sla_limit\"}], \"then\": \"P0\"},\n   {\"if\": [{\"field\": \"outage\", \"in\": [\"partial\"]}, {\"field\": \"affected_users\", \"op\": \">=\", \"argument\": \"partial_users_limit\"}], \"then\": \"P1\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"PRO\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"pro_sla_limit\"}], \"then\": \"P1\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}], \"then\": \"P2\"}\n  ],\n  \"otherwise\": \"P3\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4600,
+    "output_tokens": 1241
+   }
+  },
+  "support_priority__template__1": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You set the priority of support tickets. The user message is JSON with plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users and sla_breach_minutes. P0: a full outage, or an ENTERPRISE customer more than {enterprise_sla_minutes} minutes past their SLA. Otherwise P1: a partial outage affecting {partial_user_threshold} or more users, or a PRO customer more than {pro_sla_minutes} minutes past their SLA. Otherwise P2 for ENTERPRISE customers and P3 for everyone else. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"team\", \"type\": \"text\"},\n               {\"name\": \"enterprise_sla_minutes\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"partial_user_threshold\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"pro_sla_minutes\", \"type\": \"number\", \"step\": 1}],\n \"table\": {\"fields\": [{\"name\": \"plan\", \"type\": \"enum\", \"values\": [\"FREE\", \"PRO\", \"ENTERPRISE\"]},\n                      {\"name\": \"outage\", \"type\": \"enum\", \"values\": [\"none\", \"partial\", \"full\"]},\n                      {\"name\": \"affected_users\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"sla_breach_minutes\", \"type\": \"number\", \"step\": 1}],\n           \"arguments\": [{\"name\": \"enterprise_sla_minutes\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"partial_user_threshold\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"pro_sla_minutes\", \"type\": \"number\", \"step\": 1}],\n           \"rules\": [{\"if\": [{\"field\": \"outage\", \"in\": [\"full\"]}], \"then\": \"P0\"},\n                     {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"enterprise_sla_minutes\"}], \"then\": \"P0\"},\n                     {\"if\": [{\"field\": \"outage\", \"in\": [\"partial\"]}, {\"field\": \"affected_users\", \"op\": \">=\", \"argument\": \"partial_user_threshold\"}], \"then\": \"P1\"},\n                     {\"if\": [{\"field\": \"plan\", \"in\": [\"PRO\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"pro_sla_minutes\"}], \"then\": \"P1\"},\n                     {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}], \"then\": \"P2\"}],\n           \"otherwise\": \"P3\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4600,
+    "output_tokens": 1168
+   }
+  },
+  "support_priority__template__2": {
+   "batch": "msgbatch_01CRgqC6qYURWgDvPHSMTYFk",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You set the priority of support tickets. The user message is JSON with plan (FREE, PRO or ENTERPRISE), outage (none, partial or full), affected_users and sla_breach_minutes. P0: a full outage, or an ENTERPRISE customer more than {enterprise_sla_minutes} minutes past their SLA. Otherwise P1: a partial outage affecting {partial_users_threshold} or more users, or a PRO customer more than {pro_sla_minutes} minutes past their SLA. Otherwise P2 for ENTERPRISE customers and P3 for everyone else. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"enterprise_sla_minutes\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"partial_users_threshold\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"pro_sla_minutes\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"plan\", \"type\": \"enum\", \"values\": [\"FREE\", \"PRO\", \"ENTERPRISE\"]},\n   {\"name\": \"outage\", \"type\": \"enum\", \"values\": [\"none\", \"partial\", \"full\"]},\n   {\"name\": \"affected_users\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sla_breach_minutes\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"enterprise_sla_minutes\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"partial_users_threshold\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"pro_sla_minutes\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"outage\", \"in\": [\"full\"]}], \"then\": \"P0\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"enterprise_sla_minutes\"}], \"then\": \"P0\"},\n   {\"if\": [{\"field\": \"outage\", \"in\": [\"partial\"]}, {\"field\": \"affected_users\", \"op\": \">=\", \"argument\": \"partial_users_threshold\"}], \"then\": \"P1\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"PRO\"]}, {\"field\": \"sla_breach_minutes\", \"op\": \">\", \"argument\": \"pro_sla_minutes\"}], \"then\": \"P1\"},\n   {\"if\": [{\"field\": \"plan\", \"in\": [\"ENTERPRISE\"]}], \"then\": \"P2\"}\n  ],\n  \"otherwise\": \"P3\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 4600,
+    "output_tokens": 1203
+   }
+  },
+  "vitals_triage__template__0": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You flag remote patient-monitoring readings for a nurse. The user message is JSON with heart_rate (bpm), systolic_bp (mmHg), temperature_c and oxygen_saturation (%). Reply EMERGENCY if oxygen saturation is below {o2_limit}, systolic pressure is below {sbp_low_limit}, or heart rate is above {hr_emergency_limit}. Otherwise reply URGENT if temperature is {temp_limit} or higher, heart rate is above {hr_urgent_limit}, or systolic pressure is above {sbp_high_limit}. Otherwise reply ROUTINE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"o2_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_low_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"hr_emergency_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"temp_limit\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"hr_urgent_limit\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_high_limit\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"heart_rate\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"systolic_bp\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temperature_c\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"oxygen_saturation\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"o2_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_low_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"hr_emergency_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temp_limit\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"hr_urgent_limit\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_high_limit\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"oxygen_saturation\", \"op\": \"<\", \"argument\": \"o2_limit\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \"<\", \"argument\": \"sbp_low_limit\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_emergency_limit\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"temperature_c\", \"op\": \">=\", \"argument\": \"temp_limit\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_urgent_limit\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \">\", \"argument\": \"sbp_high_limit\"}], \"then\": \"URGENT\"}\n  ],\n  \"otherwise\": \"ROUTINE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1649
+   }
+  },
+  "vitals_triage__template__1": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You flag remote patient-monitoring readings for a nurse. The user message is JSON with heart_rate (bpm), systolic_bp (mmHg), temperature_c and oxygen_saturation (%). Reply EMERGENCY if oxygen saturation is below {spo2_min}, systolic pressure is below {sbp_low}, or heart rate is above {hr_emergency}. Otherwise reply URGENT if temperature is {temp_urgent} or higher, heart rate is above {hr_urgent}, or systolic pressure is above {sbp_high}. Otherwise reply ROUTINE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"spo2_min\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_low\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"hr_emergency\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"temp_urgent\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"hr_urgent\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_high\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"heart_rate\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"systolic_bp\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temperature_c\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"oxygen_saturation\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"spo2_min\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_low\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"hr_emergency\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temp_urgent\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"hr_urgent\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_high\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"oxygen_saturation\", \"op\": \"<\", \"argument\": \"spo2_min\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \"<\", \"argument\": \"sbp_low\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_emergency\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"temperature_c\", \"op\": \">=\", \"argument\": \"temp_urgent\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_urgent\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \">\", \"argument\": \"sbp_high\"}], \"then\": \"URGENT\"}\n  ],\n  \"otherwise\": \"ROUTINE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1477
+   }
+  },
+  "vitals_triage__template__2": {
+   "batch": "msgbatch_018KsxfCDYQ5SGNWXULppW9R",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s {team} team. You flag remote patient-monitoring readings for a nurse. The user message is JSON with heart_rate (bpm), systolic_bp (mmHg), temperature_c and oxygen_saturation (%). Reply EMERGENCY if oxygen saturation is below {spo2_emergency_below}, systolic pressure is below {sbp_emergency_below}, or heart rate is above {hr_emergency_above}. Otherwise reply URGENT if temperature is {temp_urgent_at_least} or higher, heart rate is above {hr_urgent_above}, or systolic pressure is above {sbp_urgent_above}. Otherwise reply ROUTINE. Reply with exactly one label and nothing else.\",\n \"arguments\": [\n  {\"name\": \"company\", \"type\": \"text\"},\n  {\"name\": \"team\", \"type\": \"text\"},\n  {\"name\": \"spo2_emergency_below\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_emergency_below\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"hr_emergency_above\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"temp_urgent_at_least\", \"type\": \"number\", \"step\": 0.1},\n  {\"name\": \"hr_urgent_above\", \"type\": \"number\", \"step\": 1},\n  {\"name\": \"sbp_urgent_above\", \"type\": \"number\", \"step\": 1}\n ],\n \"table\": {\n  \"fields\": [\n   {\"name\": \"heart_rate\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"systolic_bp\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temperature_c\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"oxygen_saturation\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"arguments\": [\n   {\"name\": \"spo2_emergency_below\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_emergency_below\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"hr_emergency_above\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"temp_urgent_at_least\", \"type\": \"number\", \"step\": 0.1},\n   {\"name\": \"hr_urgent_above\", \"type\": \"number\", \"step\": 1},\n   {\"name\": \"sbp_urgent_above\", \"type\": \"number\", \"step\": 1}\n  ],\n  \"rules\": [\n   {\"if\": [{\"field\": \"oxygen_saturation\", \"op\": \"<\", \"argument\": \"spo2_emergency_below\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \"<\", \"argument\": \"sbp_emergency_below\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_emergency_above\"}], \"then\": \"EMERGENCY\"},\n   {\"if\": [{\"field\": \"temperature_c\", \"op\": \">=\", \"argument\": \"temp_urgent_at_least\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"heart_rate\", \"op\": \">\", \"argument\": \"hr_urgent_above\"}], \"then\": \"URGENT\"},\n   {\"if\": [{\"field\": \"systolic_bp\", \"op\": \">\", \"argument\": \"sbp_urgent_above\"}], \"then\": \"URGENT\"}\n  ],\n  \"otherwise\": \"ROUTINE\"\n }\n}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5138,
+    "output_tokens": 1534
+   }
+  },
+  "warranty_claim__template__0": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s claims team. You decide warranty repairs for an electronics brand. The user message is JSON with months_since_purchase, extended_warranty (yes or no), cause (defect, accident, water or wear) and repair_cost (USD). With an extended warranty, defects and accidents are COVERED for {extended_months} months. Without one, only defects are COVERED, for {standard_months} months. Anything else caused by wear is NOT_COVERED. Any other uncovered repair costing ${goodwill_limit} or less is fixed as GOODWILL; the rest is NOT_COVERED. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n \"table\": {\"fields\": [{\"name\": \"months_since_purchase\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"extended_warranty\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"cause\", \"type\": \"enum\", \"values\": [\"defect\", \"accident\", \"water\", \"wear\"]},\n                      {\"name\": \"repair_cost\", \"type\": \"number\", \"step\": 0.01}],\n           \"arguments\": [{\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n           \"rules\": [{\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"yes\"]}, {\"field\": \"cause\", \"in\": [\"defect\", \"accident\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"extended_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"no\"]}, {\"field\": \"cause\", \"in\": [\"defect\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"standard_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"cause\", \"in\": [\"wear\"]}], \"then\": \"NOT_COVERED\"},\n                     {\"if\": [{\"field\": \"repair_cost\", \"op\": \"<=\", \"argument\": \"goodwill_limit\"}], \"then\": \"GOODWILL\"}],\n           \"otherwise\": \"NOT_COVERED\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5002,
+    "output_tokens": 1163
+   }
+  },
+  "warranty_claim__template__1": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company_name}'s claims team. You decide warranty repairs for an electronics brand. The user message is JSON with months_since_purchase, extended_warranty (yes or no), cause (defect, accident, water or wear) and repair_cost (USD). With an extended warranty, defects and accidents are COVERED for {extended_months} months. Without one, only defects are COVERED, for {standard_months} months. Anything else caused by wear is NOT_COVERED. Any other uncovered repair costing ${goodwill_limit} or less is fixed as GOODWILL; the rest is NOT_COVERED. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company_name\", \"type\": \"text\"},\n               {\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n \"table\": {\"fields\": [{\"name\": \"months_since_purchase\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"extended_warranty\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"cause\", \"type\": \"enum\", \"values\": [\"defect\", \"accident\", \"water\", \"wear\"]},\n                      {\"name\": \"repair_cost\", \"type\": \"number\", \"step\": 0.01}],\n           \"arguments\": [{\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n           \"rules\": [{\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"yes\"]}, {\"field\": \"cause\", \"in\": [\"defect\", \"accident\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"extended_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"no\"]}, {\"field\": \"cause\", \"in\": [\"defect\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"standard_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"cause\", \"in\": [\"wear\"]}], \"then\": \"NOT_COVERED\"},\n                     {\"if\": [{\"field\": \"repair_cost\", \"op\": \"<=\", \"argument\": \"goodwill_limit\"}], \"then\": \"GOODWILL\"}],\n           \"otherwise\": \"NOT_COVERED\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5002,
+    "output_tokens": 1233
+   }
+  },
+  "warranty_claim__template__2": {
+   "batch": "msgbatch_01YUzqpgqHUidngzpCVg4cor",
+   "model": "claude-opus-5-5",
+   "result": "succeeded",
+   "stop_reason": "end_turn",
+   "text": "{\"template\": \"You work for {company}'s claims team. You decide warranty repairs for an electronics brand. The user message is JSON with months_since_purchase, extended_warranty (yes or no), cause (defect, accident, water or wear) and repair_cost (USD). With an extended warranty, defects and accidents are COVERED for {extended_months} months. Without one, only defects are COVERED, for {standard_months} months. Anything else caused by wear is NOT_COVERED. Any other uncovered repair costing ${goodwill_limit} or less is fixed as GOODWILL; the rest is NOT_COVERED. Reply with exactly one label and nothing else.\",\n \"arguments\": [{\"name\": \"company\", \"type\": \"text\"},\n               {\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n               {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n \"table\": {\"fields\": [{\"name\": \"months_since_purchase\", \"type\": \"number\", \"step\": 1},\n                      {\"name\": \"extended_warranty\", \"type\": \"enum\", \"values\": [\"yes\", \"no\"]},\n                      {\"name\": \"cause\", \"type\": \"enum\", \"values\": [\"defect\", \"accident\", \"water\", \"wear\"]},\n                      {\"name\": \"repair_cost\", \"type\": \"number\", \"step\": 0.01}],\n           \"arguments\": [{\"name\": \"extended_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"standard_months\", \"type\": \"number\", \"step\": 1},\n                         {\"name\": \"goodwill_limit\", \"type\": \"number\", \"step\": 0.01}],\n           \"rules\": [{\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"yes\"]}, {\"field\": \"cause\", \"in\": [\"defect\", \"accident\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"extended_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"extended_warranty\", \"in\": [\"no\"]}, {\"field\": \"cause\", \"in\": [\"defect\"]}, {\"field\": \"months_since_purchase\", \"op\": \"<=\", \"argument\": \"standard_months\"}], \"then\": \"COVERED\"},\n                     {\"if\": [{\"field\": \"cause\", \"in\": [\"wear\"]}], \"then\": \"NOT_COVERED\"},\n                     {\"if\": [{\"field\": \"repair_cost\", \"op\": \"<=\", \"argument\": \"goodwill_limit\"}], \"then\": \"GOODWILL\"}],\n           \"otherwise\": \"NOT_COVERED\"}}",
+   "usage": {
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "input_tokens": 5002,
+    "output_tokens": 1185
+   }
+  }
+ }
+}

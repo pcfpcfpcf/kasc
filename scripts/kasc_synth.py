@@ -1,6 +1,7 @@
 """kasc-synth: asks the compiler LLM for a synthesis spec through one vendor-neutral interface.
 
     synthesize(prompt, classes, config, listen) -> spec dict | Unavailable
+    ask(prompt, config, listen) -> reply text | Unavailable   # the transport alone
 
 `config` is kascd's `[compiler]` table. Backends:
 - `analytic`: asks nobody; the caller builds its own analytic spec.
@@ -12,8 +13,11 @@
   `["claude", "-p", "--tools", ""]` for a subscription CLI.
 
 Every backend returns plain reply text; `extract_object` takes the first top-level JSON object
-from it and `validate` checks it against the spec schema. Any failure is `Unavailable`, which the
-worker turns into analytic synthesis and a `degraded: ...` log line, never a failed route.
+from it and `validate` checks it against the spec schema. A `table` spec's decision table is
+checked by scripts/kasc_table.py in the worker, against the traces, and its prompt template, if
+any, by scripts/kasc_template.py, against the route's system prompt. Any failure is `Unavailable`,
+which the worker turns into analytic synthesis and a `degraded: ...` log line, never a failed
+route.
 
 Loop guard: an LLM client configured to use kascd itself as its base URL would compile through
 kascd. Children get an environment without any variable whose value names kascd's listen
@@ -26,25 +30,23 @@ import subprocess
 import urllib.error
 import urllib.request
 
+import kasc_reply
+
 DEFAULT_URLS = {"anthropic_api": "https://api.anthropic.com", "openai_compat": "http://127.0.0.1:11434"}
 ANTHROPIC_KEY_ENV = "KASC_COMPILER_API_KEY"
 ANTHROPIC_VERSION = "2023-06-01"
 MAX_REPLY_TOKENS = 4096
 MAX_REPLY_BYTES = 1 << 20
-TEMPLATES = ("embed_head", "exact_wsp", "hybrid")
-ENCODINGS = ("number", "one_hot")
-MAX_FIELDS = 32
-MAX_SCRIPT_BYTES = 64 << 10
+TEMPLATES = ("embed_head", "table")
 
 SPEC_SCHEMA = {
     "template": f"one of {list(TEMPLATES)}",
-    "output_columns": "optional: the classes in the order the last layer emits them (a permutation of `classes`)",
     "label_map": "optional: {reply text: canonical reply text} for replies that mean the same",
     "critical_outputs": "optional: classes whose wrong answers are critical errors",
-    "input_schema": {"text_field": "optional: JSON key of the user message holding the text to embed",
-                     "fields": [{"name": "JSON key of the user message", "encoding": "number | one_hot",
-                                 "values": "one_hot only: the allowed strings"}]},
-    "wsp_script": "exact_wsp and hybrid only: Python source using kasc_wsp (see the contracts)",
+    "text_field": "embed_head only, optional: JSON key of the user message holding the text to embed",
+    "table": "table only: the decision table (format below)",
+    "prompt_template": "table only, optional: the system prompt as a template with typed arguments (below)",
+    "reply_format": f"optional, one of {list(kasc_reply.FORMATS)} (below)",
 }
 
 
@@ -53,17 +55,20 @@ class Unavailable(Exception):
 
 
 def synthesize(prompt, classes, config, listen):
+    return validate(extract_object(ask(prompt, config, listen)), classes)
+
+
+def ask(prompt, config, listen):
+    """The backend's reply text to `prompt`."""
     backend = config.get("backend", "analytic")
     if backend == "analytic":
         raise Unavailable("analytic backend asks no LLM")
     timeout = float(config.get("timeout_s") or 180)
     if backend == "command":
-        reply = run_command(config.get("argv") or [], prompt, timeout, listen)
-    elif backend in ("openai_compat", "anthropic_api"):
-        reply = post_chat(backend, config, prompt, timeout, listen)
-    else:
-        raise Unavailable(f"unknown backend {backend!r}")
-    return validate(extract_object(reply), classes)
+        return run_command(config.get("argv") or [], prompt, timeout, listen)
+    if backend in ("openai_compat", "anthropic_api"):
+        return post_chat(backend, config, prompt, timeout, listen)
+    raise Unavailable(f"unknown backend {backend!r}")
 
 
 # --- Transports --------------------------------------------------------------------------------
@@ -163,36 +168,21 @@ def validate(spec, classes):
         fail("label_map must map reply text to reply text")
     if any(v not in classes for v in label_map.values()):
         fail("label_map may only merge into replies the upstream gave")
-    merged = sorted({label_map.get(c, c) for c in classes})
-    columns = spec.get("output_columns")
-    if columns is not None and (not isinstance(columns, list) or sorted(columns) != merged):
-        fail(f"output_columns must be a permutation of {merged}")
+    merged = {label_map.get(c, c) for c in classes}
     critical = spec.get("critical_outputs") or []
     if not isinstance(critical, list) or any(c not in merged for c in critical):
         fail("critical_outputs must be classes")
-    schema = spec.get("input_schema") or {}
-    text_field = schema.get("text_field")
+    text_field = spec.get("text_field") if template == "embed_head" else None
     if text_field is not None and not isinstance(text_field, str):
-        fail("input_schema.text_field must be a string or null")
-    fields = schema.get("fields") or []
-    if not isinstance(fields, list) or len(fields) > MAX_FIELDS:
-        fail(f"input_schema.fields must be a list of at most {MAX_FIELDS}")
-    for field in fields:
-        if not isinstance(field, dict) or not isinstance(field.get("name"), str):
-            fail("each field needs a name")
-        if field.get("encoding") not in ENCODINGS:
-            fail(f"field {field.get('name')}: encoding must be number or one_hot")
-        if field["encoding"] == "one_hot" and not (isinstance(field.get("values"), list) and field["values"]
-                                                   and all(isinstance(v, str) for v in field["values"])):
-            fail(f"field {field['name']}: one_hot needs a list of string values")
-    script = spec.get("wsp_script")
-    if template != "embed_head":
-        if not isinstance(script, str) or not script.strip() or len(script) > MAX_SCRIPT_BYTES:
-            fail(f"{template} needs a wsp_script under {MAX_SCRIPT_BYTES} bytes")
-        if template == "exact_wsp" and not fields:
-            fail("exact_wsp needs input_schema.fields")
-    return {"template": template, "label_map": label_map, "output_columns": columns or None,
-            "critical_outputs": critical,
-            "input_schema": {"text_field": text_field,
-                             "fields": [{k: f[k] for k in ("name", "encoding", "values") if k in f} for f in fields]},
-            "wsp_script": script if template != "embed_head" else None}
+        fail("text_field must be a string or null")
+    table = spec.get("table") if template == "table" else None
+    if template == "table" and not isinstance(table, dict):
+        fail("a table spec needs the decision table under 'table'")
+    prompt_template = spec.get("prompt_template") if template == "table" else None
+    if prompt_template is not None and not isinstance(prompt_template, dict):
+        fail("prompt_template must be an object or null")
+    reply_format = spec.get("reply_format") or "text"
+    if reply_format not in kasc_reply.FORMATS:
+        fail(f"reply_format must be one of {', '.join(kasc_reply.FORMATS)}")
+    return {"template": template, "label_map": label_map, "critical_outputs": critical, "text_field": text_field,
+            "table": table, "prompt_template": prompt_template, "reply_format": reply_format}

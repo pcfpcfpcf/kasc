@@ -1,5 +1,9 @@
 __pycache__/
 /target/
+/.venv/
+
+# Secrets (ANTHROPIC_API_KEY for the experiments that call a frontier model)
+.env
 research/kasc_run_rs/target/
 
 # Generated: modules and their builder's scratch files, eval inputs, live traffic
@@ -10,8 +14,15 @@ research/kasc_run_rs/target/
 /modules/
 traces.jsonl
 
+# Local literature reviews and the research notes behind them
+/reports/
+/research_notes/
+
 # ONNX Runtime (scripts/fetch_onnxruntime.sh)
 /vendor/
 libonnxruntime*.so*
 libonnxruntime*.dylib
 onnxruntime*.dll
+
+# Experiment downloads and embeddings (reproducible from pinned sources)
+/experiments/.cache/

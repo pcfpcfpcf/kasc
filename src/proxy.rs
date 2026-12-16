@@ -3,10 +3,11 @@
 //! Every other path is passed straight through, so auxiliary endpoints keep working.
 //!
 //! It also carries out the lifecycle (lifecycle.rs): shadow answers are compared with the
-//! upstream reply once it is traced, a sampled share of HITs is replayed upstream as a canary,
-//! `X-Kasc-Outcome` reports are credited, and promotions and archives swap the registry.
+//! upstream reply once it is traced, a sampled share of requests forms each route's uniform
+//! sample (a sampled HIT is replayed upstream as a canary, and its reply traced), `X-Kasc-Outcome`
+//! reports are credited, and promotions, archives and replacements swap the registry.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -24,7 +25,7 @@ use serde_json::{json, Map, Value};
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, Semaphore};
 
-use crate::compiler::{self, Compiler, WorkerOutcome};
+use crate::compiler::{self, Catalog, Compiler, NearTemplate, NearTemplates, RouteModule, WorkerOutcome};
 use crate::embed::Embedder;
 use crate::home::{Home, PidFile};
 use crate::kasc::{Mode, Scope};
@@ -261,14 +262,21 @@ fn shadow_comparison(lifecycle: Arc<Lifecycle>) -> ReplyHook {
 async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
     while let Some((name, decision)) = actions.recv().await {
         let _mounting = state.mounting.lock().await;
-        let archived_route = match &decision {
+        // A template module's archive also backs off the prompt route it was compiled from.
+        let archived_routes: Vec<(String, String)> = match &decision {
             Decision::Archive(reason) => state
                 .snapshot()
                 .modules()
                 .find(|(module, _)| module.name == name && module.abi.scope == Scope::Route)
-                .and_then(|(module, _)| module.abi.route_key.clone())
-                .map(|route_key| (route_key, reason.clone())),
-            _ => None,
+                .map(|(module, _)| {
+                    let source = module.sections["kasc.receipt"]["source_route_key"].as_str().map(str::to_string);
+                    module.route_key().map(str::to_string).into_iter().chain(source).collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+                .into_iter()
+                .map(|route_key| (route_key, reason.clone()))
+                .collect(),
+            _ => Vec::new(),
         };
         let lifecycle = state.lifecycle.clone();
         let task_name = name.clone();
@@ -300,50 +308,105 @@ async fn carry_out(state: Arc<AppState>, mut actions: mpsc::Receiver<Action>) {
             let registry = state.snapshot().remount(&state.lifecycle.modes());
             state.swap(registry);
             // Every archive backs the route's compiler off, whatever its reason.
-            if let (Some(compiler), Some((route_key, reason))) = (&state.compiler, archived_route) {
-                compiler.archived(&route_key, &reason);
+            if let Some(compiler) = &state.compiler {
+                for (route_key, reason) in archived_routes {
+                    compiler.archived(&route_key, &reason);
+                }
             }
         }
     }
 }
 
-/// Tails the trace log and compiles one due route at a time; a compiled module mounts in shadow
-/// through the same path as `/v1/reload`.
+/// The compiler's view of the mounted modules: which template route a prompt belongs to, and,
+/// when a synthesis LLM can revise templates, the active template modules and the embedder that
+/// nominates a prompt route for one (docs/V2_PROPOSAL.md 8.4).
+struct Mounted {
+    registry: Arc<Registry>,
+    near: Option<NearTemplates>,
+    embedder: Arc<Embedder>,
+}
+
+impl Catalog for Mounted {
+    fn template_route(&self, system: &str, response_format: &str) -> Option<String> {
+        self.registry.template_route(system, response_format)
+    }
+
+    fn templates(&self, response_format: &str) -> Vec<NearTemplate> {
+        self.near.as_ref().map_or_else(Vec::new, |near| near.of_format(response_format))
+    }
+
+    fn embed(&self, text: &str) -> Option<Vec<f32>> {
+        self.embedder
+            .embed(text)
+            .map_err(|error| eprintln!("kascd: compiler: cannot embed a system prompt: {error}"))
+            .ok()
+    }
+}
+
+/// Tails the trace log and compiles one due route at a time. A first module mounts in shadow
+/// through the same path as `/v1/reload`; a recompile mounts active, and then the module it
+/// replaces is archived in one more registry swap.
 async fn compile_loop(state: Arc<AppState>, compiler: Arc<Compiler>) {
     let mut ticks = tokio::time::interval(compiler.settings.interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticks.tick().await;
-        let owned: HashSet<String> = state
-            .snapshot()
-            .modules()
-            .filter(|(module, _)| module.abi.scope == Scope::Route)
-            .filter_map(|(module, _)| module.abi.route_key.clone())
-            .collect();
+        let registry = state.snapshot();
+        let owned = RouteModule::of_routes(registry.modules(), &state.modules_dir);
         let polling = compiler.clone();
-        let Ok(Some((route_key, trigger, job))) = tokio::task::spawn_blocking(move || polling.poll(&owned)).await
+        let near = compiler.revises().then(|| NearTemplates::of(registry.modules(), &state.modules_dir));
+        let catalog = Mounted { registry, near, embedder: state.embedder.clone() };
+        let Ok(Some((route_key, trigger, job))) =
+            tokio::task::spawn_blocking(move || polling.poll(&owned, &catalog)).await
         else {
             continue;
         };
         eprintln!("kascd: compiler: compiling {route_key} ({} path)", trigger.name());
-        match compiler.compile(&route_key, trigger, job).await {
-            WorkerOutcome::Compiled { module, detail } => match remount_dir(&state).await {
-                Ok(mounted) if mounted.0.contains(&module) => {
-                    let template = detail["template"].as_str().unwrap_or("?");
-                    eprintln!("kascd: compiler: mounted {module} in shadow ({template}); {}", mounted.2)
-                }
-                Ok(mounted) => {
-                    let reason = format!("{module} was written but did not mount: {:?}", mounted.1);
-                    compiler.mount_failed(&route_key, trigger, &module, &reason);
-                }
-                Err(error) => {
-                    let reason = format!("{module} was written but reload failed: {error}");
-                    compiler.mount_failed(&route_key, trigger, &module, &reason);
-                }
-            },
-            WorkerOutcome::Refused { .. } => {}
+        let WorkerOutcome::Compiled { module, detail } = compiler.compile(&route_key, trigger, job).await else {
+            continue;
+        };
+        let mounted = match remount_dir(&state).await {
+            Ok(mounted) if mounted.0.contains(&module) => mounted,
+            Ok(mounted) => {
+                let reason = format!("{module} was written but did not mount: {:?}", mounted.1);
+                compiler.mount_failed(&route_key, trigger, &module, &reason);
+                continue;
+            }
+            Err(error) => {
+                let reason = format!("{module} was written but reload failed: {error}");
+                compiler.mount_failed(&route_key, trigger, &module, &reason);
+                continue;
+            }
+        };
+        let mode = detail["mode"].as_str().unwrap_or("?");
+        eprintln!(
+            "kascd: compiler: mounted {module} {mode} ({}); {}",
+            detail["template"].as_str().unwrap_or("?"),
+            mounted.2
+        );
+        if let Some(replaced) = detail["replaces"].as_str() {
+            let reason = detail["replaced_because"].as_str().unwrap_or("replaced by a recompile");
+            retire(&state, replaced, reason).await;
+        }
+        compiler.compiled(&route_key);
+    }
+}
+
+/// Archives a module a recompile replaced and remounts without it. Unlike a lifecycle archive,
+/// the route's compiler keeps its traces and does not back off.
+async fn retire(state: &AppState, name: &str, reason: &str) {
+    let _mounting = state.mounting.lock().await;
+    let (lifecycle, task_name, task_reason) = (state.lifecycle.clone(), name.to_string(), reason.to_string());
+    match tokio::task::spawn_blocking(move || lifecycle.archive(&task_name, &task_reason)).await {
+        Ok(Ok(Some(path))) => eprintln!("kascd: archived {name} to {}: {reason}", path.display()),
+        Ok(Ok(None)) => return,
+        Ok(Err(error)) => eprintln!("kascd: unmounted {name} ({reason}) but could not archive it: {error}"),
+        Err(error) => {
+            eprintln!("kascd: could not retire {name}: {error}");
+            return;
         }
     }
+    state.swap(state.snapshot().remount(&state.lifecycle.modes()));
 }
 
 /// Writes changed evidence to the sidecars every `PERSIST_INTERVAL`.
@@ -375,6 +438,10 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
         Outcome::Miss { .. } => {}
     }
     log_request(protocol, &routing, latency_us);
+    // One coin per request an active module read: the route's uniform sample (docs/KASC_FORMAT.md).
+    let read_by_module = routing.stage.is_some();
+    let sampled = read_by_module && state.canaries.sample();
+    let sample = sample_probability(read_by_module, sampled, state.canaries.rate());
 
     let mut answer_id = None;
     let mut response = match (&routing.outcome, &conversation) {
@@ -382,8 +449,27 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
             let rendered = protocol::render(protocol, &conversation.model, answer, conversation.stream);
             state.ledger.remember(&rendered.id, Answered { module: module.clone(), fingerprint: fingerprint.clone() });
             answer_id = Some(rendered.id);
-            if state.canaries.sample() {
-                let canary = Canary { protocol, module: module.clone(), answer: answer.clone() };
+            if sampled {
+                let record = TraceRecord {
+                    timestamp: trace::now_rfc3339(),
+                    protocol,
+                    status: "CANARY",
+                    reason: format!("replayed HIT of {module}"),
+                    route_key: routing.route_key.clone(),
+                    prompt_key: routing.prompt_key.clone(),
+                    response_format: routing.response_format.clone(),
+                    arguments: routing.arguments.clone(),
+                    system: conversation.system.clone(),
+                    user_text: conversation.user_text.clone(),
+                    request_messages: conversation.messages.clone(),
+                    upstream_status: 0,
+                    upstream_response: None,
+                    upstream_body: None,
+                    upstream_response_truncated: false,
+                    sample,
+                    shadow: Vec::new(),
+                };
+                let canary = Canary { protocol, module: module.clone(), answer: answer.clone(), record };
                 tokio::spawn(replay(state.clone(), canary, uri, headers, body));
             }
             ([(header::CONTENT_TYPE, rendered.content_type)], rendered.body).into_response()
@@ -397,6 +483,9 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
                 status: status_name(&routing.outcome),
                 reason: outcome_reason(&routing.outcome).to_string(),
                 route_key: routing.route_key.clone(),
+                prompt_key: routing.prompt_key.clone(),
+                response_format: routing.response_format.clone(),
+                arguments: routing.arguments.clone(),
                 system,
                 user_text,
                 request_messages,
@@ -404,6 +493,7 @@ async fn chat(state: Arc<AppState>, protocol: Protocol, uri: Uri, headers: Heade
                 upstream_response: None,
                 upstream_body: None,
                 upstream_response_truncated: false,
+                sample,
                 shadow: routing.shadow.clone(),
             };
             forward(&state, Method::POST, &uri, &headers, body, Some(record)).await
@@ -426,15 +516,31 @@ fn record_outcome(state: &AppState, headers: &HeaderMap) {
     }
 }
 
-/// A HIT to check against the upstream.
+/// A trace's `sample`: its probability of being in a uniform sample of its route's traffic.
+/// While no active module reads a route, every request on it is traced: 1. After, a request
+/// is in the sample when its coin came up (`rate`), and otherwise is not (`None`). The compiler
+/// certifies modules on the sample only, so the coin must not depend on what the module did.
+fn sample_probability(read_by_module: bool, sampled: bool, rate: f64) -> Option<f64> {
+    match (read_by_module, sampled) {
+        (false, _) => Some(1.0),
+        (true, true) => Some(rate),
+        (true, false) => None,
+    }
+}
+
+/// A HIT to check against the upstream, and the trace its reply completes.
 struct Canary {
     protocol: Protocol,
     module: String,
     answer: String,
+    record: TraceRecord,
 }
 
-/// Sends the HIT's original request upstream, with the client's own headers, and records
-/// whether the reply equals the module's answer. Errors and non-2xx replies are no evidence.
+/// Sends the HIT's original request upstream, with the client's own headers, records whether
+/// the reply equals the module's answer, and traces the reply as a `CANARY` line. Errors and
+/// non-2xx replies are neither evidence nor traced. A reply with no text, or one cut at
+/// `CANARY_REPLY_BYTES`, is no evidence for the lifecycle but is still traced: the sample must
+/// keep the requests the module should not have answered.
 async fn replay(state: Arc<AppState>, canary: Canary, uri: Uri, headers: HeaderMap, body: Bytes) {
     let Ok(_slot) = state.canary_slots.clone().try_acquire_owned() else {
         state.stats.canaries_skipped.fetch_add(1, Ordering::Relaxed);
@@ -449,7 +555,7 @@ async fn replay(state: Arc<AppState>, canary: Canary, uri: Uri, headers: HeaderM
             request = request.header(name, value);
         }
     }
-    let reply = async {
+    let fetched = async {
         let response = request.header(header::ACCEPT_ENCODING, "identity").send().await.map_err(|e| e.to_string())?;
         if !response.status().is_success() {
             return Err(format!("upstream answered {}", response.status()));
@@ -461,26 +567,43 @@ async fn replay(state: Arc<AppState>, canary: Canary, uri: Uri, headers: HeaderM
             let chunk = chunk.map_err(|e| e.to_string())?;
             bytes.extend_from_slice(&chunk[..chunk.len().min(CANARY_REPLY_BYTES - bytes.len())]);
             if bytes.len() == CANARY_REPLY_BYTES {
-                return Err(format!("reply longer than {CANARY_REPLY_BYTES} bytes"));
+                return Ok((String::from_utf8_lossy(&bytes).into_owned(), event_stream, true));
             }
         }
         let text = String::from_utf8(bytes).map_err(|_| "reply is not UTF-8".to_string())?;
-        protocol::reply_text(canary.protocol, &text, event_stream).ok_or_else(|| "reply has no text".to_string())
+        Ok((text, event_stream, false))
     }
     .await;
-    match reply {
-        Ok(reply) => {
-            let agreed = lifecycle::agrees(&canary.answer, &reply);
-            if !agreed {
+    let (text, event_stream, truncated) = match fetched {
+        Ok(fetched) => fetched,
+        Err(error) => {
+            eprintln!("kascd: canary for {} gave no evidence: {error}", canary.module);
+            return;
+        }
+    };
+    let reply = (!truncated).then(|| protocol::reply_text(canary.protocol, &text, event_stream)).flatten();
+    match &reply {
+        Some(reply) => {
+            if !state.lifecycle.observe_canary(&canary.module, &canary.answer, reply) {
                 eprintln!(
                     "kascd: canary disagreed: {} answered {:?}, upstream {:?}",
                     canary.module, canary.answer, reply
                 );
             }
-            state.lifecycle.observe_canary(&canary.module, agreed);
         }
-        Err(error) => eprintln!("kascd: canary for {} gave no evidence: {error}", canary.module),
+        None if truncated => eprintln!(
+            "kascd: canary for {} gave no evidence: reply longer than {CANARY_REPLY_BYTES} bytes",
+            canary.module
+        ),
+        None => eprintln!("kascd: canary for {} gave no evidence: reply has no text", canary.module),
     }
+    state.traces.record(TraceRecord {
+        upstream_status: 200,
+        upstream_response: reply,
+        upstream_body: Some(text),
+        upstream_response_truncated: truncated,
+        ..canary.record
+    });
 }
 
 /// Parses and routes off the async workers: embedding blocks for milliseconds.
@@ -493,6 +616,9 @@ async fn route_request(
     let unrouted = |reason: String| Routing {
         outcome: Outcome::Miss { reason },
         route_key: String::new(),
+        prompt_key: String::new(),
+        response_format: None,
+        arguments: None,
         stage: None,
         embed_us: 0,
         reflex_us: 0,
@@ -564,6 +690,7 @@ fn set_kasc_headers(headers: &mut HeaderMap, routing: &Routing, latency_us: u64,
     };
     set("x-kasc-status", status_name(&routing.outcome).to_string());
     set("x-kasc-latency-us", latency_us.to_string());
+    set("x-kasc-embed-us", routing.embed_us.to_string());
     set("x-kasc-reflex-us", routing.reflex_us.to_string());
     match &routing.outcome {
         Outcome::Hit { module, .. } => set("x-kasc-module", module.clone()),
@@ -716,7 +843,7 @@ async fn module_rows(State(state): State<Arc<AppState>>) -> Json<Value> {
                 "name": module.name,
                 "mode": lifecycle::mode_name(mode),
                 "scope": module.abi.scope,
-                "route_key": module.abi.route_key,
+                "route_key": module.route_key(),
                 "regime": module.sections["kasc.receipt"]["regime"],
                 "template": module.sections["kasc.abi"]["template"],
                 "since": evidence.map(|e| &e.since),
@@ -779,6 +906,14 @@ async fn remount_dir(state: &AppState) -> Result<(Vec<String>, Vec<Value>, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_request_is_sampled_until_a_module_reads_its_route_then_one_in_rate() {
+        assert_eq!(sample_probability(false, false, 0.02), Some(1.0));
+        assert_eq!(sample_probability(false, true, 0.02), Some(1.0));
+        assert_eq!(sample_probability(true, true, 0.02), Some(0.02));
+        assert_eq!(sample_probability(true, false, 0.02), None);
+    }
 
     #[test]
     fn traced_requests_only_accept_codings_the_trace_writer_decodes() {

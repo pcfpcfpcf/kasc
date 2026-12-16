@@ -278,12 +278,18 @@ pub fn modules(home: &Home) -> Result<(), String> {
     Ok(())
 }
 
-/// `sha256:80ce76b22d81...` — enough to tell routes apart in a table.
+/// `80ce76b22d81…` for a prompt route, `template:80ce76b22d81…` for a template route: enough to
+/// tell routes apart in a table.
 fn short_route_key(key: &str) -> String {
     const SHOWN_HEX: usize = 12;
-    match key.strip_prefix("sha256:") {
-        Some(hex) if hex.len() > SHOWN_HEX => format!("{}…", &hex[..SHOWN_HEX]),
-        _ => key.to_string(),
+    let (kind, hex) = match key.split_once(':') {
+        Some(("sha256", hex)) => ("", hex),
+        Some(("template", hex)) => ("template:", hex),
+        _ => return key.to_string(),
+    };
+    match hex.len() > SHOWN_HEX {
+        true => format!("{kind}{}…", &hex[..SHOWN_HEX]),
+        false => key.to_string(),
     }
 }
 
@@ -395,6 +401,7 @@ mod tests {
         assert_eq!(human_duration(192), "3m12s");
         assert_eq!(human_duration(7_500), "2h05m");
         assert_eq!(short_route_key("sha256:80ce76b22d815da2bbaf"), "80ce76b22d81…");
+        assert_eq!(short_route_key("template:0123456789abcdef"), "template:0123456789ab…");
         assert_eq!(short_route_key("-"), "-");
     }
 

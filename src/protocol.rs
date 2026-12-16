@@ -37,30 +37,32 @@ pub struct Rendered {
 
 const JSON_CONTENT_TYPE: &str = "application/json";
 const SSE_CONTENT_TYPE: &str = "text/event-stream";
-const ANTHROPIC_FORMAT_FIELD: &str = "output_format";
-const OPENAI_FORMAT_FIELD: &str = "response_format";
+/// Anthropic's structured-output format: `output_config.format`, or `output_format` from clients
+/// written for the beta.
+const ANTHROPIC_FORMAT_FIELDS: [&str; 2] = ["/output_config/format", "/output_format"];
+const OPENAI_FORMAT_FIELDS: [&str; 1] = ["/response_format"];
 const OPENAI_SYSTEM_ROLES: [&str; 2] = ["system", "developer"];
 
 pub fn parse(protocol: Protocol, body: &[u8]) -> Result<Conversation, String> {
     let request: Value = serde_json::from_slice(body).map_err(|e| format!("body is not JSON: {e}"))?;
     let messages = request.get("messages").and_then(Value::as_array).ok_or("body has no messages array")?;
     let last_user_text = messages.last().filter(|m| m["role"] == "user").and_then(|m| text_of(&m["content"]));
-    let (system, format_field) = match protocol {
-        Protocol::Anthropic => (text_of(&request["system"]).unwrap_or_default(), ANTHROPIC_FORMAT_FIELD),
+    let (system, format_fields) = match protocol {
+        Protocol::Anthropic => (text_of(&request["system"]).unwrap_or_default(), &ANTHROPIC_FORMAT_FIELDS[..]),
         Protocol::OpenAi => {
             let system_texts: Vec<String> = messages
                 .iter()
                 .filter(|m| m["role"].as_str().is_some_and(|role| OPENAI_SYSTEM_ROLES.contains(&role)))
                 .filter_map(|m| text_of(&m["content"]))
                 .collect();
-            (system_texts.join("\n"), OPENAI_FORMAT_FIELD)
+            (system_texts.join("\n"), &OPENAI_FORMAT_FIELDS[..])
         }
     };
     Ok(Conversation {
         model: request["model"].as_str().unwrap_or_default().to_string(),
         stream: request["stream"].as_bool().unwrap_or(false),
         system,
-        response_format: request.get(format_field).filter(|v| !v.is_null()).cloned(),
+        response_format: format_fields.iter().find_map(|f| request.pointer(f).filter(|v| !v.is_null())).cloned(),
         user_text: last_user_text,
         messages: Value::Array(messages.clone()),
     })
@@ -242,6 +244,20 @@ mod tests {
         let string_form = json!({"system": "Classify.", "messages": [{"role": "user", "content": "site down"}]});
         let conversation = parse(Protocol::Anthropic, string_form.to_string().as_bytes()).unwrap();
         assert_eq!((conversation.system.as_str(), conversation.user_text.as_deref()), ("Classify.", Some("site down")));
+    }
+
+    #[test]
+    fn anthropic_structured_outputs_are_read_from_output_config() {
+        let schema = json!({"type": "json_schema", "schema": {"type": "object"}});
+        let current = json!({"output_config": {"effort": "low", "format": schema}, "messages": [{"role": "user", "content": "x"}]});
+        assert_eq!(
+            parse(Protocol::Anthropic, current.to_string().as_bytes()).unwrap().response_format,
+            Some(schema.clone())
+        );
+        let beta = json!({"output_format": schema, "messages": [{"role": "user", "content": "x"}]});
+        assert_eq!(parse(Protocol::Anthropic, beta.to_string().as_bytes()).unwrap().response_format, Some(schema));
+        let effort_only = json!({"output_config": {"effort": "low"}, "messages": [{"role": "user", "content": "x"}]});
+        assert_eq!(parse(Protocol::Anthropic, effort_only.to_string().as_bytes()).unwrap().response_format, None);
     }
 
     #[test]

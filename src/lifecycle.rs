@@ -21,6 +21,7 @@ use tokio::sync::mpsc;
 
 use crate::home::write_atomically;
 use crate::kasc::{Kasc, Mode};
+use crate::reply::Reading;
 use crate::trace::now_rfc3339;
 
 /// Shadow: promote after this many observations...
@@ -124,6 +125,9 @@ pub struct ModuleState {
     /// From the artifact's ABI; not part of the sidecar.
     #[serde(skip)]
     pub critical_outputs: Vec<String>,
+    /// How upstream replies are compared with this module's answers; from the ABI too.
+    #[serde(skip)]
+    pub reading: Reading,
 }
 
 impl ModuleState {
@@ -139,6 +143,7 @@ impl ModuleState {
             canary: CanaryWindow::default(),
             outcomes: Outcomes::default(),
             critical_outputs: module.abi.critical_outputs.clone(),
+            reading: Reading::of(&module.abi),
         }
     }
 }
@@ -195,11 +200,6 @@ pub fn decide_fails(fails_on_one_fingerprint: u32) -> Decision {
         ));
     }
     Decision::Keep
-}
-
-/// Whether a module's answer matches the upstream reply: equal after trimming whitespace.
-pub fn agrees(answer: &str, reply: &str) -> bool {
-    answer.trim() == reply.trim()
 }
 
 /// A decision for the proxy to carry out on a named module.
@@ -261,7 +261,11 @@ impl Lifecycle {
             };
             kept.insert(
                 module.name.clone(),
-                ModuleState { critical_outputs: module.abi.critical_outputs.clone(), ..state },
+                ModuleState {
+                    critical_outputs: module.abi.critical_outputs.clone(),
+                    reading: Reading::of(&module.abi),
+                    ..state
+                },
             );
         }
         inner.states = kept;
@@ -326,24 +330,28 @@ impl Lifecycle {
                 return Decision::Keep;
             }
             state.shadow.n += 1;
-            if agrees(answer, reply) {
+            if state.reading.agrees(answer, reply) {
                 state.shadow.agree += 1;
-            } else if state.critical_outputs.iter().any(|critical| agrees(critical, reply)) {
+            } else if state.critical_outputs.iter().any(|critical| state.reading.agrees(critical, reply)) {
                 state.shadow.critical += 1;
             }
             decide_shadow(&state.shadow)
         });
     }
 
-    /// The upstream's reply to a replayed HIT agreed with the module, or did not.
-    pub fn observe_canary(&self, name: &str, agreed: bool) {
+    /// The upstream replied `reply` to a replayed HIT the module answered `answer`; returns
+    /// whether they agree under the module's reading (false for a module no longer mounted).
+    pub fn observe_canary(&self, name: &str, answer: &str, reply: &str) -> bool {
+        let mut agreed = false;
         self.update(name, |state| {
+            agreed = state.reading.agrees(answer, reply);
             if state.mode != Mode::Active {
                 return Decision::Keep;
             }
             state.canary.push(agreed);
             decide_canary(&state.canary)
         });
+        agreed
     }
 
     /// A client reported the outcome of one of this module's answers.
@@ -549,13 +557,6 @@ mod tests {
     }
 
     #[test]
-    fn agreement_ignores_surrounding_whitespace_only() {
-        assert!(agrees("P1_URGENT", "  P1_URGENT\n"));
-        assert!(!agrees("P1_URGENT", "p1_urgent"));
-        assert!(!agrees("P1_URGENT", "P1_URGENT."));
-    }
-
-    #[test]
     fn sampling_follows_the_rate() {
         assert!((0..1000).all(|_| Sampler::new(1.0, 7).sample()));
         assert!((0..1000).all(|_| !Sampler::new(0.0, 7).sample()));
@@ -656,6 +657,27 @@ mod tests {
             decisions.push(decision);
         }
         assert!(!decisions.is_empty() && decisions.iter().all(|d| matches!(d, Decision::Archive(_))), "{decisions:?}");
+    }
+
+    #[test]
+    fn a_label_module_compares_answers_in_shadow_canaries_and_critical_misses() {
+        let f = fixture("label");
+        let abi =
+            json!({"route_key": "sha256:x", "mode": "shadow", "critical_outputs": ["A"], "reply_format": "label"});
+        let module = load_kasc(&write_tiny_kasc_with(&f.modules, "m", abi)).unwrap();
+        let (lifecycle, _actions) = Lifecycle::new(&f.modules, &f.archive);
+        lifecycle.mount([&module]);
+        lifecycle.observe_shadow("m", "B", "Checked the amount.\n\nB");
+        lifecycle.observe_shadow("m", "B", "Checked the amount.\n\nA");
+        lifecycle.observe_shadow("m", "B", "B.");
+        assert_eq!(lifecycle.state("m").unwrap().shadow, tally(3, 1, 1), "a wrapped A is critical, \"B.\" no answer");
+        assert!(lifecycle.observe_canary("m", "B", "why\n\nB"));
+        assert!(!lifecycle.observe_canary("m", "B", ""), "an empty reply agrees with nothing");
+
+        let text = load_kasc(&write_tiny_kasc_with(&f.modules, "t", json!({"route_key": "sha256:y"}))).unwrap();
+        lifecycle.mount([&module, &text]);
+        assert!(!lifecycle.observe_canary("t", "B", "why\n\nB"), "a text module compares the whole reply");
+        assert!(lifecycle.observe_canary("t", "B", " B\n"));
     }
 
     #[test]
